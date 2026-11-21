@@ -235,7 +235,10 @@ class Chip(QToolButton):
         """The words as drawn at this width."""
         option = QStyleOptionToolButton()
         self.initStyleOption(option)
-        spare = super().sizeHint().width() - self.fontMetrics().horizontalAdvance(option.text)
+        full = super().sizeHint().width()
+        if self.width() >= full:  # the hint's own text measure can be a pixel over (Linux)
+            return option.text
+        spare = full - self.fontMetrics().horizontalAdvance(option.text)
         return self.fontMetrics().elidedText(
             option.text, Qt.TextElideMode.ElideRight, max(self.width() - spare, 0)
         )
@@ -263,7 +266,10 @@ class Suggestion(QPushButton):
         return QSize(min(hint.width(), Chip.NARROWEST), hint.height())
 
     def shown_text(self) -> str:
-        spare = super().sizeHint().width() - self.fontMetrics().horizontalAdvance(self.text())
+        full = super().sizeHint().width()
+        if self.width() >= full:
+            return self.text()
+        spare = full - self.fontMetrics().horizontalAdvance(self.text())
         return self.fontMetrics().elidedText(
             self.text(), Qt.TextElideMode.ElideRight, max(self.width() - spare, 0)
         )
