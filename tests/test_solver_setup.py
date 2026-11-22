@@ -39,7 +39,7 @@ def _app(tmp_path, conda_body: str, names=("fenicsx", "calculix", "odd", "calcul
 GOOD = """import os, sys, pathlib
 a = sys.argv
 p = pathlib.Path(a[a.index("-yp") + 1])
-assert "--offline" in a and "--no-rc" in a and "--no-shortcuts" in a, a
+assert "--offline" in a and "--no-shortcuts" in a, a
 assert pathlib.Path(a[a.index("--file") + 1]).is_file()
 assert os.environ["CONDA_PKGS_DIRS"].endswith("pkgs") and "CONDARC" not in os.environ
 assert os.environ["CONDA_CHANNELS"] == "conda-forge"
@@ -58,9 +58,7 @@ ONE_BAD = (
 @pytest.fixture
 def conda(monkeypatch):
     def use(exe):
-        from puzzle import solver_repair
-
-        monkeypatch.setattr(solver_repair, "conda", lambda prefix=None: exe)
+        monkeypatch.setattr(ss, "conda", lambda base: exe)
 
     monkeypatch.setenv("CONDARC", "somewhere")  # the user's, kept from conda here
     return use
@@ -141,3 +139,18 @@ def test_a_solve_before_its_solver_is_ready_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "prefix", str(base))
     with pytest.raises(runtime.SolverNotFound, match="isn't set up yet"):
         runtime.NativeRuntime(search_path=str(tmp_path)).wrap(["no-such-solver-xyz"], tmp_path)
+
+
+def test_the_standalone_conda_is_used_and_only_it_is_told_to_skip_rc_files(tmp_path):
+    """The base environment's bin/conda refuses --no-rc: the first Mac build's set-up
+    failed on every environment with "unrecognized arguments"."""
+    base = tmp_path / "app"
+    (base / "bin").mkdir(parents=True)
+    (base / "Scripts").mkdir()
+    for name in ("bin/conda", "Scripts/conda.exe"):
+        (base / name).write_text("", encoding="utf-8")
+    plain = ss.conda(base)
+    assert plain is not None and "--no-rc" not in ss.command(base, "calculix", plain)
+    alone = base / ("_conda.exe" if os.name == "nt" else "_conda")
+    alone.write_text("", encoding="utf-8")
+    assert ss.conda(base) == alone and ss.command(base, "calculix", alone)[-1] == "--no-rc"

@@ -158,20 +158,29 @@ def _environment(base: Path, channels: str) -> dict[str, str]:
     return env
 
 
+def conda(base: Path) -> Path | None:
+    """The conda constructor's own script links with: the standalone one it leaves as
+    `<prefix>/_conda`, which takes `--no-rc`. The base environment's `bin/conda` does
+    not (the first build's set-up failed on it), so it is only the fallback."""
+    from puzzle.solver_repair import conda as find_conda
+
+    alone = base / ("_conda.exe" if os.name == "nt" else "_conda")
+    return alone if alone.is_file() else find_conda(base)
+
+
 def command(base: Path, name: str, conda: Path) -> list[str]:
     env = base / "envs" / name
-    return [str(conda), "install", "--offline", "--file", str(env / LIST), "-yp", str(env),
-            "--no-shortcuts", "--no-rc"]  # fmt: skip
+    argv = [str(conda), "install", "--offline", "--file", str(env / LIST), "-yp", str(env),
+            "--no-shortcuts"]  # fmt: skip
+    return argv + (["--no-rc"] if conda.name.startswith("_conda") else [])
 
 
 def install(name: str, say=print, prefix: Path | None = None) -> Path:
     """Link environment `name` from the packages the installer left; it is off the
     waiting list only once conda has finished."""
-    from puzzle.solver_repair import conda as find_conda
-
     base = prefix or _prefix()
     marker, env = base / LATER / name, base / "envs" / name
-    exe = find_conda(base)
+    exe = conda(base)
     if exe is None:
         raise SetupError("the installed app's conda isn't there")
     if not (env / LIST).is_file():
