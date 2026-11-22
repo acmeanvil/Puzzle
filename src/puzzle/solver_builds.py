@@ -188,6 +188,10 @@ def _write_state(**values) -> None:
 def status() -> Status:
     env = prefix()
     if env is None:
+        from puzzle import solver_setup
+
+        if solver_setup.is_waiting(ENV):
+            return Status("unavailable", "its tools are still being set up after installing")
         why = ("Intel MKL isn't built for Apple silicon" if sys.platform == "darwin"
                and os.uname().machine == "arm64" else
                f"the '{ENV}' environment isn't installed")  # fmt: skip
@@ -568,6 +572,22 @@ def solvers() -> list[SolverRow]:
             note = ("PARDISO" if uses else
                     f"SPOOLES; PARDISO: {s.state} ({s.detail})")  # fmt: skip
         rows.append(SolverRow(solver, name, "native", found, note))
+    return _with_setup(rows)
+
+
+SOLVER_ENVS = {"calculix": "calculix", "fenicsx": "fenicsx", "code_aster": "code-aster",
+               "pynite": "pynite"}  # fmt: skip
+
+
+def _with_setup(rows: list[SolverRow]) -> list[SolverRow]:
+    """A solver whose environment is still waiting to be linked (macOS, first launch:
+    `puzzle.solver_setup`) says so in place of "not found"."""
+    from puzzle import solver_setup
+
+    left = set(solver_setup.waiting())
+    for r in rows:
+        if r.how == "missing" and SOLVER_ENVS.get(r.solver) in left:
+            r.where = "being set up after installing; ready in a few minutes"
     return rows
 
 

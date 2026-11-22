@@ -188,6 +188,27 @@ class SolversPanel(QWidget):
         self._show()
         return True
 
+    def _show_setup(self) -> None:
+        """The first-launch set-up of the solver environments (macOS,
+        `puzzle.solver_setup`): how far it is, and the list read again as each is ready."""
+        from puzzle import solver_setup
+
+        s = solver_setup.status()
+        left = tuple(s.left)
+        if left != getattr(self, "setup_left", ()):
+            self.setup_left = left
+            _STATE["rows"] = None  # a solver may be there now
+        if s.state == "none":
+            return
+        names = ", ".join(solver_setup.label(n) for n in s.left)
+        words = {"running": f"Setting up after installing: {solver_setup.label(s.current)} now"
+                            f"; still to do: {names}" if s.current else
+                            f"Setting up after installing; still to do: {names}",
+                 "waiting": f"Waiting to be set up: {names}",
+                 "failed": f"Could not be set up ({s.detail}); tried again when Puzzle "
+                           "next opens"}  # fmt: skip
+        self.line.setText(words[s.state])
+
     def _build(self) -> None:
         if start_build():
             _STATE["line"] = "starting the build"
@@ -219,6 +240,7 @@ class SolversPanel(QWidget):
         line = _STATE["line"]
         self.line.setText(line if building() or state == "failed" or "repair" in line.lower()
                           or "reinstall" in line else "")  # fmt: skip
+        self._show_setup()
         self.build.setEnabled(state in ("ready", "failed", "built"))
         self.build.setText("Build it again" if state == "built" else
                            "Build CalculiX with PARDISO now")  # fmt: skip

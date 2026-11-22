@@ -165,6 +165,17 @@ environment, in its container image, or missing. From the same page:
 `puzzle solvers` prints the same list in a terminal, `puzzle solvers --build` builds
 CalculiX with PARDISO.
 
+### After installing on a Mac
+
+The macOS installer installs Puzzle itself; Puzzle sets up its solvers the first time
+it opens, in the background, from what the installer brought (nothing is downloaded).
+It takes some minutes, longer on an older Mac. A message says when each solver is
+ready, CalculiX first, and Settings > Solvers shows how far it is. A solve started
+before its solver is ready says the solver isn't set up yet. Closing Puzzle doesn't
+stop the set-up; one that failed is tried again the next time Puzzle opens.
+`puzzle solvers --setup` does it in a terminal. Windows and Linux installers set
+everything up while installing.
+
 ## Mistakes to avoid
 
 - A static or transient structural study with nothing fixed is refused: Problems says

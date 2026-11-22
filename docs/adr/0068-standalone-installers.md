@@ -374,3 +374,44 @@ the case kept there. The memory preference for the Linux machine is not built: W
 default applies. Step 5 is begun (the machine, Repair, staging are built; step 4's
 "Repair is not built yet" is overtaken). Decision 3's "nothing downloaded at first
 launch" is overtaken by images pulled on first use (ADR 0072).
+
+## Amended (2026-11-22, maintainer): the macOS package sets its solvers up on first launch
+
+Decision 10. On macOS the installer links only Puzzle itself; Puzzle links the solver
+environments the first time it opens.
+
+Why: macOS's Installer stops any script of a package after 600 seconds, and
+constructor's one script links the base and every solver environment. GitHub's Intel
+Mac does the whole install in under seven minutes; the maintainer's Intel Mac was in
+the fifth environment at ten (2026-11-21), the install failed, and the folder it left
+made the next try refuse. Nothing was downloaded: the time is unpacking and linking.
+
+What is built:
+
+- `scripts/make_installer.py`, for a `.pkg` only: a script of ours (`DEFER`,
+  constructor's `pre_install`, run between its own two) renames `<prefix>/pkgs/envs`,
+  where constructor's script finds the environments to link, to `pkgs/envs-later`, so
+  it links the base alone; `keep_pkgs` keeps the package cache they are linked from.
+  The script also removes a `~/Applications/Puzzle.app` an earlier install left, which
+  menuinst refused to replace.
+- `puzzle.solver_setup`: `waiting` (the environments under `pkgs/envs-later`, the most
+  used first), `install` (the app's conda, offline, with the settings constructor's
+  script uses, the installer's history file put back), `run` (all of them; one that
+  fails stays waiting and the rest go on; the package cache removed after the last),
+  `start` (a process of its own, so closing Puzzle doesn't stop it), `status`.
+- The window starts it a second after opening and says when each solver is ready
+  (`MainWindow._set_up_solvers`); the PARDISO build waits for it. Settings > Solvers
+  shows how far it is; `puzzle solvers --setup` does it in a terminal. Until an
+  environment is linked `jobs.runtime.environment` doesn't return it, and a solve that
+  needs it says the solver isn't set up yet.
+- `scripts/smoke_installer.py` checks on both Macs that the package left environments
+  for first launch, sets them up by the command, timed, and that the cache is gone.
+
+This overtakes decision 3's "everything linked at install" on macOS only: everything is
+still inside the installer and nothing is downloaded. Windows and Linux installers are
+unchanged. The maintainer's note: if Intel Macs are dropped (they are near the end of
+their support), macOS may go back to linking everything at install, as the others do.
+
+Not done: a failed package script still leaves its folder behind, which the next
+install refuses (constructor's own check); with the long script gone it has no known
+cause left.

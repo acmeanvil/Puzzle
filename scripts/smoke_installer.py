@@ -196,6 +196,25 @@ def main(argv: list[str] | None = None) -> int:
             menu = prefix / "Menu" / "puzzle-fem.json"
             assert menu.exists(), menu
 
+        # macOS (ADR 0068 decision 10): the package links the base alone and Puzzle the
+        # solver environments on first launch; here by its command, timed.
+        later = prefix / "pkgs" / "envs-later"
+        if args.installer.suffix == ".pkg":
+            waiting = sorted(p.name for p in later.iterdir() if p.is_dir())
+            assert waiting, f"the package left no environment for first launch in {later}"
+            print("left for first launch:", ", ".join(waiting))
+            out = run([str(puzzle), "solvers"], env)
+            assert "Solver set-up after installing: waiting" in out, out
+            began = time.monotonic()
+            run([str(puzzle), "solvers", "--setup"], env)
+            print(f"first-launch set-up: {time.monotonic() - began:.0f} s")
+            assert not (prefix / "pkgs").exists(), "the package cache was kept"
+            for name in waiting:
+                metas = list((prefix / "envs" / name / "conda-meta").glob("*.json"))
+                assert metas, f"{name} was not linked"
+        else:
+            assert not later.exists(), later
+
         step(3, n, "solving the cantilever with the installed CalculiX")
         project = example(work / "copy")
         run([str(puzzle), "run", str(project), "--study", "Tip load"], env)

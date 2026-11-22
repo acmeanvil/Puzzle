@@ -57,6 +57,24 @@ EXTRA = (
 # Puzzle's channel, for the lock's PyPI ones (hidapi on osx-arm64 only, ADR 0069).
 OURS = ("puzzle-fem", "py-slvs", "manifold3d", "hidapi", "pynitefea")
 TYPES = {"linux": "sh", "osx": "pkg", "win": "exe"}
+# macOS's Installer stops a package script after 600 s, and constructor's one script
+# linking the base and every solver environment needed more on an Intel Mac (ADR 0068
+# decision 10). So in a .pkg this runs before it: constructor's script finds the
+# environments to link under pkgs/envs, and with that folder renamed it links the base
+# alone; Puzzle links the rest on first launch (`puzzle.solver_setup`, which reads
+# pkgs/envs-later), from the package cache, kept for it (`keep_pkgs`). It also removes a
+# shortcut an earlier install left: menuinst refuses to replace one.
+DEFER = """#!/bin/sh
+# Written by scripts/make_installer.py: see DEFER there.
+set -eu
+if [ -d "$PREFIX/pkgs/envs" ]; then
+    rm -rf "$PREFIX/pkgs/envs-later"
+    mv "$PREFIX/pkgs/envs" "$PREFIX/pkgs/envs-later"
+fi
+if [ -d "$HOME/Applications/Puzzle.app" ]; then
+    rm -rf "$HOME/Applications/Puzzle.app"
+fi
+"""
 # Signing (step 3) is on only when these are set, as CI does from its secrets once the
 # certificates exist; until then installers are unsigned test builds.
 #   macOS: the "Developer ID Installer: ..." identity signs the .pkg (productsign), the
@@ -353,6 +371,11 @@ def write(lock: Lock, platform: str, sources: list[str], out: Path, kind: str,
     }
     if licences is not None:  # ADR 0068 decision 9: <prefix>/licenses, Help → Licences
         info["extra_files"] = _licence_files(Path(licences), folder)
+    if kind == "pkg" and extra:
+        (folder / "defer-envs.sh").write_text(DEFER, encoding="utf-8", newline="\n")
+        info["pre_install"] = "defer-envs.sh"
+        info["pre_install_desc"] = "Leaves the solvers to be set up when Puzzle first opens"
+        info["keep_pkgs"] = True  # the solver environments are linked from it later
     if platform.startswith("win"):
         info["default_prefix"] = "%LOCALAPPDATA%\\Puzzle"  # per user, no administrator
     info.update(signing(platform, environ))

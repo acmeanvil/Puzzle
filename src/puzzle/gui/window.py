@@ -766,7 +766,7 @@ class MainWindow(QMainWindow):
         self._follow_timer.timeout.connect(self._follow_agent)
         # CalculiX with PARDISO, built here once in the background (ADR 0068 decision 5),
         # a little after start so the window is up first.
-        QTimer.singleShot(8000, self._build_solvers)
+        QTimer.singleShot(1000, self._set_up_solvers)
         self._gate_project_actions()
         if root is not None:
             self.open(root)
@@ -785,6 +785,46 @@ class MainWindow(QMainWindow):
             action.setEnabled(has and not busy)
         if has:  # Redo only with an undo to take back
             self._aside("undo and redo", self._name_undo)
+
+    def _set_up_solvers(self) -> None:
+        """Link the solver environments the installer left for first launch (macOS,
+        `puzzle.solver_setup`), saying so and when each is ready; then the PARDISO
+        build, which needs one of them. Not on Qt's offscreen platform."""
+        from PySide6.QtGui import QGuiApplication
+
+        from puzzle import solver_setup
+
+        if QGuiApplication.platformName() == "offscreen":
+            return
+        before = solver_setup.status()
+        if before.state == "none":
+            QTimer.singleShot(8000, self._build_solvers)
+            return
+        if before.state != "running" and not solver_setup.start():
+            return
+        self.toasts.show(solver_setup.STARTED, state="info")
+        timer = QTimer(self, interval=5000)
+        left = set(before.left)
+
+        def check() -> None:
+            nonlocal left
+            s = solver_setup.status()
+            ready = sorted(left - set(s.left))
+            left = set(s.left)
+            if ready and s.state == "running":
+                self.toasts.show(f"Ready to use: {', '.join(solver_setup.label(n) for n in ready)}")
+            if s.state == "running":
+                return
+            timer.stop()
+            if s.state == "none":
+                self.toasts.show("The solvers are set up")
+                QTimer.singleShot(8000, self._build_solvers)
+            else:
+                self.toasts.show(f"Some solvers could not be set up ({s.detail}). Puzzle "
+                                 "tries again when it next opens.", state="error")  # fmt: skip
+
+        timer.timeout.connect(check)
+        timer.start()
 
     def _build_solvers(self) -> None:
         """Start the PARDISO build if it is due (`solver_builds.should_build`), and say

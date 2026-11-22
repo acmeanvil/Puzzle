@@ -187,6 +187,14 @@ class NativeRuntime(Runtime):
     def wrap(self, command: list[str], workdir: Path) -> list[str]:
         exe = shutil.which(command[0], path=self._path())
         if exe is None:
+            from puzzle import solver_setup
+
+            if solver_setup.waiting():  # macOS: linked on first launch, not there yet
+                raise SolverNotFound(
+                    f"'{command[0]}' isn't set up yet: Puzzle is still setting up its "
+                    "solvers after installing (Settings > Solvers shows how far it is; "
+                    "`puzzle solvers --setup` does it now)"
+                )
             raise SolverNotFound(
                 f"'{command[0]}' was not found: not on PUZZLE_SOLVER_PATH or PATH, not in the "
                 "pixi solver environments, and no Docker or Podman with the solver's image. "
@@ -237,9 +245,13 @@ def environment(name: str) -> Path | None:
 
     Two layouts: a pixi checkout's `.pixi/envs/<name>`, siblings of Puzzle's; and the
     installer's (ADR 0068), where Puzzle is the base environment and the others are its
-    `envs/<name>`, as conda constructor lays them out. Anything else gives none.
+    `envs/<name>`, as conda constructor lays them out. Anything else gives none. So does
+    an installed environment still waiting to be linked (macOS, `puzzle.solver_setup`):
+    its folder holds a package list and nothing to run.
     """
     here = Path(sys.prefix).resolve()
+    if (here / "pkgs" / "envs-later" / name).is_dir():
+        return None
     found = [here / "envs" / name]
     if here.parent.name == "envs" and here.parent.parent.name == ".pixi":
         found.append(here.parent / name)

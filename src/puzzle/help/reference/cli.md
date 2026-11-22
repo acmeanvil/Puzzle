@@ -758,12 +758,13 @@ view a result.
 
 the solvers here and how each runs (ADR 0068).
 
-`puzzle solvers [-h] [--build] [--repair ENV] [--clear-wait] [--json]`
+`puzzle solvers [-h] [--build] [--repair ENV] [--setup] [--clear-wait] [--json]`
 
 | Argument | What |
 | --- | --- |
 | `--build` | build CalculiX with PARDISO on this computer now (ADR 0051) |
 | `--repair` | reinstall a solver environment of the installed app from its package list (calculix, fenicsx, ...) |
+| `--setup` | set up the solver environments the macOS installer leaves for first launch, now and here (the window does it by itself) |
 | `--clear-wait` | clear the PARDISO build's 24-hour wait after a failure, so it is tried the next time Puzzle opens (Settings > Advanced) |
 | `--json` |   |
 

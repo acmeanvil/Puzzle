@@ -141,6 +141,28 @@ def test_code_aster_is_left_out_where_the_lock_has_none(tmp_path):
     assert (folder / "envs" / "calculix.txt").exists()
 
 
+def test_the_mac_package_leaves_its_solver_environments_for_first_launch(tmp_path):
+    """ADR 0068 decision 10: macOS stops a package script after 600 s, so a .pkg links
+    the base alone (our script renames what constructor's reads) and keeps the cache
+    Puzzle links the rest from; the other installers are as they were."""
+    from puzzle import solver_setup
+
+    lock = make_installer.read_lock()
+    channel = _channel(tmp_path / "ch", "osx-64", [])
+    folder = make_installer.write(lock, "osx-64", [str(channel)], tmp_path / "out", "pkg")
+    text = (folder / "construct.yaml").read_text(encoding="utf-8")
+    assert 'pre_install: "defer-envs.sh"' in text and "keep_pkgs: true" in text
+    script = (folder / "defer-envs.sh").read_bytes()
+    assert script.startswith(b"#!/bin/sh\n") and b"\r" not in script
+    later = solver_setup.LATER.as_posix()
+    assert f'mv "$PREFIX/pkgs/envs" "$PREFIX/{later}"'.encode() in script
+    for platform, kind in (("linux-64", "sh"), ("win-64", "exe")):
+        channel = _channel(tmp_path / platform, platform, [])
+        other = make_installer.write(lock, platform, [str(channel)], tmp_path / kind, kind)
+        text = (other / "construct.yaml").read_text(encoding="utf-8")
+        assert "pre_install" not in text and "keep_pkgs: false" in text
+
+
 def test_a_dependency_the_lock_lacks_is_refused(tmp_path):
     import pytest
 

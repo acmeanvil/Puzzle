@@ -708,6 +708,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--repair", metavar="ENV",
                    help="reinstall a solver environment of the installed app from its "
                    "package list (calculix, fenicsx, ...)")  # fmt: skip
+    p.add_argument("--setup", action="store_true",
+                   help="set up the solver environments the macOS installer leaves for "
+                   "first launch, now and here (the window does it by itself)")  # fmt: skip
     p.add_argument("--clear-wait", action="store_true",
                    help="clear the PARDISO build's 24-hour wait after a failure, so it is "
                    "tried the next time Puzzle opens (Settings > Advanced)")  # fmt: skip
@@ -2270,6 +2273,20 @@ def _solvers(args) -> int:
         except solver_repair.RepairError as exc:
             raise CliError(str(exc)) from None
         return 0
+    if args.setup:
+        from puzzle import solver_setup
+
+        before = solver_setup.status()
+        if before.state == "none":
+            print("Nothing to set up: every solver environment is in place")
+            return 0
+        if before.state == "running":
+            print(f"Already running ({before.detail}); {len(before.left)} left")
+            return 0
+        done = solver_setup.run(say=lambda line: print(line, flush=True))
+        if done.state != "none":
+            raise CliError(f"not every environment could be set up: {done.detail}")
+        return 0
     if args.clear_wait:
         cleared = solver_builds.clear_wait()
         print("Cleared: the build is tried the next time Puzzle opens" if cleared
@@ -2295,6 +2312,12 @@ def _solvers(args) -> int:
         note = f"  [{r.note}]" if r.note else ""
         print(f"{r.name:13} {words[r.how]:15} {r.where}{note}")
     print(f"CalculiX with PARDISO: {pardiso.state}: {pardiso.detail}")
+    from puzzle import solver_setup
+
+    setup = solver_setup.status()
+    if setup.state != "none":
+        print(f"Solver set-up after installing: {setup.state}: {setup.detail} "
+              f"(left: {', '.join(setup.left)})")  # fmt: skip
     return 0
 
 
