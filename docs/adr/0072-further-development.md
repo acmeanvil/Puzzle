@@ -45,6 +45,8 @@ it. Picking an item up means a step of the ADR it came from, amended in place; a
 found while building goes on this list, not into a new record. A decision that can't be
 made without one is put to the maintainer first.
 
+**Lifted (2026-11-22):** the design review (ADR 0090) is complete and the maintainer lifted the freeze on new ADRs. New records continue from 0100 (0086–0089 and 0092–0099 unused); 0100–0110 cover Puzzle's part in Clay (ADR 0100).
+
 The order of work (maintainer, 2026-11-13): this record's Plan to finish, then ADR 0084
 in full, then ADR 0085 planned and built, then, once all of it is stable, ADR 0075's
 worked examples and ADR 0083's help and documentation to round the application out.
