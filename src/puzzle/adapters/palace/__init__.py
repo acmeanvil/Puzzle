@@ -1,0 +1,78 @@
+"""Palace (AWS, Apache-2.0), ADR 0111: full-wave electromagnetics on MFEM.
+
+A new physics, `electromagnetic_waves`, claimed only where benchmarked
+(`tests/integration/test_palace.py`): eigenmodes (`modal` steps, Palace's `Eigenmode`)
+of a cavity with perfectly conducting walls, conducting walls of finite conductivity
+(a quality factor from their surface impedance) and absorbing boundaries; materials by
+relative permittivity and permeability, loss tangent and conductivity. Driven and
+transient ports, electrostatic and magnetostatic matrices come with ADR 0111 steps 3
+and 5.
+
+It runs from Puzzle's image (`containers/palace`, built from a pinned release) or a
+user's own install (`PUZZLE_PALACE_PATH`): `run.sh` runs `palace -np P config.json`,
+`output.py` reads `postpro/` back.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import ClassVar
+
+from puzzle.adapters.base import Capabilities, SolverAdapter, refuse_inputs
+from puzzle.adapters.common import InputError, check_contacts
+from puzzle.adapters.palace import config, output
+from puzzle.mesh.mesh import Mesh
+from puzzle.model.schema import Component, Project, Study
+
+
+class PalaceAdapter(SolverAdapter):
+    name = "palace"
+    max_solve_steps = 1
+    parallel_processes = True  # Settings > Solvers > Parallel processes per run (MPI)
+    capabilities: ClassVar[Capabilities] = Capabilities(
+        physics={"electromagnetic_waves": frozenset({"modal"})},
+        planned_physics={
+            "electromagnetic_waves": frozenset({"frequency_domain", "transient"}),
+            "electrostatics": frozenset({"stationary"}),
+            "magnetic_fields": frozenset({"stationary"}),
+        },
+        features=config.FEATURES,
+        contacts=frozenset({"bonded_conformal"}),
+        # refuse_inputs: transferred and imported fields aren't written
+        field_features=frozenset(),
+    )
+
+    def settings_schema(self) -> list:
+        """Palace's own settings (ADR 0023); the shared ones are on each step."""
+        from puzzle.adapters.settings import SolverSetting
+
+        return [
+            SolverSetting(
+                "order", "Element order", "Solver.Order", "integer", 2,
+                description="The polynomial order of Palace's Nédélec elements, whatever "
+                "the mesh's own order: 2 resolves a wavelength with a few elements, 1 needs "
+                "many more.",
+            ),
+            SolverSetting(
+                "tolerance", "Eigenvalue tolerance", "Solver.Eigenmode.Tol", "number", 1e-8,
+                description="The relative residual each mode is converged to.",
+                power=True,
+            ),
+        ]  # fmt: skip
+
+    def write_input(self, project: Project, study: Study, mesh: Mesh, workdir: Path,
+                    inputs=()) -> Path:  # fmt: skip
+        refuse_inputs(inputs, self.name, set())
+        comp = project.get(study.component, Component)
+        check_contacts(comp, set(self.capabilities.contacts), "Palace")
+        steps = study.solve_steps()
+        if len(steps) != 1:
+            raise InputError("Palace takes one solve step per run", code="unsupported")
+        return config.write(project, study, mesh, workdir, steps[0],
+                            self.solver_settings(study), self.processes())  # fmt: skip
+
+    def command(self, input_file: Path) -> list[str]:
+        return ["sh", input_file.name]
+
+    def read_results(self, input_file: Path):
+        return output.read(input_file.parent)

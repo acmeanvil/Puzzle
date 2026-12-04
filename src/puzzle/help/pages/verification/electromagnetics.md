@@ -3,8 +3,8 @@ title: Electromagnetics
 section: verification
 order: 50
 keys: verification:electromagnetics
-summary: Electrostatic, magnetostatic, time-harmonic and transient magnetic fields in 3D, axisymmetric and planar models, checked against closed forms and the TEAM 7 measurements.
-adrs: 0010, 0047, 0048
+summary: Electrostatic, magnetostatic, time-harmonic and transient magnetic fields in 3D, axisymmetric and planar models, and a cavity's resonant modes, checked against closed forms and the TEAM 7 measurements.
+adrs: 0010, 0047, 0048, 0111
 ---
 
 Electric and magnetic fields run on Elmer and FEniCSx, so every benchmark here is a
@@ -30,6 +30,7 @@ checked at the far end too.
 | Sphere in an AC field | Landau and Lifshitz §59 | Elmer, FEniCSx | 2 % | 0.0010917 W of 0.0010923 W |
 | Planar wire, winding, two-wire line | closed forms per metre | Elmer, FEniCSx | 1 % to 2 % | see the section |
 | TEAM Problem 7 | measured Bz | Elmer, FEniCSx | RMS 3.5 % of the largest | 2.6 % and 2.3 % RMS |
+| Rectangular cavity: modes, copper walls' Q | closed form; Pozar Eq. 6.46 | Palace | 2e-4; 1e-3 | +0.013 %; +0.017 % |
 
 Each test runs on each solver installed (`tests/solvers.py` `over`) and skips the
 rest; a shoot-out skips unless both are there. FEniCSx tests marked `needs_petsc` skip
@@ -229,6 +230,25 @@ on machines with less than 24 GB of memory: FEniCSx peaked at 18.4 GB, and GitHu
 16 GB runners ran out. Only 50 Hz is tested; 200 Hz is on ADR 0072's list of
 benchmarks never run.
 
+## A rectangular cavity's modes
+
+Electromagnetic waves (ADR 0111) run on Palace. `tests/integration/test_palace.py`
+takes an air-filled box a × b × d = 100 × 50 × 80 mm (the generic air, εr = 1.0006),
+meshed at 12 mm, Palace's elements of order 2. With perfectly conducting walls its
+modes are
+
+$$f = \frac{c}{2\sqrt{\varepsilon_r \mu_r}} \sqrt{(m/a)^2 + (n/b)^2 + (p/d)^2}$$
+
+with at least two indices above zero. The first six are held to 2e-4: measured
+(2026-12-04) +0.0023 % for TE101 (2.398847 GHz against 2.398791) to +0.0134 %, and
+TE101's E_y within 5.5e-3 of its shape sin(πx/a) sin(πz/d). With copper walls
+(σ = 5.8e7 S/m) as a surface impedance, TE101's quality factor against Pozar's
+Eq. 6.46,
+
+$$Q_c = \frac{(k a d)^3 b \eta}{2 \pi^2 R_s} \frac{1}{2 a^3 b + 2 b d^3 + a^3 d + a d^3}$$
+
+with R_s = √(ωμ0/2σ): 17208.3 against 17205.3 (+0.017 %), held to 1e-3.
+
 ## See also
 
 - [Electromagnetics theory](help:theory/electromagnetics)
@@ -237,6 +257,9 @@ benchmarks never run.
   imported Lorentz clouds.
 
 ## Sources
+
+- D. M. Pozar, *Microwave Engineering*, 4th edition, Wiley, 2012, §6.3: the
+  rectangular cavity's resonant frequencies and its Q from conductor loss (Eq. 6.46).
 
 - K. Fujiwara and T. Nakata, "Results for benchmark problem 7 (asymmetrical conductor
   with a hole)", *COMPEL* 9 (1990) 137-154; the problem statement at

@@ -94,6 +94,14 @@ PROPERTIES: list[PropertyDef] = [
     PropertyDef(
         "electrical_conductivity", "Electrical conductivity", "S/m", None, "Electromagnetic"
     ),
+    PropertyDef(
+        "loss_tangent",
+        "Dielectric loss tangent",
+        "dimensionless",
+        None,
+        "Electromagnetic",
+        help="tan δ: the dielectric's loss per cycle (ADR 0111, electromagnetic waves)",
+    ),
 ]
 BY_KEY = {p.key: p for p in PROPERTIES}
 GROUPS = list(dict.fromkeys(p.group for p in PROPERTIES))
@@ -142,6 +150,8 @@ def needs_for(
         need.add("relative_permittivity")
     elif physics == "magnetic_fields":
         need |= {"relative_permeability", "electrical_conductivity"}
+    elif physics == "electromagnetic_waves":
+        need.add("relative_permittivity")
     elif physics == "electric_currents":
         need.add("electrical_conductivity")
     return need
@@ -181,6 +191,7 @@ ANALYSES = {  # (physics, step type) -> how the builder names the analysis
     ("fluid_flow", "stationary"): "Steady flow",
     ("electrostatics", "stationary"): "Electrostatics",
     ("magnetic_fields", "stationary"): "Magnetostatics",
+    ("electromagnetic_waves", "modal"): "Electromagnetic eigenmodes",
 }
 
 

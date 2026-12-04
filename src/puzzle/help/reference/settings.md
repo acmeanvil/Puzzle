@@ -339,6 +339,23 @@ Choices: Smooth solver (symmetric Gauss-Seidel) (`smoothSolver`), PBiCGStab (DIL
 
 SIMPLE's under-relaxation of the velocity: lower is steadier, slower.
 
+<!-- key: setting:palace -->
+## Palace
+
+<!-- key: setting:palace:order -->
+### Element order
+
+`order`, the solver's `Solver.Order`; an integer; default 2; for every step.
+
+The polynomial order of Palace's Nédélec elements, whatever the mesh's own order: 2 resolves a wavelength with a few elements, 1 needs many more.
+
+<!-- key: setting:palace:tolerance -->
+### Eigenvalue tolerance
+
+`tolerance`, the solver's `Solver.Eigenmode.Tol`; a number; default 1e-08; for every step; shown at the power-user level.
+
+The relative residual each mode is converged to.
+
 <!-- key: setting:pynite -->
 ## PyNite
 

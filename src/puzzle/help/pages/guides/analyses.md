@@ -4,7 +4,7 @@ section: guide
 order: 95
 keys: analysis
 summary: Which analysis answers your question, which solvers run it, and the settings that matter.
-adrs: 0028, 0041, 0047, 0085
+adrs: 0028, 0041, 0047, 0085, 0111
 ---
 
 A study's step says what kind of answer you want: a steady state, a history in time, the
@@ -51,6 +51,12 @@ a round bar asked for 4 modes may return 5. A modal step after a static one is i
 analysis: the static step's loads don't stiffen it (that is a prestress transfer).
 Runs on CalculiX, Code_Aster, Elmer, FEniCSx and PyNite.
 
+In electromagnetic waves a modal step finds a resonator's **eigenmodes** on Palace: each
+mode's frequency and quality factor, and its electric field and magnetic flux density.
+The modes are sought above the step's `lowest_frequency` (Hz); without one, above
+c / (2 D √(εr μr)), D the model's diagonal, which is below any closed cavity's first
+mode.
+
 ### Buckling
 
 A linear eigenvalue solve: each mode's **load factor**, the multiple of the step's loads
@@ -95,6 +101,16 @@ bends.
   currents, losses, coil resistance and inductance, on Elmer and FEniCSx. Check the
   mesh against the skin depth (Results → Optimise and check the mesh → Add a skin-depth
   refinement).
+- **Electromagnetic waves**: resonant cavities and filters at radio and microwave
+  frequencies, on Palace (ADR 0111), eigenmodes so far. Walls: Perfect electric
+  conductor, Conducting wall (surface impedance: a metal's conductivity, and its
+  thickness when it is thinner than a few skin depths; 0 means thick), which gives each
+  mode's quality factor, and Absorbing boundary for open space. A face left without one
+  is a perfect magnetic wall, as on a symmetry cut that keeps the magnetic field
+  normal. Every body needs a relative permittivity; relative permeability (default 1),
+  loss tangent and conductivity add their losses. Palace's element order (Settings of
+  the study's solver, default 2) resolves a wavelength with a few elements; keep the
+  mesh to about a sixth of the shortest wavelength in the model.
 - **Fluid flow**: steady incompressible flow, laminar or RANS (`turbulence_model`
   laminar, k-epsilon or k-omega-SST on the physics), with heat, on Code_Saturne and
   OpenFOAM. The step's `iterations` defaults to 500 on Code_Saturne and 2000 on OpenFOAM.

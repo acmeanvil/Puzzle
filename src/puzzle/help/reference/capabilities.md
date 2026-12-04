@@ -204,6 +204,23 @@ Solve steps per job: 1.
 
 Solve steps per job: 1.
 
+<!-- key: solver:palace, capability:palace -->
+## Palace
+
+| Physics | Analyses |
+| --- | --- |
+| Electromagnetic waves | modal |
+
+| Capability | Written |
+| --- | --- |
+| features | absorbing_boundary, perfect_conductor, surface_impedance |
+| planned physics | electromagnetic_waves: frequency_domain, transient; electrostatics: stationary; magnetic_fields: stationary |
+| contacts | bonded_conformal |
+| dimensions | 3d |
+| time schemes | backward_euler |
+
+Solve steps per job: 1.
+
 <!-- key: solver:pynite, capability:pynite -->
 ## PyNite
 

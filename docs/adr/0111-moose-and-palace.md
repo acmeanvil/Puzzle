@@ -1,7 +1,8 @@
 # 0111. Add MOOSE for coupled multiphysics and Palace for full-wave electromagnetics
 
 - Status: Accepted as written (maintainer, 2026-12-03), with the amendment at the end;
-  being built: hyperelasticity on CalculiX and Code_Aster done, step 0 under way
+  being built: hyperelasticity on CalculiX and Code_Aster, step 0, MOOSE single physics
+  (step 2) and Palace eigenmodes (step 3) begun
 - Date: 2026-12-03
 
 ## Context
@@ -333,3 +334,22 @@ stress and reaction exact, transient conduction against the series 0.3457 K back
 Euler (the other four's 0.3457), 0.0058 K BDF2, 0.337 K Crank–Nicolson (a stepped
 start). A linear solve takes two Newton iterations there (the first leaves the residual
 at 84 %): `nl_rel_tol` 1e-8 stops at round-off.
+
+**Step 3 begun (2026-12-04)**: the `palace` adapter (`src/puzzle/adapters/palace/`:
+`config.py`, `output.py`) and the physics `electromagnetic_waves` in the catalog:
+`perfect_conductor`, `surface_impedance` (sigma, thickness), `absorbing_boundary`; the
+material property `loss_tangent`. A `modal` step is Palace's `Eigenmode`, sought above
+the step's `lowest_frequency` or, without one, c / (2 D sqrt(eps_r mu_r)) with D the
+model's diagonal (no required setting: the ADR's "required" lowest frequency is
+amended to a default). Step 0's open question is answered: Palace's ParaView output is
+second-order Lagrange cells (VTK 71), each with its own copy of its points, so the
+reader matches output points to Puzzle's nodes by position and averages the copies;
+points between nodes are dropped. A mode's E is turned by the phase that makes it most
+nearly real, B shown a quarter period later. `tests/integration/test_palace.py`: a
+100 x 50 x 80 mm air cavity (12 mm tet10, order 2) gives its six modes +0.0023 % to
++0.0134 % from the closed form and TE101's E_y within 5.5e-3 of its sine shape; copper
+walls as a surface impedance give TE101's Q 17208.3 against Pozar's Eq. 6.46 17205.3
+(+0.017 %); 32 s for both. Skill `rf-electromagnetics`, the analyses guide, the
+electromagnetics verification page, a `palace` job in `solvers.yml`. Next in step 3:
+the electrostatic and magnetostatic matrices (capacitor, wire in air) and the Modes
+tab.

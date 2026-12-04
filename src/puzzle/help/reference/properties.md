@@ -108,6 +108,13 @@ Secant (mean) coefficient from the reference temperature
 
 `electrical_conductivity`, in S/m; may vary with temperature.
 
+<!-- key: property:loss_tangent -->
+### Dielectric loss tangent
+
+`loss_tangent`, in dimensionless; may vary with temperature.
+
+tan δ: the dielectric's loss per cycle (ADR 0111, electromagnetic waves)
+
 <!-- key: model -->
 ## Material models
 

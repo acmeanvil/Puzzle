@@ -404,6 +404,29 @@ Type `magnetic_insulation`, on a face selection. Written by Elmer, FEniCSx.
 
 Type `magnetic_symmetry`, on a face selection. Written by Elmer, FEniCSx.
 
+<!-- key: physics:electromagnetic_waves -->
+## Electromagnetic waves
+
+<!-- key: feature:perfect_conductor, feature:electromagnetic_waves:perfect_conductor -->
+### Perfect electric conductor
+
+Type `perfect_conductor`, on a face selection. Written by Palace.
+
+<!-- key: feature:surface_impedance, feature:electromagnetic_waves:surface_impedance -->
+### Conducting wall (surface impedance)
+
+Type `surface_impedance`, on a face selection. Written by Palace.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `sigma` | 58000000.0 | S/m |
+| `thickness` | 0.0 | mm |
+
+<!-- key: feature:absorbing_boundary, feature:electromagnetic_waves:absorbing_boundary -->
+### Absorbing boundary (open space)
+
+Type `absorbing_boundary`, on a face selection. Written by Palace.
+
 <!-- key: physics:fluid_flow -->
 ## Fluid flow
 

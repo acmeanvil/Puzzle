@@ -55,6 +55,7 @@ openfoam = "puzzle.adapters.openfoam:OpenFoamAdapter"
 pynite = "puzzle.adapters.pynite:PyNiteAdapter"
 opencourant = "puzzle.adapters.opencourant:OpenCourantAdapter"
 moose = "puzzle.adapters.moose:MooseAdapter"
+palace = "puzzle.adapters.palace:PalaceAdapter"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/puzzle"]

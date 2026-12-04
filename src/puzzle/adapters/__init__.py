@@ -20,6 +20,7 @@ SOLVER_NAMES = {
     "moose": "MOOSE",
     "openfoam": "OpenFOAM",
     "opencourant": "OpenCourant",
+    "palace": "Palace",
     "pynite": "PyNite",
 }
 # Adapters shipped in Puzzle itself, by entry point: found even when the installed
@@ -28,6 +29,7 @@ BUILT_IN = {
     "pynite": "puzzle.adapters.pynite:PyNiteAdapter",
     "opencourant": "puzzle.adapters.opencourant:OpenCourantAdapter",
     "moose": "puzzle.adapters.moose:MooseAdapter",  # ADR 0111
+    "palace": "puzzle.adapters.palace:PalaceAdapter",  # ADR 0111
 }
 
 

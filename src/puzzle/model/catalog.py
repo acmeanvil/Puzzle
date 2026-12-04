@@ -222,6 +222,18 @@ CATALOG: dict[str, list[FeatureSpec]] = {
         FeatureSpec("magnetic_insulation", "Magnetic insulation (flux tangential)"),
         FeatureSpec("magnetic_symmetry", "Magnetic symmetry (flux normal)"),
     ],
+    # ADR 0111: full-wave electromagnetics (Palace). A face left without a condition is a
+    # perfect magnetic wall; a conducting wall's loss comes from its surface impedance
+    # (conductivity, and its thickness when thinner than a few skin depths: 0 = thick).
+    "electromagnetic_waves": [
+        FeatureSpec("perfect_conductor", "Perfect electric conductor"),
+        FeatureSpec(
+            "surface_impedance",
+            "Conducting wall (surface impedance)",
+            values={"sigma": (5.8e7, "S/m"), "thickness": (0.0, "mm")},
+        ),
+        FeatureSpec("absorbing_boundary", "Absorbing boundary (open space)"),
+    ],
     "fluid_flow": [
         FeatureSpec("velocity_inlet", "Velocity inlet", values={"U": (1.0, "m/s")}),
         FeatureSpec("pressure_outlet", "Pressure outlet", values={"p": (0.0, "Pa")}),
@@ -243,6 +255,7 @@ OUTPUTS = {
     "heat_transfer": ["temperature", "heat_flux"],
     "electrostatics": ["electric_potential", "electric_field"],
     "magnetic_fields": ["magnetic_flux_density", "current_density"],
+    "electromagnetic_waves": ["electric_field", "magnetic_flux_density", "quality_factor"],
     "fluid_flow": ["velocity", "pressure"],
 }
 CONTACT_OUTPUTS = ["contact_pressure", "contact_shear", "contact_gap", "contact_status"]

@@ -1,0 +1,85 @@
+"""Palace's output as Puzzle's results (ADR 0111 step 3).
+
+`postpro/eig.csv` gives each mode's frequency and quality factor: a step per mode, its
+value the frequency (Hz), `quality_factor` a global field. The fields come from
+`postpro/paraview/eigenmode/Cycle<k>/data.pvtu` (mode k): high-order Lagrange cells,
+each with its own copy of its points (Nédélec fields are discontinuous across
+materials), so every output point at a Puzzle node is matched by position and the
+copies averaged; points between nodes (the order above the mesh's) are left out.
+
+A mode is complex: its electric field is turned by the phase that makes it most nearly
+real (the shape seen at its peak), and the magnetic flux density shown is the part a
+quarter period later, where a lossless mode has it.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+import numpy as np
+
+from puzzle.results.model import Field, Results, StepResult
+
+VECTOR = ["x", "y", "z"]
+
+
+def _table(path: Path) -> list[list[float]]:
+    with path.open(encoding="utf-8") as f:
+        rows = list(csv.reader(f))
+    return [[float(x) for x in row] for row in rows[1:] if row]
+
+
+def _nodal(points: np.ndarray, coords: np.ndarray, ids: np.ndarray, values: np.ndarray):
+    """Puzzle node ids and the mean of the values at the output points on them."""
+    from scipy.spatial import cKDTree
+
+    span = float(np.linalg.norm(coords.max(axis=0) - coords.min(axis=0))) or 1.0
+    distance, index = cKDTree(coords).query(points)
+    on = distance < 1e-6 * span  # output points are single precision
+    total = np.zeros((len(coords), values.shape[1]))
+    count = np.zeros(len(coords))
+    np.add.at(total, index[on], values[on])
+    np.add.at(count, index[on], 1)
+    hit = count > 0
+    return ids[hit], total[hit] / count[hit, None]
+
+
+def _phase(real: np.ndarray, imag: np.ndarray) -> complex:
+    """e^{-i phi} with phi turning the field most nearly real."""
+    phi = 0.5 * np.arctan2(2 * np.sum(real * imag), np.sum(real**2) - np.sum(imag**2))
+    return np.exp(-1j * phi)
+
+
+def read(workdir: Path) -> Results:
+    import pyvista as pv
+
+    out = workdir / "postpro"
+    table = out / "eig.csv"
+    if not table.exists():
+        raise FileNotFoundError(f"no postpro/eig.csv in {workdir} (see solver.log)")
+    case = json.loads((workdir / "palace-case.json").read_text(encoding="utf-8"))
+    known = np.load(workdir / "nodes.npz")
+    rows = _table(table)[: case["modes"]]
+    steps = []
+    for row in rows:
+        mode, f_ghz, q = int(row[0]), row[1], row[3]
+        fields = {"quality_factor": Field("quality_factor", "global", [""], np.array([0]),
+                                          np.array([[q]]))}  # fmt: skip
+        grid_path = out / "paraview" / "eigenmode" / f"Cycle{mode:06d}" / "data.pvtu"
+        if grid_path.exists():
+            grid = pv.read(grid_path)
+            data = grid.point_data
+            e = np.asarray(data["E_real"], float) + 1j * np.asarray(data["E_imag"], float)
+            b = np.asarray(data["B_real"], float) + 1j * np.asarray(data["B_imag"], float)
+            turn = _phase(e.real, e.imag)
+            shown = np.hstack([(e * turn).real, (b * turn).imag])
+            ids, values = _nodal(np.asarray(grid.points, float), known["coords"],
+                                 known["ids"], shown)  # fmt: skip
+            fields["electric_field"] = Field("electric_field", "node", VECTOR, ids,
+                                             values[:, :3])  # fmt: skip
+            fields["magnetic_flux_density"] = Field("magnetic_flux_density", "node", VECTOR,
+                                                    ids, values[:, 3:])  # fmt: skip
+        steps.append(StepResult(1, "modal", f_ghz * 1e9, mode=mode, fields=fields))
+    return Results("palace", steps)

@@ -134,6 +134,8 @@ FEATURES = {
     "mass_flow_inlet": "inlet",
     "pressure_outlet": "outlet", "wall": "wall", "dirichlet": "equation",
     "neumann": "equation",
+    # electromagnetic waves (ADR 0111): metal walls as walls, open space as an outlet
+    "perfect_conductor": "wall", "surface_impedance": "wall", "absorbing_boundary": "outlet",
 }  # fmt: skip
 # Model tree sections (gui/tree.py SECTIONS) -> icon.
 SECTIONS = {
