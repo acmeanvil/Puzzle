@@ -307,6 +307,11 @@ Choices: LU, direct (MUMPS where PETSc has it) (`lu`), Conjugate gradient + alge
 
 Each field's own solve; iterative ones need PETSc (not in the Windows build).
 
+<!-- key: setting:moose -->
+## MOOSE
+
+MOOSE has no settings of its own yet.
+
 <!-- key: setting:opencourant -->
 ## OpenCourant
 

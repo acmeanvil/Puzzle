@@ -1,0 +1,60 @@
+"""MOOSE (Idaho National Laboratory, LGPL-2.1), ADR 0111.
+
+Several physics of one component solved together is what MOOSE is in Puzzle for (step
+4); this first adapter (step 2) proves the chain on single physics, each claimed only
+where benchmarked (`tests/integration/test_moose.py`): static structural (fixed,
+displacement, force, pressure; small strain, or finite strain under large deflection)
+and steady and transient heat (temperature, heat flux, convection; backward Euler,
+BDF2, Crank-Nicolson), elastic and conducting materials with single values.
+
+It runs from Puzzle's thin image over the official one (`containers/moose`, pinned by
+digest: the login shell its entrypoint gives is what puts MOOSE on the path), or a
+user's own install (`PUZZLE_MOOSE_PATH`, natively): `run.sh` runs `combined-opt -i
+job.i` (under `mpiexec -n P` with Parallel processes per run), `output.py` reads the
+Exodus file back.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import ClassVar
+
+from puzzle.adapters.base import Capabilities, SolverAdapter, refuse_inputs
+from puzzle.adapters.common import InputError, check_contacts
+from puzzle.adapters.moose import inputfile, output
+from puzzle.mesh.mesh import Mesh
+from puzzle.model.schema import Component, Project, Study
+
+
+class MooseAdapter(SolverAdapter):
+    name = "moose"
+    max_solve_steps = 1
+    parallel_processes = True  # Settings > Solvers > Parallel processes per run (MPI)
+    capabilities: ClassVar[Capabilities] = Capabilities(
+        physics={
+            "solid_mechanics": frozenset({"stationary"}),
+            "heat_transfer": frozenset({"stationary", "transient"}),
+        },
+        planned_physics={"solid_mechanics": frozenset({"transient", "modal"})},
+        features=inputfile.FEATURES,
+        contacts=frozenset({"bonded_conformal"}),
+        time_schemes=frozenset(inputfile.SCHEMES),
+        # refuse_inputs: transferred and imported fields aren't written yet
+        field_features=frozenset(),
+    )
+
+    def write_input(self, project: Project, study: Study, mesh: Mesh, workdir: Path,
+                    inputs=()) -> Path:  # fmt: skip
+        refuse_inputs(inputs, self.name, set())
+        comp = project.get(study.component, Component)
+        check_contacts(comp, set(self.capabilities.contacts), "MOOSE")
+        steps = study.solve_steps()
+        if len(steps) != 1:
+            raise InputError("MOOSE takes one solve step per run", code="unsupported")
+        return inputfile.write(project, study, mesh, workdir, steps[0], self.processes())
+
+    def command(self, input_file: Path) -> list[str]:
+        return ["sh", input_file.name]
+
+    def read_results(self, input_file: Path):
+        return output.read(input_file.parent)

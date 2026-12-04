@@ -3,8 +3,8 @@ title: Structural statics
 section: verification
 order: 20
 keys: verification:structural
-summary: Static stress and deflection checked against closed forms and published benchmarks: the cantilever bar, NAFEMS LE1, local axes, body and remote loads, springs, orthotropic and plastic materials, 2D models, element choices, large deflection, shells, beams, symmetry and hexahedral meshing.
-adrs: 0019, 0023, 0027, 0037, 0048, 0049, 0055, 0072, 0081, 0082
+summary: Static stress and deflection checked against closed forms and published benchmarks: the cantilever bar, NAFEMS LE1, local axes, body and remote loads, springs, orthotropic, plastic and hyperelastic materials, MOOSE, 2D models, element choices, large deflection, shells, beams, symmetry and hexahedral meshing.
+adrs: 0019, 0023, 0027, 0037, 0048, 0049, 0055, 0072, 0081, 0082, 0111
 ---
 
 These benchmarks check a static solve from end to end: geometry, mesh, the input each
@@ -25,6 +25,8 @@ response are on [Dynamics, buckling and explicit](help:verification/dynamics).
 | Elastic support | p h / E + p / kn | all four; tilted CalculiX against Code_Aster | 0.2 %; 1e-5 | 0.000 %; 4e-6 |
 | Orthotropic elasticity and conduction | F L / A E_i, k_i | CalculiX, Code_Aster | 0.5 %, 1 % | exact; 1.3861 K of 1.3863 |
 | Plasticity, small and large strain | bilinear hardening | CalculiX, Code_Aster | 2e-5, 1e-8; 0.5 % | CalculiX +0.19 %, Code_Aster −0.08 % |
+| Hyperelasticity, stretched and squashed | incompressible uniaxial P(λ) | CalculiX, Code_Aster | 0.1 % | within 0.06 %; equal to 6 digits |
+| MOOSE on the bar | Timoshenko; CalculiX on the same mesh; σ = E ε | MOOSE | 2 %; 1e-5; 1e-6 | +2.21e-7 from CalculiX; exact |
 | 2D: strip, Kirsch, Lamé, axisymmetric bar | closed forms | all four | 0.2 % to 2 % | Kirsch 3.030 to 3.046 σ |
 | 2D totals and result tools | p A, p W, p H t, p a / t | CalculiX, Code_Aster | 0.2 %, 0.5 % | to 5 digits |
 | 2D body and thermal loads | spinning disc, hanging strip, free expansion | all four | 0.5 %, 1 % | exact |
@@ -267,6 +269,31 @@ and 1e-6 on Code_Aster. Measured (2026-11-17): CalculiX 7.53109e-3 (−1e-5), Co
 7.53117e-3. Before ADR 0090 package 6 CalculiX's tensor held α ΔT on every diagonal
 (it was made from the total strain), and Code_Aster's STAT_NON_LINE ignored a
 temperature that did not change in time: its εp was the unheated 8.7282e-3.
+
+## Hyperelasticity
+
+The same bar (`plastic_bar.py`, geometric nonlinearity on) made of rubber, C10 = 0.4
+MPa, C01 = 0.1 MPa (none for Neo-Hookean), nearly incompressible (D1 = 2/(1000 μ)),
+stretched to 1.5 and squashed to 0.7 of its length. Incompressible in uniaxial stress
+the nominal stress is
+
+$$P = 2 (C_{10} + C_{01} / \lambda) (\lambda - \lambda^{-2})$$
+
+`tests/integration/test_hyperelasticity.py` asserts the end's reach and the end force P
+A within 0.1 % on CalculiX (`*HYPERELASTIC`, NLGEOM) and Code_Aster (`ELAS_HYPER`,
+Green-Lagrange): measured within 0.06 % for both models and both stretches, the two
+solvers equal to six digits (2026-12-03). Neither has a hybrid element written, so D1
+must be above 0.
+
+## MOOSE
+
+`tests/integration/test_moose.py` (ADR 0111) runs MOOSE on the cantilever bar, the
+pressed bar and plastic_bar's bar elastic, and the bar's steady and transient
+conduction (see [Heat transfer and transfers](help:verification/heat)). Measured
+(2026-12-03): the tip −1.52072 mm, +2.21e-7 from CalculiX on the same mesh; the pressed
+bar's stretch −0.16 % from F L / E A; 200.000000 MPa at every node and a 20000.0000 N
+reaction (held to 1e-6); transient conduction 0.3457 K from the series on backward
+Euler (as the four other FE solvers), 0.0058 K on BDF2.
 
 ## 2D models
 

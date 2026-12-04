@@ -135,9 +135,10 @@ class CodeAsterAdapter(SolverAdapter):
         threads=THREADS,  # ADR 0076: tests/integration/test_thread_benchmark.py
         # VMIS_ISOT_TRAC in STAT_NON_LINE, p and EPSP out (tests/integration/test_plasticity.py);
         # ELAS_ORTH and THER_ORTH in MASSIF axes (tests/integration/test_orthotropic.py).
+        # ELAS_HYPER under Green-Lagrange strains (ADR 0111, test_hyperelasticity.py).
         material_models=frozenset(
-            {"plasticity", "orthotropic_elasticity", "anisotropic_conductivity"}
-        ),
+            {"plasticity", "orthotropic_elasticity", "anisotropic_conductivity", "hyperelasticity"}
+        ),  # fmt: skip
         dimensions=frozenset({"3d", "2d_planar", "2d_axisymmetric"}),
         # ADR 0044: a temperature load, a varying pressure as consistent nodal forces,
         # heat flux and film values as FORMULEs over the faces' shape functions

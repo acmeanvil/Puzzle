@@ -17,6 +17,7 @@ SOLVER_NAMES = {
     "code_saturne": "Code_Saturne",
     "elmer": "Elmer",
     "fenicsx": "FEniCSx",
+    "moose": "MOOSE",
     "openfoam": "OpenFOAM",
     "opencourant": "OpenCourant",
     "pynite": "PyNite",
@@ -26,6 +27,7 @@ SOLVER_NAMES = {
 BUILT_IN = {
     "pynite": "puzzle.adapters.pynite:PyNiteAdapter",
     "opencourant": "puzzle.adapters.opencourant:OpenCourantAdapter",
+    "moose": "puzzle.adapters.moose:MooseAdapter",  # ADR 0111
 }
 
 

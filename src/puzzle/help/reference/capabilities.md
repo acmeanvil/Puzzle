@@ -29,7 +29,7 @@ An adapter claims a capability only once a benchmark for it passes; a study that
 | cyclic | heat_transfer, solid_mechanics |
 | dimensions | 2d_axisymmetric, 2d_planar, 3d |
 | time schemes | backward_euler |
-| material models | anisotropic_conductivity, orthotropic_elasticity, plasticity |
+| material models | anisotropic_conductivity, hyperelasticity, orthotropic_elasticity, plasticity |
 | amplitude features | force, heat_flux, pressure |
 | connectors | beam_fastener:distributing, beam_fastener:rigid, beam_fastener:thread |
 | beams | yes |
@@ -63,7 +63,7 @@ Solve steps per job: any.
 | cyclic | solid_mechanics |
 | dimensions | 2d_axisymmetric, 2d_planar, 3d |
 | time schemes | backward_euler, crank_nicolson, theta |
-| material models | anisotropic_conductivity, orthotropic_elasticity, plasticity |
+| material models | anisotropic_conductivity, hyperelasticity, orthotropic_elasticity, plasticity |
 | amplitude features | force, heat_flux, pressure |
 | connectors | beam_fastener:distributing, beam_fastener:rigid, beam_fastener:thread |
 | beams | yes |
@@ -146,6 +146,24 @@ Solve steps per job: 1.
 | axes features | acceleration:cartesian, displacement:cartesian, displacement:cylindrical, force:cartesian, gravity:cartesian, rotation:cartesian, rotation:cylindrical |
 | field features | body_force:fx, body_force:fy, body_force:fz, body_temperature:T, convection:T_inf, convection:h, displacement:x, displacement:y, displacement:z, heat_flux:q, heat_generation:q, pressure:p, traction:tx, traction:ty, traction:tz |
 | field spectra | pressure:p |
+
+Solve steps per job: 1.
+
+<!-- key: solver:moose, capability:moose -->
+## MOOSE
+
+| Physics | Analyses |
+| --- | --- |
+| Heat transfer | stationary, transient |
+| Solid mechanics | stationary |
+
+| Capability | Written |
+| --- | --- |
+| features | convection, displacement, fixed, force, heat_flux, pressure, temperature |
+| planned physics | solid_mechanics: modal, transient |
+| contacts | bonded_conformal |
+| dimensions | 3d |
+| time schemes | backward_euler, bdf2, crank_nicolson |
 
 Solve steps per job: 1.
 

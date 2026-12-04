@@ -54,6 +54,7 @@ code_saturne = "puzzle.adapters.code_saturne:CodeSaturneAdapter"
 openfoam = "puzzle.adapters.openfoam:OpenFoamAdapter"
 pynite = "puzzle.adapters.pynite:PyNiteAdapter"
 opencourant = "puzzle.adapters.opencourant:OpenCourantAdapter"
+moose = "puzzle.adapters.moose:MooseAdapter"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/puzzle"]

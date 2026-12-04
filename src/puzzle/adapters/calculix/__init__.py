@@ -133,10 +133,11 @@ class CalculixAdapter(SolverAdapter):
         threads=THREADS,  # ADR 0076
         welds=frozenset({"line"}),  # ADR 0078: the light weld's springs
         couplings=frozenset({"thermal_expansion"}),
-        # *PLASTIC, stepped static steps, PEEQ out (tests/integration/test_plasticity.py).
+        # *PLASTIC, stepped static steps, PEEQ out (tests/integration/test_plasticity.py);
+        # *HYPERELASTIC under NLGEOM (ADR 0111, tests/integration/test_hyperelasticity.py).
         material_models=frozenset(  # ADR 0049 step 4: in a system's axes
-            {"plasticity", "orthotropic_elasticity", "anisotropic_conductivity"}
-        ),
+            {"plasticity", "orthotropic_elasticity", "anisotropic_conductivity", "hyperelasticity"}
+        ),  # fmt: skip
     )
 
     def write_input(

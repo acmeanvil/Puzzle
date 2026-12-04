@@ -348,6 +348,19 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
     _check_friction(touching, features, mesh)
     _check_curved(touching, mesh)
     nlgeom = bool(step.settings.get("geometric_nonlinearity", False))
+    # ADR 0111: hyperelastic materials (ELAS_HYPER) take Green-Lagrange strains, so
+    # their static and transient steps are always solved with large deflection.
+    hyper = (
+        []
+        if thermal
+        else [a for a in comp.materials if project.get(a.material, Material).models.hyperelasticity]
+    )
+    if hyper:
+        if step.type not in ("stationary", "transient"):
+            raise InputError(
+                f"Code_Aster: hyperelastic materials are solved in static and transient "
+                f"structural steps here, not {step.type} steps", code="unsupported")  # fmt: skip
+        nlgeom = True
     if nlgeom and (thermal or step.type not in ("stationary", "transient")):
         raise InputError(  # ADR 0082 decision 6: DYNA_NON_LINE takes it too
             "geometric_nonlinearity applies to static and transient structural steps",
@@ -1205,6 +1218,10 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
             if points.sets and not nlgeom:  # springs, pretension: no material's group
                 groups = ", ".join(f"'{g}'" for g in points.sets)
                 parts.append(f"_F(GROUP_MA=({groups},), RELATION='ELAS')")
+        if hyper:  # ADR 0111: the last occurrence a cell is in decides its behaviour
+            rubber = ", ".join(f"'{names[a.selection]}'" for a in hyper)
+            parts.append(f"_F(GROUP_MA=({rubber},), RELATION='ELAS_HYPER', "
+                         "DEFORMATION='GREEN_LAGRANGE')")  # fmt: skip
         if gaps:  # the compression-only discretes
             parts.append("_F(GROUP_MA='GAPS', RELATION='DIS_CHOC')")
         if threads and threads.gaps:  # a frictionless thread's flanks (ADR 0076)
@@ -2436,6 +2453,21 @@ def _material(
     # Rayleigh damping C = a M + b K (ADR 0041): Code_Aster's AMOR_ALPHA multiplies the
     # stiffness and AMOR_BETA the mass, the other way round from the usual names.
     amor = f", AMOR_ALPHA={damping[1]:.12g}, AMOR_BETA={damping[0]:.12g}" if damping else ""
+    h = m.models.hyperelasticity
+    if h is not None:  # ADR 0111: Mooney-Rivlin (Neo-Hookean with C01 = 0), K = 2/D1
+        if m.models.plasticity is not None or m.models.orthotropic_elasticity is not None:
+            raise InputError(f"material '{m.name}': a hyperelastic material takes no "
+                             "plasticity or material axes here", code="unsupported")  # fmt: skip
+        if expansion or damping:
+            raise InputError(f"material '{m.name}': Code_Aster's ELAS_HYPER takes no "
+                             "thermal expansion or Rayleigh damping",
+                             code="unsupported")  # fmt: skip
+        if h.d1 <= 0.0:
+            raise InputError(
+                f"material '{m.name}': give a compressible hyperelastic material (D1 > 0; "
+                "2/D1 is the bulk modulus)", code="unsupported")  # fmt: skip
+        c01 = h.c01 if h.model == "mooney_rivlin" else 0.0
+        return f"ELAS_HYPER=_F(C10={h.c10:.12g}, C01={c01:.12g}, K={2 / h.d1:.12g}{rho})"
     o = m.models.orthotropic_elasticity
     if o is not None:  # in the material axes (ADR 0049), L T N taken as `order` of 1 2 3
         a = need("thermal_expansion")[0] if expansion else None

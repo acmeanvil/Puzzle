@@ -4,7 +4,7 @@ name: Solvers
 # its pixi environment, Elmer, Code_Saturne and OpenFOAM in their images built from
 # containers/ (each kept in the Actions cache by a hash of its folder, so Code_Saturne's
 # build from source runs only when its Dockerfile changes), OpenCourant from its image
-# pinned by digest, and CalculiX's `heavy` solves with a PARDISO CalculiX built here.
+# pinned by digest, MOOSE in Puzzle's layer over its official image (ADR 0111), and CalculiX's `heavy` solves with a PARDISO CalculiX built here.
 # One job per solver: a failure names its solver, and each stays under the 6-hour limit.
 #
 # Weekly, and by hand: Actions -> Solvers -> Run workflow takes the solvers (a JSON
@@ -20,9 +20,9 @@ on:
   workflow_dispatch:
     inputs:
       solvers:
-        description: 'Solvers as a JSON list: code_aster, elmer, code_saturne, openfoam, cfd_shootout, opencourant, calculix_heavy'
+        description: 'Solvers as a JSON list: code_aster, elmer, code_saturne, openfoam, cfd_shootout, opencourant, moose, calculix_heavy'
         type: string
-        default: '["code_aster", "elmer", "code_saturne", "openfoam", "cfd_shootout", "opencourant", "calculix_heavy"]'
+        default: '["code_aster", "elmer", "code_saturne", "openfoam", "cfd_shootout", "opencourant", "moose", "calculix_heavy"]'
       tests:
         description: "pytest arguments to run instead of each job's own selection (empty: its selection)"
         type: string
@@ -61,6 +61,8 @@ jobs:
               "select": "tests/integration/test_cfd_shootout.py"},
              {"solver": "opencourant", "envs": "dev calculix",
               "needs": "opencourant calculix", "select": "tests/integration/test_explicit.py"},
+             {"solver": "moose", "envs": "dev calculix",
+              "needs": "moose calculix", "select": "tests/integration/test_moose.py"},
              {"solver": "calculix_heavy", "envs": "dev calculix calculix-pardiso",
               "needs": "calculix", "pardiso": true, "select": "tests/integration -m heavy"}]
         run: |
@@ -127,6 +129,19 @@ jobs:
           set -euo pipefail
           image=$(pixi run -e dev python -c "from puzzle.jobs.runtime import DEFAULT_IMAGES; print(DEFAULT_IMAGES['opencourant'])")
           docker pull "$image"
+
+      # MOOSE (ADR 0111): the official image is 8 GB, past what the Actions cache keeps, so
+      # Puzzle's thin layer over it (pinned by digest) is built each run after making room.
+      - if: contains(matrix.needs, 'moose')
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af >/dev/null
+          df -h / | tail -1
+          tag=$(pixi run -e dev python -c "from puzzle.jobs.runtime import DEFAULT_IMAGES; print(DEFAULT_IMAGES['moose'])")
+          docker build -t "$tag" containers/moose
+          docker image inspect "$tag" --format '{{.Id}} {{.Size}}'
 
       # CalculiX with MKL PARDISO (ADR 0051): the heavy solves took 24 and 49 minutes each
       # with SPOOLES on these machines, about a minute with PARDISO on the maintainer's.

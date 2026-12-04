@@ -17,6 +17,8 @@ EXECUTABLES = {
     "fenicsx": None,
     "pynite": None,
     "opencourant": "starter",  # ADR 0085: its image (or a native build on the path)
+    "moose": "combined-opt",  # ADR 0111: its image (or PUZZLE_MOOSE_PATH)
+    "palace": "palace",
 }
 
 

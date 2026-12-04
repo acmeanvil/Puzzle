@@ -94,7 +94,7 @@ In `models`, each a typed block. Values are SI numbers (Pa, W/(m K)), not quanti
   `g23`, `axis1`, `axis2`. CalculiX and Code_Aster.
 - `anisotropic_conductivity`: `k1`, `k2`, `k3`, `axis1`, `axis2`. CalculiX and
   Code_Aster.
-- `hyperelasticity`: refused by every solver so far.
+- `hyperelasticity` (ADR 0111): Neo-Hookean (`c10`) or Mooney-Rivlin (`c10`, `c01`), Pa, with `d1` in 1/Pa (the bulk modulus is 2/d1: about 1000 times the shear modulus 2 (c10 + c01) for a rubber). CalculiX (`*HYPERELASTIC`) and Code_Aster (`ELAS_HYPER`) in static and transient steps, always solved with large deflection; d1 = 0 (fully incompressible) is refused, as are modal and buckling steps, plasticity or material axes on the same material, and (Code_Aster) thermal expansion. Such a material needs no Young's modulus or Poisson's ratio. Benchmark: a rubber bar stretched to 1.5 and pressed to 0.7, within 0.06 % of the closed form on both.
 
 Elmer and FEniCSx refuse these models, but only for a study that solves the model's
 physics: a plastic steel still serves a heat study there. For the material axes, give

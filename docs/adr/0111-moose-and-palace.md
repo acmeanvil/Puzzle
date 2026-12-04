@@ -1,7 +1,7 @@
 # 0111. Add MOOSE for coupled multiphysics and Palace for full-wave electromagnetics
 
-- Status: Proposed (written at the maintainer's request, 2026-12-03; nothing built,
-  nothing measured yet: step 0 below comes first)
+- Status: Accepted as written (maintainer, 2026-12-03), with the amendment at the end;
+  being built: hyperelasticity on CalculiX and Code_Aster done, step 0 under way
 - Date: 2026-12-03
 
 ## Context
@@ -258,3 +258,78 @@ directly. Each is a later decision.
   finite-difference time domain on a structured grid, outside Puzzle's meshes.
 - **Hyperelasticity only**: CalculiX and Code_Aster already have the models; that is
   adapter work on ADR 0072's list and no reason for a new solver by itself.
+
+## Amended (2026-12-03, maintainer): accepted, with three answers
+
+The maintainer accepted the record as written and answered its three open points:
+
+1. **Palace's image**: built now (`containers/palace/`, by `solvers.yml` and locally),
+   published to a registry later, on the maintainer's word. Palace's licence is
+   confirmed Apache-2.0; the pinned release is v0.20.0 (2026-11-23).
+2. **MOOSE natively**: asked for an explanation of the two ways (the container with a
+   user's own install found by `PUZZLE_MOOSE_PATH`, against a pixi environment from
+   INL's channel in `pixi.lock` and the installers), then chose the container
+   (2026-12-03): decision 2 stands, the container first, a user's own install by path,
+   nothing in the installers.
+3. **Scope**: what section 8 left out is wanted too, hyperelasticity most of all:
+   - **hyperelasticity on CalculiX and Code_Aster**, built first (2026-12-03), ahead of
+     MOOSE: CalculiX `*HYPERELASTIC` (NEO HOOKE, MOONEY-RIVLIN) and Code_Aster
+     `ELAS_HYPER` (C10, C01, K = 2/D1) with Green-Lagrange strains in `STAT_NON_LINE`,
+     both solving their static and transient steps with large deflection always; a
+     hyperelastic material needs no Young's modulus or Poisson's ratio
+     (`registry.missing`); refused: D1 = 0 (neither writes a hybrid or mixed element
+     for it yet), modal and buckling steps, plasticity or material axes on the same
+     material, and on Code_Aster thermal expansion and Rayleigh damping.
+     **Measured**: a 10 x 10 x 100 mm bar (tet10, 5 mm) stretched to λ = 1.5 and pressed
+     to 0.7, Neo-Hookean (C10 0.4 MPa) and Mooney-Rivlin (C01 0.1 MPa), bulk modulus
+     1000 times the shear modulus, against the incompressible closed form
+     P = 2 (C10 + C01/λ)(λ − λ⁻²): −0.057 %, −0.051 %, −0.027 %, −0.032 %, CalculiX and
+     Code_Aster equal to six digits (`tests/integration/test_hyperelasticity.py`,
+     tolerance 0.1 %). Next on it: fully incompressible materials through mixed u–p
+     (Code_Aster's 3D_INCO_UPG, ADR 0082), more forms (Yeoh, Ogden, Arruda–Boyce where
+     the solvers have them), fitting constants to test data in the material builder,
+     and hyperelasticity on MOOSE as its shoot-out partner;
+   - **MOOSE's other modules** join this record's plan after its step 4, each claimed
+     on its benchmark: Navier–Stokes (a third CFD solver beside OpenFOAM and
+     Code_Saturne, laminar first, on the channel benchmarks), fluid–structure
+     interaction, phase field and porous flow (new physics, each its own catalog entry
+     and features), level set and XFEM later; MultiApps where one input can't hold
+     the coupling.
+
+## Step 0, measured (2026-12-03)
+
+Both chains work from Puzzle's side, written from scratch, run with Docker on Windows:
+
+- **MOOSE**: the official image `idaholab/moose` (digest `sha256:47fc6c5b…`, built
+  2026-08-15, application snapshot-20-10-27-55473-g167ee97da2) is 8.0 GB, not the
+  1.8 GB first found: Rocky Linux 8 with code-server, libtorch, NEML2, MFEM, VTK and
+  PETSc beside MOOSE. Its entrypoint is `bash -l -c` taking one string, which Puzzle's
+  runtimes (argv lists; warm containers exec'ing behind the image's entrypoint) don't
+  give, so decision 2 is amended: Puzzle builds a thin image over it,
+  `containers/moose` (`ghcr.io/acmeanvil/puzzle-moose:2026.08.15`), whose entrypoint
+  passes the command through a login shell (what puts `/opt/moose/bin`, MPI and PETSc
+  on the path); it is built here, not pulled, until published with Palace's. Gmsh meshes
+  in MSH 2.2 and 4.1 both read, physical names becoming block and side-set names; its
+  Exodus output is netCDF-3 (64-bit offsets), read by SciPy as Puzzle's own Exodus
+  writer writes it; nodes are matched by position, stresses projected to the nodes by
+  MOOSE itself (`material_output_family = LAGRANGE`). A steel bar pulled 0.1 mm on
+  100 mm: 200 MPa at every node and the sides drawn in 3.000 µm, both exact, in 2 s
+  with the container's start.
+- **Palace**: v0.20.0 (2026-11-23), Apache-2.0 confirmed, built from source with its
+  own superbuild (`containers/palace`, Debian trixie, OpenBLAS, OpenMPI, SuperLU_DIST,
+  MUMPS, SLEPc; MAGMA off): 1.09 GB. A 100 × 50 × 80 mm air cavity with conducting
+  walls (Gmsh MSH 2.2, tet4, order 2, four MPI processes): its first eight modes in
+  4.9 s with the container's start, against f = c/2 √((m/a)² + (n/b)² + (p/d)²):
+  2.399568 GHz (2.399510, +0.002 %), 3.352232 (3.351779, +0.014 %), 3.535626 and
+  3.535899 (3.535301, +0.009 % and +0.017 %), 3.840295 and 3.840494 (3.839950,
+  +0.009 % and +0.014 %). Output: `eig.csv` (frequency, Q, errors), `domain-E.csv`,
+  `error-indicators.csv`, `palace.json`, fields under `paraview/`.
+
+**Step 2 begun (2026-12-03)**: the `moose` adapter (`src/puzzle/adapters/moose/`:
+`inputfile.py`, `output.py`), static structural and steady and transient heat, in
+`tests/integration/test_moose.py`: the cantilever +2.21e-7 from CalculiX on the same
+mesh (as Code_Aster and FEniCSx), the pressed bar −0.16 % from F L / E A, uniaxial
+stress and reaction exact, transient conduction against the series 0.3457 K backward
+Euler (the other four's 0.3457), 0.0058 K BDF2, 0.337 K Crank–Nicolson (a stepped
+start). A linear solve takes two Newton iterations there (the first leaves the residual
+at 84 %): `nl_rel_tol` 1e-8 stops at round-off.

@@ -138,11 +138,11 @@ def test_solvers_refuse_material_models_they_dont_write(bracket):
     from puzzle.model.schema import Study
 
     al = next(o for o in bracket.objects.values() if isinstance(o, Material))
-    al.models = MaterialModels(hyperelasticity={"c10": 1e6})  # no solver writes it yet
+    al.models = MaterialModels(johnson_cook={"a": 2.5e8, "b": 1e8})  # explicit solvers only
     al.solver_keywords = {"calculix": "*CREEP, LAW=NORTON"}
     static = next(s for s in bracket.of_type(Study) if s.name == "Static")
     problems = check_study(bracket, static)["calculix"]
-    assert any("does not use hyperelasticity yet" in p for p in problems)
+    assert any("does not use johnson–cook plasticity (strain rate) yet" in p for p in problems)
     assert any("cannot place material keywords yet" in p for p in problems)
 
 

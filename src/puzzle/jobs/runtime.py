@@ -40,6 +40,10 @@ DEFAULT_IMAGES = {
     # alone, which Docker, Podman and Apptainer (docker://) all take
     "opencourant": "docker.io/opencourant/opencourant@sha256:"
     "b3f042fe55bd856476bd1acc8ba9c55faa3f964e9d53b53eba3b3c7de5e4e874",
+    # ADR 0111: a thin image over the official idaholab/moose (pinned by digest there),
+    # and Palace built from its release
+    "moose": "ghcr.io/acmeanvil/puzzle-moose:2026.08.15",
+    "palace": "ghcr.io/acmeanvil/puzzle-palace:0.20.0",
 }
 
 # Named volumes mounted into a solver's container, kept between runs: FEniCSx's
@@ -57,10 +61,12 @@ CONTAINER_CACHES = {"fenicsx": ("puzzle-fenicsx-cache", "/cache")}
 # CalculiX stays native: both passed, the image about 1.4x slower (start-up costs).
 # OpenCourant (ADR 0085) runs from its own image everywhere until native runs from its
 # release zips are built (step 3).
+# MOOSE and Palace (ADR 0111) have no native build of Puzzle's: their images first
+# everywhere, a user's own install (PUZZLE_MOOSE_PATH, PUZZLE_PALACE_PATH) otherwise.
 CONTAINER_FIRST = {
-    "win32": ("fenicsx", "elmer", "code_aster", "opencourant"),
-    "darwin": ("opencourant",),
-    "linux": ("opencourant",),
+    "win32": ("fenicsx", "elmer", "code_aster", "opencourant", "moose", "palace"),
+    "darwin": ("opencourant", "moose", "palace"),
+    "linux": ("opencourant", "moose", "palace"),
 }
 
 # Solvers whose image is published (pulled on first use): with an engine here, "auto"
@@ -76,6 +82,8 @@ EXECUTABLES = {
     "code_saturne": "code_saturne",
     "openfoam": "simpleFoam",
     "opencourant": "starter",
+    "moose": "combined-opt",
+    "palace": "palace",
 }
 
 CONTAINER_WORKDIR = "/work"
@@ -526,7 +534,10 @@ def _runtime_for(solver: str) -> Runtime:
         return RemoteRuntime(host, solver, resources or Resources())
     key = solver.upper()
     kind = os.environ.get(f"PUZZLE_{key}_RUNTIME") or os.environ.get("PUZZLE_RUNTIME", "auto")
-    native = NativeRuntime(search_path=os.environ.get("PUZZLE_SOLVER_PATH"))
+    # A solver's own install (PUZZLE_MOOSE_PATH: the folder holding its programs) is
+    # searched before PUZZLE_SOLVER_PATH (ADR 0111).
+    search = [os.environ.get(f"PUZZLE_{key}_PATH"), os.environ.get("PUZZLE_SOLVER_PATH")]
+    native = NativeRuntime(search_path=os.pathsep.join(s for s in search if s) or None)
     if kind == "native":
         return native
     if kind == "wsl":  # Puzzle's Linux machine (ADR 0068 step 5)

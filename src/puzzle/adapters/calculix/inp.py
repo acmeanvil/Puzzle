@@ -896,7 +896,23 @@ def _material_cards(m: Material, comp: Component, expansion: bool = False) -> li
         return [p[k] for k in keys]
 
     ortho = m.models.orthotropic_elasticity
-    if "solid_mechanics" in types and ortho is not None:  # in the material axes (ADR 0049)
+    hyper = m.models.hyperelasticity
+    if "solid_mechanics" in types and hyper is not None:  # ADR 0111: rubber-like
+        if ortho is not None or m.models.plasticity is not None:
+            raise InputError(f"material '{m.name}': a hyperelastic material takes no "
+                             "plasticity or material axes here", code="unsupported")  # fmt: skip
+        if hyper.d1 <= 0.0:  # no hybrid elements in CalculiX: fully incompressible locks
+            raise InputError(
+                f"material '{m.name}': CalculiX needs a compressible hyperelastic material "
+                "(D1 > 0; 2/D1 is the bulk modulus, about 1000 times the shear modulus "
+                "2 (C10 + C01) for a rubber)", code="unsupported")  # fmt: skip
+        if hyper.model == "neo_hookean":
+            cards += ["*HYPERELASTIC, NEO HOOKE", _row_floats([hyper.c10, hyper.d1])]
+        else:
+            cards += ["*HYPERELASTIC, MOONEY-RIVLIN", _row_floats([hyper.c10, hyper.c01, hyper.d1])]
+        if "density" in p:
+            cards += ["*DENSITY", f"{p['density']:.10g}"]
+    elif "solid_mechanics" in types and ortho is not None:  # in the material axes (ADR 0049)
         o = ortho
         cards += ["*ELASTIC, TYPE=ENGINEERING CONSTANTS",
                   _row_floats([o.e1, o.e2, o.e3, o.nu12, o.nu13, o.nu23, o.g12, o.g13]),
@@ -984,9 +1000,20 @@ def _plastic_card(m: Material) -> list[str]:
 
 
 def plastic(project: Project, comp: Component) -> bool:
-    """Whether any of the component's materials yields: its static steps are stepped."""
+    """Whether any of the component's materials yields or is hyperelastic: its static
+    steps are stepped."""
     return any(
-        isinstance(m := project.objects.get(a.material), Material) and m.models.plasticity
+        isinstance(m := project.objects.get(a.material), Material)
+        and (m.models.plasticity or m.models.hyperelasticity)
+        for a in comp.materials
+    )
+
+
+def hyperelastic(project: Project | None, comp: Component) -> bool:
+    """Whether any of the component's materials is hyperelastic (ADR 0111): its strains
+    are large by nature, so its structural steps take large deflection (NLGEOM)."""
+    return project is not None and any(
+        isinstance(m := project.objects.get(a.material), Material) and m.models.hyperelasticity
         for a in comp.materials
     )
 
@@ -1019,6 +1046,12 @@ def _step(
         (yields or lifting) and step.type == "stationary" and "solid_mechanics" in solved
     )
     nlgeom = bool(step.settings.get("geometric_nonlinearity", False))
+    if "solid_mechanics" in solved and hyperelastic(project, comp):
+        if step.type not in ("stationary", "transient") or solved != {"solid_mechanics"}:
+            raise InputError(  # ADR 0111: claimed only where benchmarked
+                f"CalculiX: hyperelastic materials are solved in static and transient "
+                f"structural steps here, not {step.type} steps", code="unsupported")  # fmt: skip
+        nlgeom = True  # a hyperelastic material's strains are large by nature
     if nlgeom and (solved != {"solid_mechanics"} or step.type not in ("stationary", "transient")):
         raise InputError(  # ADR 0082 decision 6: transient large deflection too
             "geometric_nonlinearity applies to static and transient structural steps",

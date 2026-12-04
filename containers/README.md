@@ -9,6 +9,8 @@ One image per solver and version (ADR 0007). Puzzle mounts each job's directory 
 | Code_Aster | [code_aster/](code_aster/Dockerfile) | `ghcr.io/acmeanvil/puzzle-code-aster:18.1` (macOS; Linux and Windows run it natively) |
 | Code_Saturne | [code_saturne/](code_saturne/Dockerfile) | `ghcr.io/acmeanvil/puzzle-code-saturne:9.2` (built from source; no conda-forge or current distro package) |
 | OpenFOAM | [openfoam/](openfoam/Dockerfile) | `ghcr.io/acmeanvil/puzzle-openfoam:2412` (OpenCFD's Ubuntu packages; conda-forge has linux-64 only) |
+| MOOSE | [moose/](moose/Dockerfile) | `ghcr.io/acmeanvil/puzzle-moose:2026.08.15` (ADR 0111: a thin layer over the official `idaholab/moose`, pinned by digest, 8.0 GB; its entrypoint runs the command through a login shell) |
+| Palace | [palace/](palace/Dockerfile) | `ghcr.io/acmeanvil/puzzle-palace:0.20.0` (ADR 0111: built from source with Palace's superbuild, about 25 min, 1.1 GB) |
 | FEniCSx | [fenicsx/](fenicsx/Dockerfile) | `ghcr.io/acmeanvil/puzzle-fenicsx:0.11` (the locked linux-64 `fenicsx` pixi environment: PETSc with MUMPS and SLEPc, which conda-forge has no Windows build of) |
 
 Status: the CalculiX image builds and passes the integration smoke test (`PUZZLE_RUNTIME=docker pytest tests/integration`). The Elmer image builds and ElmerSolver 26.2 and ElmerGrid start; it has no solver test yet (that comes with the Elmer adapter), and it is built without MUMPS because Debian trixie doesn't package ParMETIS. No images are published yet, so build them locally:
@@ -19,6 +21,8 @@ docker build -t ghcr.io/acmeanvil/puzzle-elmer:26.2 containers/elmer
 docker build -t ghcr.io/acmeanvil/puzzle-code-aster:18.1 containers/code_aster
 docker build -t ghcr.io/acmeanvil/puzzle-code-saturne:9.2 containers/code_saturne   # ~10 min
 docker build -t ghcr.io/acmeanvil/puzzle-openfoam:2412 containers/openfoam
+docker build -t ghcr.io/acmeanvil/puzzle-moose:2026.08.15 containers/moose     # pulls the 8 GB official image
+docker build -t ghcr.io/acmeanvil/puzzle-palace:0.20.0 containers/palace     # ~25 min
 docker build -f containers/fenicsx/Dockerfile -t ghcr.io/acmeanvil/puzzle-fenicsx:0.11 .   # from the repo root: it reads pixi.lock
 ```
 
@@ -32,5 +36,6 @@ On Windows, "auto" tries the images of FEniCSx, Elmer and Code_Aster before a na
 | `PUZZLE_<SOLVER>_RUNTIME` | The same, for one solver |
 | `PUZZLE_<SOLVER>_IMAGE` | Use another image, e.g. `PUZZLE_CALCULIX_IMAGE=local/ccx:dev` |
 | `PUZZLE_SOLVER_PATH` | Extra directories searched for native solver executables |
+| `PUZZLE_<SOLVER>_PATH` | A solver's own install, searched first (ADR 0111: `PUZZLE_MOOSE_PATH` the folder holding `combined-opt`, `PUZZLE_PALACE_PATH` the one holding `palace`) |
 
 The long-term goal is to ship Puzzle itself as a prepackaged container (or set of containers) so users install it with minimal effort. How that is packaged is still open.

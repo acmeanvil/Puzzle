@@ -89,7 +89,7 @@ temperature-dependent materials setting off.
 | Failure | Johnson–Cook strain to failure; failed elements are deleted | OpenCourant |
 | Orthotropic elasticity | nine constants in the material axes | CalculiX, Code_Aster |
 | Anisotropic conductivity | three conductivities in the material axes | CalculiX, Code_Aster |
-| Hyperelasticity | Neo-Hookean, Mooney-Rivlin | refused by every solver so far |
+| Hyperelasticity | Neo-Hookean, Mooney-Rivlin (C10, C01, D1 > 0) | CalculiX and Code_Aster, static and transient steps, always with large deflection (ADR 0111); refused elsewhere |
 
 - Plasticity's Hardening curve… starts at the yield stress at zero plastic strain, with
   strains increasing. Curve builder… makes one from Ramberg-Osgood, the ASME Annex 3-D

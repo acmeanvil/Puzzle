@@ -17,12 +17,12 @@ Add one from a physics' right-click menu in the model tree (Add feature), or fro
 <!-- key: feature:fixed, feature:solid_mechanics:fixed -->
 ### Fixed support
 
-Type `fixed`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, OpenCourant, PyNite.
+Type `fixed`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
 
 <!-- key: feature:displacement, feature:solid_mechanics:displacement -->
 ### Prescribed displacement
 
-Type `displacement`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, OpenCourant, PyNite.
+Type `displacement`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Type `antisymmetry`, on a face selection. Written by CalculiX, Code_Aster, Elmer
 <!-- key: feature:force, feature:solid_mechanics:force -->
 ### Force (total over the face)
 
-Type `force`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, OpenCourant, PyNite.
+Type `force`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Type `force`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniC
 <!-- key: feature:pressure, feature:solid_mechanics:pressure -->
 ### Pressure
 
-Type `pressure`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, OpenCourant, PyNite.
+Type `pressure`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -289,7 +289,7 @@ Type `rotation`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FE
 <!-- key: feature:temperature, feature:heat_transfer:temperature -->
 ### Temperature
 
-Type `temperature`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx, OpenFOAM.
+Type `temperature`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx, MOOSE, OpenFOAM.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -303,7 +303,7 @@ Type `symmetry`, on a face selection. Written by CalculiX, Code_Aster, Code_Satu
 <!-- key: feature:heat_flux, feature:heat_transfer:heat_flux -->
 ### Heat flux (into the body)
 
-Type `heat_flux`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx, OpenFOAM.
+Type `heat_flux`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx, MOOSE, OpenFOAM.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -312,7 +312,7 @@ Type `heat_flux`, on a face selection. Written by CalculiX, Code_Aster, Code_Sat
 <!-- key: feature:convection, feature:heat_transfer:convection -->
 ### Convection
 
-Type `convection`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx.
+Type `convection`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx, MOOSE.
 
 | Value | Default | Unit |
 | --- | --- | --- |

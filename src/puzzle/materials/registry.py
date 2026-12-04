@@ -208,7 +208,12 @@ def completeness(material) -> list[dict]:
 
 
 def missing(material, wanted: set[str]) -> list[str]:
-    """The wanted properties a material has neither as a value nor as a table."""
+    """The wanted properties a material has neither as a value nor as a table. A
+    hyperelastic material's constants are its elasticity (ADR 0111): it needs no
+    Young's modulus or Poisson's ratio."""
+    models = getattr(material, "models", None)
+    if models is not None and models.hyperelasticity is not None:
+        wanted = set(wanted) - {"youngs_modulus", "poissons_ratio"}
     return sorted(k for k in wanted if k not in material.properties and k not in material.tables)
 
 
