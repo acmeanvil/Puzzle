@@ -124,7 +124,9 @@ bends.
   equation; its coefficients are added in Properties. It runs only in a trusted project.
 
 Most solvers solve one physics per step. For thermal stress, solve heat first and pass
-the temperature into a structural study with Model → Studies → New transfer….
+the temperature into a structural study with Model → Studies → New transfer…. CalculiX
+and MOOSE also solve both in one step when the component has the thermal expansion
+coupling: give the step no physics, so it solves both.
 
 ## Options worth knowing
 

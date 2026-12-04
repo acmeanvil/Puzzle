@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from puzzle.adapters.calculix.inp import reference_temperature
 from puzzle.adapters.common import (
     InputError,
     initial_temperature,
@@ -75,6 +76,26 @@ class Hit:
         return "\n".join(self.lines) + "\n"
 
 
+class Input:
+    """A whole input file: each top-level block written once, whichever physics adds to
+    it (HIT refuses a block given twice), in the order first asked for."""
+
+    def __init__(self) -> None:
+        self.parts: dict[str, Hit] = {}
+
+    def __getitem__(self, top: str) -> Hit:
+        if top not in self.parts:
+            self.parts[top] = Hit()
+            self.parts[top].depth = 1
+        return self.parts[top]
+
+    def text(self) -> str:
+        lines: list[str] = []
+        for top, part in self.parts.items():
+            lines += [f"[{top}]", *part.lines, "[]"]
+        return "\n".join(lines) + "\n"
+
+
 def _order(mesh: Mesh) -> str:
     solid = [b for b in mesh.blocks if b.dim == 3]
     if not solid:
@@ -99,12 +120,17 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     if mesh.planar:
         raise InputError("2D models aren't written for MOOSE yet", code="unsupported")
     solved = set(step.physics) or {ph.type for ph in comp.physics}
-    if len(solved) != 1:
-        raise InputError("MOOSE solves one physics per study so far (couplings come with "
-                         "ADR 0111 step 4)", code="unsupported")  # fmt: skip
-    (physics,) = solved
-    features = [f for ph in comp.physics if ph.type == physics for f in ph.features]
-    allowed = SOLID if physics == "solid_mechanics" else HEAT
+    coupled = solved == {"solid_mechanics", "heat_transfer"}
+    if coupled and "thermal_expansion" not in comp.couplings:
+        raise InputError("MOOSE solves heat and structure together through the thermal "
+                         "expansion coupling: add it, or solve each in its own study",
+                         code="unsupported")  # fmt: skip
+    if len(solved) != 1 and not coupled:
+        raise InputError(f"MOOSE doesn't solve {', '.join(sorted(solved))} together yet",
+                         code="unsupported")  # fmt: skip
+    features = [f for ph in comp.physics if ph.type in solved for f in ph.features]
+    allowed = (SOLID if "solid_mechanics" in solved else set()) | (
+        HEAT if "heat_transfer" in solved else set())  # fmt: skip
     for f in features:
         if f.type not in allowed:
             raise InputError(f"MOOSE doesn't write {f.type} yet", code="unsupported")
@@ -121,112 +147,131 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     write_med(mesh, workdir / "mesh.msh", {g: names[g] for g in groups})
     np.savez(workdir / "nodes.npz", ids=mesh.node_ids, coords=mesh.coords)
 
-    hit = Hit()
-    hit.section("Mesh").block("file", type="FileMeshGenerator", file="mesh.msh").close()
+    inp = Input()
+    inp["Mesh"].block("file", type="FileMeshGenerator", file="mesh.msh")
     order = _order(mesh)
-    if physics == "solid_mechanics":
-        _solid(hit, project, comp, step, features, mesh, names, order)
-    elif physics == "heat_transfer":
-        _heat(hit, project, comp, step, features, names, order)
-    else:
-        raise InputError(f"MOOSE doesn't solve {physics} yet", code="unsupported")
-    hit.section("Outputs").set(exodus=True, csv=True, print_linear_residuals=False).close()
-    (workdir / f"{JOB}.i").write_text(hit.text(), encoding="utf-8", newline="\n")
+    large = False
+    if "heat_transfer" in solved:
+        _heat(inp, project, comp, step, [f for f in features if f.type in HEAT], names, order)
+    if "solid_mechanics" in solved:
+        large = _solid(inp, project, comp, step, [f for f in features if f.type in SOLID],
+                       mesh, names, order, thermal=coupled)  # fmt: skip
+    if not solved <= {"solid_mechanics", "heat_transfer"}:
+        raise InputError(f"MOOSE doesn't solve {', '.join(sorted(solved))} yet",
+                         code="unsupported")  # fmt: skip
+    _executioner(inp["Executioner"], step, large)
+    inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
+    (workdir / f"{JOB}.i").write_text(inp.text(), encoding="utf-8", newline="\n")
     run = ["set -e"]
     exe = f"combined-opt -i {JOB}.i --color off"
     run.append(f"mpiexec -n {processes} {exe}" if processes > 1 else exe)
     (workdir / "run.sh").write_text("\n".join(run) + "\n", encoding="utf-8", newline="\n")
     (workdir / "moose.json").write_text(
-        json.dumps({"physics": physics, "step": step.type}), encoding="utf-8"
+        json.dumps({"physics": sorted(solved), "step": step.type}), encoding="utf-8"
     )
     return workdir / "run.sh"
 
 
-def _solver(hit: Hit, nonlinear: bool) -> None:
-    hit.set(solve_type="NEWTON",
-            petsc_options_iname="'-pc_type -pc_factor_mat_solver_type'",
-            petsc_options_value="'lu mumps'",
-            nl_rel_tol=1e-8, nl_abs_tol=1e-12, l_tol=1e-10,
-            nl_max_its=50 if nonlinear else 10)  # fmt: skip
+def _executioner(ex: Hit, step, nonlinear: bool) -> None:
+    """Steady, or Transient (heat alone: a structure is quasi-static)."""
+    transient = step.type == "transient"
+    ex.set(type="Transient" if transient else "Steady")
+    if transient:
+        dt, end, _n = time_settings(step)
+        scheme = step.settings.get("time_scheme", "backward_euler")
+        if scheme not in SCHEMES:
+            raise InputError(f"MOOSE writes {', '.join(SCHEMES)} time schemes, not {scheme}",
+                             code="unsupported")  # fmt: skip
+        ex.set(scheme=SCHEMES[scheme], dt=dt, end_time=end, dtmin=dt / 1e6)
+    ex.set(solve_type="NEWTON",
+           petsc_options_iname="'-pc_type -pc_factor_mat_solver_type'",
+           petsc_options_value="'lu mumps'",
+           nl_rel_tol=1e-8, nl_abs_tol=1e-12, l_tol=1e-10,
+           nl_max_its=50 if nonlinear else 10)  # fmt: skip
 
 
-def _solid(hit: Hit, project, comp, step, features, mesh, names, order) -> None:
+def _solid(inp: Input, project, comp, step, features, mesh, names, order,
+           thermal: bool = False) -> bool:  # fmt: skip
+    """The structure; `thermal`: its strain less alpha (T - T_ref) from the temperature
+    solved beside it (ADR 0111 step 4, thermal expansion). True when nonlinear."""
     if step.type != "stationary":
         raise InputError(f"MOOSE writes static structural steps so far, not {step.type}",
                          code="unsupported")  # fmt: skip
     large = bool(step.settings.get("geometric_nonlinearity", False))
     axes = ("x", "y", "z")
-    hit.section("GlobalParams").set(displacements="'disp_x disp_y disp_z'").close()
-    hit.section("Variables")
+    inp["GlobalParams"].set(displacements="'disp_x disp_y disp_z'")
     for a in axes:
-        hit.block(f"disp_{a}", order=order, family="LAGRANGE")
-    hit.close().section("AuxVariables")
-    for a in axes:
-        hit.block(f"force_{a}", order=order, family="LAGRANGE")
-    hit.close()
-    hit.section("Physics").section("SolidMechanics").section("QuasiStatic").section("all")
-    hit.set(strain="FINITE" if large else "SMALL", add_variables=False,
-            save_in="'force_x force_y force_z'",
-            generate_output="'" + " ".join(f"stress_{c}" for c in STRESS) + "'",
-            material_output_family="LAGRANGE", material_output_order=order)  # fmt: skip
-    hit.close().close().close().close()
-    hit.section("Materials")
+        inp["Variables"].block(f"disp_{a}", order=order, family="LAGRANGE")
+        inp["AuxVariables"].block(f"force_{a}", order=order, family="LAGRANGE")
+    quasi = inp["Physics"].section("SolidMechanics").section("QuasiStatic").section("all")
+    quasi.set(strain="FINITE" if large else "SMALL", add_variables=False,
+              save_in="'force_x force_y force_z'",
+              generate_output="'" + " ".join(f"stress_{c}" for c in STRESS) + "'",
+              material_output_family="LAGRANGE", material_output_order=order)  # fmt: skip
+    if thermal:
+        quasi.set(eigenstrain_names="thermal_eigenstrain")
+    quasi.close().close().close()
+    materials = inp["Materials"]
+    reference = reference_temperature(comp) if thermal else None
     for i, a in enumerate(comp.materials, start=1):
         m = project.get(a.material, Material)
         if m.models.used():
             raise InputError(f"material '{m.name}': MOOSE writes elastic materials so far",
                              code="unsupported")  # fmt: skip
-        e, nu = _need(m, _properties(m), "youngs_modulus", "poissons_ratio")
-        hit.block(f"elasticity{i}", type="ComputeIsotropicElasticityTensor",
-                  block=names[a.selection], youngs_modulus=e, poissons_ratio=nu)  # fmt: skip
-        hit.block(f"stress{i}", type="ComputeFiniteStrainElasticStress" if large
-                  else "ComputeLinearElasticStress", block=names[a.selection])  # fmt: skip
-    hit.close()
-    hit.section("BCs")
+        p = _properties(m)
+        e, nu = _need(m, p, "youngs_modulus", "poissons_ratio")
+        materials.block(f"elasticity{i}", type="ComputeIsotropicElasticityTensor",
+                        block=names[a.selection], youngs_modulus=e, poissons_ratio=nu)  # fmt: skip
+        materials.block(f"stress{i}", type="ComputeFiniteStrainElasticStress" if large
+                        else "ComputeLinearElasticStress", block=names[a.selection])  # fmt: skip
+        if thermal:  # alpha is Puzzle's secant coefficient from the reference temperature
+            (alpha,) = _need(m, p, "thermal_expansion")
+            materials.block(f"expansion{i}", type="ComputeThermalExpansionEigenstrain",
+                            block=names[a.selection], temperature="temperature",
+                            thermal_expansion_coeff=alpha, stress_free_temperature=reference,
+                            eigenstrain_name="thermal_eigenstrain")  # fmt: skip
+    bcs = inp["BCs"]
     for k, f in enumerate(features, start=1):
         where = names[f.selection]
         if f.type == "fixed":
             for a in axes:
-                hit.block(f"bc{k}_{a}", type="DirichletBC", variable=f"disp_{a}",
+                bcs.block(f"bc{k}_{a}", type="DirichletBC", variable=f"disp_{a}",
                           boundary=where, value=0.0)  # fmt: skip
         elif f.type == "displacement":
             for a in axes:
                 if a in f.values:
-                    hit.block(f"bc{k}_{a}", type="DirichletBC", variable=f"disp_{a}",
+                    bcs.block(f"bc{k}_{a}", type="DirichletBC", variable=f"disp_{a}",
                               boundary=where, value=f.values[a].to_si())  # fmt: skip
         elif f.type == "force":  # spread as a traction over the face's area
             area = surface_area(mesh.groups[f.selection], mesh)
             for a in axes:
                 value = f.values[a].to_si() if a in f.values else 0.0
                 if value:
-                    hit.block(f"bc{k}_{a}", type="NeumannBC", variable=f"disp_{a}",
+                    bcs.block(f"bc{k}_{a}", type="NeumannBC", variable=f"disp_{a}",
                               boundary=where, value=value / area)  # fmt: skip
     pressures = [(k, f) for k, f in enumerate(features, start=1) if f.type == "pressure"]
     if pressures:  # the Pressure action: one BC per displacement, against the outward normal
-        hit.section("Pressure")
+        bcs.section("Pressure")
         for k, f in pressures:
-            hit.block(f"bc{k}", boundary=names[f.selection], factor=f.values["p"].to_si(),
+            bcs.block(f"p{k}", boundary=names[f.selection], factor=f.values["p"].to_si(),
                       use_displaced_mesh=large)  # fmt: skip
-        hit.close()
-    hit.close()
-    hit.section("Executioner").set(type="Steady")
-    _solver(hit, large)
-    hit.close()
+        bcs.close()
+    return large
 
 
-def _heat(hit: Hit, project, comp, step, features, names, order) -> None:
+def _heat(inp: Input, project, comp, step, features, names, order) -> None:
     heat = next(ph for ph in comp.physics if ph.type == "heat_transfer")
     transient = step.type == "transient"
     if step.type not in ("stationary", "transient"):
         raise InputError(f"MOOSE writes steady and transient heat so far, not {step.type}",
                          code="unsupported")  # fmt: skip
-    t0 = initial_temperature(heat)
-    hit.section("Variables").block("temperature", order=order, family="LAGRANGE",
-                                initial_condition=t0).close()  # fmt: skip
-    hit.section("Kernels").block("conduction", type="HeatConduction", variable="temperature")
+    inp["Variables"].block("temperature", order=order, family="LAGRANGE",
+                           initial_condition=initial_temperature(heat))  # fmt: skip
+    kernels = inp["Kernels"]
+    kernels.block("conduction", type="HeatConduction", variable="temperature")
     if transient:
-        hit.block("storage", type="HeatConductionTimeDerivative", variable="temperature")
-    hit.close().section("Materials")
+        kernels.block("storage", type="HeatConductionTimeDerivative", variable="temperature")
+    materials = inp["Materials"]
     for i, a in enumerate(comp.materials, start=1):
         m = project.get(a.material, Material)
         if thermal_tables(m, comp):
@@ -242,31 +287,21 @@ def _heat(hit: Hit, project, comp, step, features, names, order) -> None:
         if transient:
             rho, cp = _need(m, p, "density", "specific_heat")
             values["specific_heat"] = cp
-            hit.block(f"density{i}", type="GenericConstantMaterial", block=names[a.selection],
-                      prop_names="density", prop_values=rho)  # fmt: skip
-        hit.block(f"conduction{i}", type="HeatConductionMaterial", block=names[a.selection],
-                  **values)  # fmt: skip
-    hit.close().section("BCs")
+            materials.block(f"density{i}", type="GenericConstantMaterial",
+                            block=names[a.selection], prop_names="density",
+                            prop_values=rho)  # fmt: skip
+        materials.block(f"conduction{i}", type="HeatConductionMaterial",
+                        block=names[a.selection], **values)  # fmt: skip
+    bcs = inp["BCs"]
     for k, f in enumerate(features, start=1):
         where = names[f.selection]
         if f.type == "temperature":
-            hit.block(f"bc{k}", type="DirichletBC", variable="temperature", boundary=where,
+            bcs.block(f"t{k}", type="DirichletBC", variable="temperature", boundary=where,
                       value=f.values["T"].to_si())  # fmt: skip
         elif f.type == "heat_flux":  # into the body: k dT/dn (outward) = q
-            hit.block(f"bc{k}", type="NeumannBC", variable="temperature", boundary=where,
+            bcs.block(f"t{k}", type="NeumannBC", variable="temperature", boundary=where,
                       value=f.values["q"].to_si())  # fmt: skip
         elif f.type == "convection":
-            hit.block(f"bc{k}", type="ConvectiveHeatFluxBC", variable="temperature",
+            bcs.block(f"t{k}", type="ConvectiveHeatFluxBC", variable="temperature",
                       boundary=where, T_infinity=f.values["T_inf"].to_si(),
                       heat_transfer_coefficient=f.values["h"].to_si())  # fmt: skip
-    hit.close()
-    hit.section("Executioner").set(type="Transient" if transient else "Steady")
-    if transient:
-        dt, end, _n = time_settings(step)
-        scheme = step.settings.get("time_scheme", "backward_euler")
-        if scheme not in SCHEMES:
-            raise InputError(f"MOOSE writes {', '.join(SCHEMES)} time schemes, not {scheme}",
-                             code="unsupported")  # fmt: skip
-        hit.set(scheme=SCHEMES[scheme], dt=dt, end_time=end, dtmin=dt / 1e6)
-    _solver(hit, False)
-    hit.close()

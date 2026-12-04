@@ -129,3 +129,44 @@ def test_transient_conduction_matches_the_series_solution(tmp_path, solver, sche
         assert max(errors) < 0.02
     else:
         assert max(errors) < 0.02 * 80
+
+
+@moose
+def test_heat_and_structure_solved_together_bend_the_bar(tmp_path, solver):
+    """Step 4 (thermal expansion): test_transfers.py's thermal bending, the bar held at
+    120 C below and 20 C above, solved in one MOOSE run instead of a study and a
+    transfer: the tip lifts alpha dT L^2 / 2h and stretches alpha dT L / 2."""
+    from test_transfers import LIFT, STRETCH, _project, _tip
+
+    from puzzle.model.schema import Component, Transfer
+
+    p, static = _project(tmp_path, "calculix", solver)
+    for key in [k for k, o in p.objects.items() if isinstance(o, Transfer)]:
+        del p.objects[key]
+    comp = p.get(static.component, Component)
+    comp.couplings = ["thermal_expansion"]
+    static.steps = [SolveStep(type="stationary")]  # both physics, one step
+    run = run_study(p, static.id, tmp_path, tmp_path / "run", timeout_s=900)
+    stretch, lift = _tip(run)
+    hot = run.results.last("temperature").values[:, 0].max()
+    print(
+        f"moose coupled: tip lift {lift:.6e} ({LIFT:.6e}, {lift / LIFT - 1:+.3%}), "
+        f"stretch {stretch:.6e} ({STRETCH:.6e}, {stretch / STRETCH - 1:+.3%}), "
+        f"hottest {hot - 273.15:.4f} C"
+    )
+    assert hot == pytest.approx(120 + 273.15, abs=1e-6)
+    assert lift == pytest.approx(LIFT, rel=0.02)
+    assert stretch == pytest.approx(STRETCH, rel=0.02)
+    if not available("calculix"):
+        return
+    # the same mesh's one-way chain on CalculiX (the clamp makes both +0.87 % on the lift)
+    (tmp_path / "ccx").mkdir()
+    chain, ccx_static = _project(tmp_path / "ccx", "calculix", "calculix")
+    ccx_stretch, ccx_lift = _tip(run_study(chain, ccx_static.id, tmp_path / "ccx",
+                                           tmp_path / "ccx" / "run", timeout_s=900))  # fmt: skip
+    print(
+        f"moose coupled against CalculiX's chain: lift {lift / ccx_lift - 1:+.2e}, "
+        f"stretch {stretch / ccx_stretch - 1:+.2e}"
+    )
+    assert lift == pytest.approx(ccx_lift, rel=1e-5)
+    assert stretch == pytest.approx(ccx_stretch, rel=5e-4)

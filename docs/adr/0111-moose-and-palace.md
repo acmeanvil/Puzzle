@@ -368,3 +368,15 @@ decided. The Modes and matrices panel (`gui/modes_panel.py`, Window → Modes an
 matrices, Results → Result tools; F1 to the analyses guide) and MCP `em_results`
 (`post/em_results.py`) list each mode's frequency and Q (any modal run) and the
 capacitance matrix, exported to CSV.
+
+**Step 4 begun (2026-12-04)**: heat and structure in one MOOSE solve through the
+`thermal_expansion` coupling (`Capabilities.couplings`): the input is built as one
+`Input` whose top-level blocks both physics add to (HIT refuses a block given twice),
+the temperature a variable beside the displacements, `ComputeThermalExpansionEigenstrain`
+per material with Puzzle's secant alpha and the structural physics' reference
+temperature as the stress-free one. `test_moose.py`
+`test_heat_and_structure_solved_together_bend_the_bar`: test_transfers.py's thermal
+bending in one run, tip lift 2.453153e-3 m and stretch 1.235386e-4 m (+0.87 % and +1.6 %
+from the closed form, which ignores the clamp), CalculiX's one-way chain on the same
+mesh within 3.3e-6 and 2.0e-4. Next: Joule heating (the `electric_currents` physics
+needs its features first), then contact and gap conductance, the Couplings form.

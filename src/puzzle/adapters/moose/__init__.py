@@ -38,6 +38,8 @@ class MooseAdapter(SolverAdapter):
         planned_physics={"solid_mechanics": frozenset({"transient", "modal"})},
         features=inputfile.FEATURES,
         contacts=frozenset({"bonded_conformal"}),
+        # step 4: heat and structure in one solve, alpha (T - T_ref) as an eigenstrain
+        couplings=frozenset({"thermal_expansion"}),
         time_schemes=frozenset(inputfile.SCHEMES),
         # refuse_inputs: transferred and imported fields aren't written yet
         field_features=frozenset(),
