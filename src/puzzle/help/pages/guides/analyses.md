@@ -2,7 +2,7 @@
 title: Choosing an analysis
 section: guide
 order: 95
-keys: analysis
+keys: analysis, panel:modes
 summary: Which analysis answers your question, which solvers run it, and the settings that matter.
 adrs: 0028, 0041, 0047, 0085, 0111
 ---
@@ -53,6 +53,8 @@ Runs on CalculiX, Code_Aster, Elmer, FEniCSx and PyNite.
 
 In electromagnetic waves a modal step finds a resonator's **eigenmodes** on Palace: each
 mode's frequency and quality factor, and its electric field and magnetic flux density.
+Window → Modes and matrices lists each mode's frequency and quality factor (a
+structural run's frequencies too) and exports them.
 The modes are sought above the step's `lowest_frequency` (Hz); without one, above
 c / (2 D √(εr μr)), D the model's diagonal, which is below any closed cavity's first
 mode.
@@ -96,7 +98,9 @@ bends.
   nonlinear; the physics setting `temperature_dependent_materials` off uses single
   values. `initial_temperature` starts a transient (default 20 °C).
 - **Electrostatics**: potential, field and stored energy, stationary, on Elmer and
-  FEniCSx.
+  FEniCSx; on Palace too, which adds the capacitance matrix between the faces given a
+  potential (each is a terminal; Window → Modes and matrices shows it). Palace takes
+  no surface charge.
 - **Magnetics and eddy currents**: static coils, time-harmonic and transient eddy
   currents, losses, coil resistance and inductance, on Elmer and FEniCSx. Check the
   mesh against the skin depth (Results → Optimise and check the mesh → Add a skin-depth

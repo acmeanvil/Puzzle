@@ -128,6 +128,13 @@ The element library (ADR 0082): every solver's elements with their family, cells
 
 Arguments: `family`, `solver`, `study`, `written`.
 
+<!-- key: mcp:em_results -->
+### em_results
+
+A study's latest run's modes and matrices (ADR 0111): each mode's frequency (Hz) and quality factor (Palace's eigenmodes; none for structural modes), and matrices such as Palace's Maxwell capacitance matrix (F, rows by terminal in the order of the electric potential features).
+
+Arguments: `study`.
+
 <!-- key: mcp:equation_names -->
 ### equation_names
 
@@ -720,7 +727,7 @@ Load a group of tools by area (the built-in agent starts with a core set; readin
 - welds: welds: adding, modelled or line, results, fatigue
 - frames: frames of members, section tables, member design, seismic, combinations
 - mesh: mesh quality, element types, convergence, error estimates, adaptivity, mesh shoot-outs
-- physics: symmetry, magnetics checks, explicit dynamics estimates
+- physics: symmetry, magnetics checks, explicit dynamics estimates, modes and matrices
 - materials: checking materials, exporting the library
 - fields: imported fields: importing and checking them
 - results: more results: derived results, probes and paths, integrals, histories, exports, solver logs

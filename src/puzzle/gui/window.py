@@ -696,6 +696,14 @@ class MainWindow(QMainWindow):
         self.docks.tab("messages", "welds")
         self.welds_dock.visibilityChanged.connect(lambda shown: shown and self.welds.refresh())
         self.welds_dock.hide()  # Window → Welds, or Results → Result tools → Weld results
+        from puzzle.gui.modes_panel import ModesPanel  # ADR 0111
+
+        self.modes = ModesPanel(self)
+        bottom = Qt.DockWidgetArea.BottomDockWidgetArea
+        self.modes_dock = self.docks.add("modes", "Modes and matrices", self.modes, bottom)
+        self.docks.tab("messages", "modes")
+        self.modes_dock.visibilityChanged.connect(lambda shown: shown and self.modes.refresh())
+        self.modes_dock.hide()  # Window → Modes and matrices, or Results → Result tools
         self.schematic_panel = SchematicPanel(self)  # beside the 3D view (ADR 0058)
         self.schematic_dock = self.docks.add(
             "schematic", "Schematic", self.schematic_panel, Qt.DockWidgetArea.BottomDockWidgetArea
@@ -1031,6 +1039,8 @@ class MainWindow(QMainWindow):
                                  (self.convergence_dock, "convergence", "the convergence"),
                                  (self.jobs_dock, "jobs", "the jobs"),
                                  (getattr(self, "welds_dock", None), "welds", "the welds"),
+                                 (getattr(self, "modes_dock", None), "modes",
+                                  "the modes and matrices"),
                                  (getattr(self, "members_dock", None), "members",
                                   "the members")):  # fmt: skip
             if dock is not None and not dock.isHidden() and hasattr(self, view):

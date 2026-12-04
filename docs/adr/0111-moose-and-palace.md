@@ -353,3 +353,18 @@ walls as a surface impedance give TE101's Q 17208.3 against Pozar's Eq. 6.46 172
 electromagnetics verification page, a `palace` job in `solvers.yml`. Next in step 3:
 the electrostatic and magnetostatic matrices (capacitor, wire in air) and the Modes
 tab.
+
+**Step 3 continued (2026-12-04)**: electrostatics on Palace. Each `electric_potential`
+face is a terminal, `ground` faces Ground; Palace solves each terminal alone at its own
+unit voltage (`terminal-V.csv`, 19.41 V on the capacitor: its scaling, the fields and
+CSVs being SI) and writes the Maxwell capacitance matrix (`terminal-C.csv`); the reader
+sums the solutions scaled by V_k / V_unit,k, the energy from ½ Vᵀ C V, and stores the
+matrix as the global field `capacitance` (components `<row>-<column>`). No surface
+charge (refused). The capacitor benchmark (`test_electrostatics.py`): C 5.603091e-12 F,
++6.8e-10 from the series formula, the potential within 2.3e-6 V of 100 V. Magnetostatics
+is not mapped: Palace's sources are surface currents, Puzzle's coils are bodies with
+terminals; the wire-in-air benchmark stays on Elmer and FEniCSx until a mapping is
+decided. The Modes and matrices panel (`gui/modes_panel.py`, Window → Modes and
+matrices, Results → Result tools; F1 to the analyses guide) and MCP `em_results`
+(`post/em_results.py`) list each mode's frequency and Q (any modal run) and the
+capacitance matrix, exported to CSV.

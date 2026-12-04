@@ -2527,6 +2527,19 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         }
 
     @tool(
+        description="A study's latest run's modes and matrices (ADR 0111): each mode's "
+        "frequency (Hz) and quality factor (Palace's eigenmodes; none for structural modes), "
+        "and matrices such as Palace's Maxwell capacitance matrix (F, rows by terminal in "
+        "the order of the electric potential features)."
+    )
+    @guarded
+    def em_results(study: str) -> dict[str, Any]:
+        from puzzle.post.em_results import summary
+
+        record, _, results = latest(study)
+        return {"run_id": record.run_id, "solver": record.solver, **summary(results)}
+
+    @tool(
         description="Thread forms (ADR 0076) for `contact_thread`: each form's key, name, "
         "standard, flank angles (load, other; degrees from the radial plane), taper "
         "(diameter per length) and how its size is given; with `form` iso or un, its "

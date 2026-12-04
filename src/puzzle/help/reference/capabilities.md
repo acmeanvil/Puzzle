@@ -210,11 +210,12 @@ Solve steps per job: 1.
 | Physics | Analyses |
 | --- | --- |
 | Electromagnetic waves | modal |
+| Electrostatics | stationary |
 
 | Capability | Written |
 | --- | --- |
-| features | absorbing_boundary, perfect_conductor, surface_impedance |
-| planned physics | electromagnetic_waves: frequency_domain, transient; electrostatics: stationary; magnetic_fields: stationary |
+| features | absorbing_boundary, electric_potential, ground, perfect_conductor, surface_impedance |
+| planned physics | electromagnetic_waves: frequency_domain, transient |
 | contacts | bonded_conformal |
 | dimensions | 3d |
 | time schemes | backward_euler |

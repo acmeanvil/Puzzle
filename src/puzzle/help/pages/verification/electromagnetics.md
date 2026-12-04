@@ -14,7 +14,7 @@ checked at the far end too.
 
 | Benchmark | Reference | Solvers | Test tolerance | Measured |
 | --- | --- | --- | --- | --- |
-| Two-layer capacitor | series capacitance | Elmer, FEniCSx | 1e-6 | passes |
+| Two-layer capacitor | series capacitance | Elmer, FEniCSx, Palace | 1e-6 | Palace +6.8e-10 |
 | Wire in air, DC | infinite wire | Elmer, FEniCSx | B mean 2 %, energy 2 % | passes |
 | Skin effect in a round wire | Bessel solution | Elmer, FEniCSx | R 1.5 %, L 3 %; J 3 % | R 0.2-0.7 %, L 0.4 %, J 2.4 % |
 | Winding (stranded coil) | DC values at any frequency | Elmer, FEniCSx | 2 % | R 0.74 %, L 0.5 % |

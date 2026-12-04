@@ -884,6 +884,8 @@ def _results(window, menu: QMenu) -> None:
          "A frame's members checked by their code: the governing ratio per member")  # fmt: skip
     _add(probes, "Weld results", lambda: window.docks.show("welds"),
          "Light welds' line forces, AISC 360 J2 and the instantaneous centre")  # fmt: skip
+    _add(probes, "Modes and matrices", lambda: window.docks.show("modes"),
+         "Each mode's frequency and quality factor; Palace's capacitance matrix")  # fmt: skip
     _add(probes, "Thread results", lambda: window.contacts.show_threads(),
          "Threaded contacts: each thread's share of the load, the wedge")  # fmt: skip
     view = _sub(menu, "View")
@@ -1066,6 +1068,7 @@ def _window(window, menu: QMenu, agent: QAction, messages: QAction) -> None:
         (window.jobs_dock, "Jobs", "Ctrl+Shift+J"),
         (window.members_dock, "Members", "Ctrl+Shift+K"),
         (window.welds_dock, "Welds", "Ctrl+Shift+L"),
+        (window.modes_dock, "Modes and matrices", ""),
     ):
         # Not the dock's own toggle action: Qt renames that with the dock's title
         # (Properties reads "Tool" while a tool is open).

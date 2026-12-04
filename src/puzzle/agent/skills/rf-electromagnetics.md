@@ -1,6 +1,6 @@
 ---
 name: rf-electromagnetics
-description: Electromagnetic waves on Palace: a resonant cavity's eigenmodes, frequencies and quality factors, conducting and absorbing walls (ADR 0111)
+description: Palace: a cavity's eigenmodes, frequencies and Q, conducting and absorbing walls; electrostatic capacitance matrices; em_results (ADR 0111)
 adr: 0111
 ---
 Read this before setting up a resonator, a cavity filter or anything at radio or
@@ -14,8 +14,15 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
   `lowest_frequency` (Hz, the modes are sought above it). Without it Puzzle takes
   c / (2 D √(εr μr)), D the model's diagonal: below any closed cavity's first mode.
   Ask for a few more modes than you need: degenerate pairs come together.
-- Driven sweeps (S-parameters), ports, transients and the electrostatic and
-  magnetostatic matrices are not built yet: refused with code `unsupported`.
+- Electrostatics on Palace (solver `palace`, a `stationary` step): each
+  `electric_potential` face is a terminal, `ground` faces are 0 V. Palace solves each
+  terminal on its own and reports the Maxwell capacitance matrix; Puzzle sums the
+  solutions at the potentials given, so `electric_potential`, `electric_field` and
+  `electric_energy` match Elmer's and FEniCSx's (the capacitor benchmark: C within
+  1e-9). No `surface_charge` on Palace (refused): use Elmer or FEniCSx for that.
+- Driven sweeps (S-parameters), ports, transients and magnetostatics on Palace are not
+  built yet: refused with code `unsupported`. (Palace's magnetostatics takes surface
+  currents only, not Puzzle's coil bodies.)
 
 ## Model
 
@@ -43,6 +50,12 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
 - Check: a closed rectangular box's modes f = c/2 √((m/a)² + (n/b)² + (p/d)²) came within
   0.014 %, copper walls' Q within 0.02 % of Pozar's formula
   (`tests/integration/test_palace.py`).
+
+## Reading them back
+
+`em_results` with the study's name: each mode's frequency (Hz) and quality factor, and
+matrices (the capacitance matrix in F, rows and columns by terminal in the order of the
+electric potential features). In the GUI: Window → Modes and matrices.
 
 ## Mistakes
 

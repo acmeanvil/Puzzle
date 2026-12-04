@@ -53,13 +53,59 @@ def _phase(real: np.ndarray, imag: np.ndarray) -> complex:
 
 
 def read(workdir: Path) -> Results:
+    case = json.loads((workdir / "palace-case.json").read_text(encoding="utf-8"))
+    if case.get("problem") == "Electrostatic":
+        return _electrostatic(workdir, case)
+    return _eigenmodes(workdir, case)
+
+
+def _electrostatic(workdir: Path, case: dict) -> Results:
+    """Palace drives terminal k at its own unit voltage (`terminal-V.csv`, in volts) with
+    the rest at 0; the answer at the potentials given is the sum of those solutions,
+    each scaled by V_k / V_unit,k. Energy from the Maxwell capacitance matrix."""
+    import pyvista as pv
+
+    out = workdir / "postpro"
+    if not (out / "terminal-C.csv").exists():
+        raise FileNotFoundError(f"no postpro/terminal-C.csv in {workdir} (see solver.log)")
+    known = np.load(workdir / "nodes.npz")
+    volts = np.asarray(case["terminals"], float)
+    unit = np.array([row[1] for row in _table(out / "terminal-V.csv")])
+    capacitance = np.array([row[1:] for row in _table(out / "terminal-C.csv")])
+    total = None
+    for k, (v, u) in enumerate(zip(volts, unit, strict=True), start=1):
+        grid = pv.read(out / "paraview" / "electrostatic" / f"Cycle{k:06d}" / "data.pvtu")
+        values = np.column_stack([np.asarray(grid.point_data["V"], float),
+                                  np.asarray(grid.point_data["E"], float)]) * (v / u)  # fmt: skip
+        total = values if total is None else total + values
+        points = np.asarray(grid.points, float)
+    ids, values = _nodal(points, known["coords"], known["ids"], total)
+    energy = 0.5 * float(volts @ capacitance @ volts)
+    fields = {
+        "electric_potential": Field("electric_potential", "node", [""], ids, values[:, :1]),
+        "electric_field": Field("electric_field", "node", VECTOR, ids, values[:, 1:]),
+        "electric_energy": Field(
+            "electric_energy", "global", [""], np.array([0]), np.array([[energy]])
+        ),  # fmt: skip
+        # the Maxwell capacitance matrix between the terminals, row by row (em_results)
+        "capacitance": Field(
+            "capacitance",
+            "global",
+            [f"{i}-{j}" for i in range(1, len(volts) + 1) for j in range(1, len(volts) + 1)],
+            np.array([0]),
+            capacitance.reshape(1, -1),
+        ),  # fmt: skip
+    }
+    return Results("palace", [StepResult(1, "stationary", 1.0, fields=fields)])
+
+
+def _eigenmodes(workdir: Path, case: dict) -> Results:
     import pyvista as pv
 
     out = workdir / "postpro"
     table = out / "eig.csv"
     if not table.exists():
         raise FileNotFoundError(f"no postpro/eig.csv in {workdir} (see solver.log)")
-    case = json.loads((workdir / "palace-case.json").read_text(encoding="utf-8"))
     known = np.load(workdir / "nodes.npz")
     rows = _table(table)[: case["modes"]]
     steps = []

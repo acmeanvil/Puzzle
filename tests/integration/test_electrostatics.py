@@ -5,6 +5,9 @@ the potential is linear in each layer and the capacitance is
     C = eps0 A / (d1 / eps_r1 + d2 / eps_r2).
 The PTFE and air are separate parts joined by a conformal bonded interface, each with
 its own material.
+
+Palace (ADR 0111, measured 2026-12-04): C 5.603091e-12 F, +6.8e-10 from the series
+formula, the potential within 2.3e-6 V of 100 V at every node.
 """
 
 import gmsh
@@ -36,6 +39,8 @@ SIDE, D1, D2 = 0.05, 0.002, 0.003  # m: plate side, PTFE thickness, air gap
 VOLTS = 100.0
 
 solver = over("elmer", "fenicsx")
+# Palace (ADR 0111): its terminals at their potentials; it takes no surface charge
+with_palace = over("elmer", "fenicsx", "palace")
 
 
 def _slab(path, thickness):
@@ -102,7 +107,7 @@ def _capacitor(tmp_path, solver_name):
     return p, study
 
 
-@solver
+@with_palace
 def test_two_layer_capacitor(tmp_path, solver):
     project, study = _capacitor(tmp_path, solver)
     run = run_study(project, study.id, tmp_path, tmp_path / "run", timeout_s=900)
@@ -115,10 +120,15 @@ def test_two_layer_capacitor(tmp_path, solver):
     phi = run.results.last("electric_potential")
     z = run.mesh.node_coords(phi.ids)[:, 2]
     exact = np.where(z <= D1, interface * z / D1, interface + (VOLTS - interface) * (z - D1) / D2)
-    assert np.abs(phi.values[:, 0] - exact).max() < 1e-6 * VOLTS
+    worst = np.abs(phi.values[:, 0] - exact).max()
 
     capacitance = EPS0 * SIDE**2 / series
     energy = run.results.last("electric_energy").values[0, 0]
+    print(
+        f"{solver}: worst potential {worst:.3g} V, C {2 * energy / VOLTS**2:.7g} F, "
+        f"series {capacitance:.7g} F, {2 * energy / VOLTS**2 / capacitance - 1:+.2e}"
+    )
+    assert worst < 1e-6 * VOLTS
     assert 2 * energy / VOLTS**2 == pytest.approx(capacitance, rel=1e-6)
 
 

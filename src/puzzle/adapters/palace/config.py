@@ -21,7 +21,15 @@ from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Component, Material, Project, Quantity, Study
 
 C0 = 299792458.0  # m/s
-FEATURES = frozenset({"perfect_conductor", "surface_impedance", "absorbing_boundary"})
+WAVES = frozenset({"perfect_conductor", "surface_impedance", "absorbing_boundary"})
+# Electrostatics: an electric potential is a terminal (Palace solves each at 1 V and
+# reports the capacitance matrix; the fields are their sum at the potentials given).
+# Palace takes no surface charge.
+STATIC = frozenset({"electric_potential", "ground"})
+FEATURES = WAVES | STATIC
+BY_PHYSICS = {"electromagnetic_waves": WAVES, "electrostatics": STATIC}
+PROBLEMS = {("electromagnetic_waves", "modal"): "Eigenmode",
+            ("electrostatics", "stationary"): "Electrostatic"}  # fmt: skip
 OUTPUT = "postpro"
 
 
@@ -77,15 +85,18 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     if not any(b.dim == 3 for b in mesh.blocks):
         raise InputError("Palace is written for 3D solid meshes", code="unsupported")
     solved = set(step.physics) or {ph.type for ph in comp.physics}
-    if solved != {"electromagnetic_waves"}:
-        raise InputError("Palace solves electromagnetic waves alone", code="unsupported")
-    if step.type != "modal":
-        raise InputError(f"Palace writes eigenmode (modal) steps so far, not {step.type}",
+    if len(solved) != 1:
+        raise InputError("Palace solves one physics per study", code="unsupported")
+    (physics,) = solved
+    problem = PROBLEMS.get((physics, step.type))
+    if problem is None:
+        raise InputError(f"Palace doesn't solve {step.type} {physics.replace('_', ' ')}",
                          code="unsupported")  # fmt: skip
-    features = [f for ph in comp.physics if ph.type == "electromagnetic_waves"
-                for f in ph.features]  # fmt: skip
+    features = [
+        f for ph in comp.physics if ph.type == physics for f in ph.features if f.type != "symmetry"
+    ]  # fmt: skip  (the natural boundary: nothing written)
     for f in features:
-        if f.type not in FEATURES:
+        if f.type not in BY_PHYSICS[physics]:
             raise InputError(f"Palace doesn't write {f.type} yet", code="unsupported")
         if f.amplitude is not None or f.axes is not None:
             raise InputError(f"{f.type} takes no amplitude or local axes", code="unsupported")
@@ -106,9 +117,17 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         entry = _material(project.get(a.material, Material))
         materials.append({"Attributes": [tags[a.selection]], **entry})
     boundaries: dict = {}
+    terminals: list[float] = []  # each terminal's potential (V), in Palace's order
     for f in features:
         attr = [tags[f.selection]]
-        if f.type == "perfect_conductor":
+        if f.type == "ground":
+            boundaries.setdefault("Ground", {"Attributes": []})["Attributes"] += attr
+        elif f.type == "electric_potential":
+            terminals.append(_si(f.values["V"]) if "V" in f.values else 0.0)
+            boundaries.setdefault("Terminal", []).append(
+                {"Index": len(terminals), "Attributes": attr}
+            )
+        elif f.type == "perfect_conductor":
             boundaries.setdefault("PEC", {"Attributes": []})["Attributes"] += attr
         elif f.type == "absorbing_boundary":
             boundaries.setdefault("Absorbing", {"Attributes": [], "Order": 1})["Attributes"] += attr
@@ -125,28 +144,32 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
                 wall["Thickness"] = thickness
             boundaries.setdefault("Conductivity", []).append(wall)
 
-    modes = int(step.settings.get("modes", 6))
-    target = lowest_frequency(project, comp, mesh, step)
+    solver: dict = {"Order": int(settings["order"])}
+    case: dict = {"step": step.type, "problem": problem}
+    if problem == "Eigenmode":
+        modes = int(step.settings.get("modes", 6))
+        target = lowest_frequency(project, comp, mesh, step)
+        solver["Eigenmode"] = {"N": modes, "Tol": float(settings["tolerance"]),
+                               "Target": target / 1e9, "Save": modes}  # fmt: skip
+        solver["Linear"] = {"Type": "Default", "KSPType": "GMRES", "Tol": 1e-8, "MaxIts": 500}
+        case["modes"] = modes
+    else:  # Electrostatic: each terminal at 1 V, the others and Ground at 0
+        if not terminals:
+            raise InputError("an electrostatic study on Palace needs an electric potential "
+                             "on at least one face", code="invalid")  # fmt: skip
+        solver["Electrostatic"] = {"Save": len(terminals)}
+        solver["Linear"] = {"Type": "Default", "KSPType": "CG", "Tol": 1e-12, "MaxIts": 1000}
+        case["terminals"] = terminals
     document = {
-        "Problem": {"Type": "Eigenmode", "Verbose": 2, "Output": OUTPUT},
+        "Problem": {"Type": problem, "Verbose": 2, "Output": OUTPUT},
         "Model": {"Mesh": "mesh.msh", "L0": 1.0},
         "Domains": {"Materials": materials},
         "Boundaries": boundaries,
-        "Solver": {
-            "Order": int(settings["order"]),
-            "Eigenmode": {
-                "N": modes,
-                "Tol": float(settings["tolerance"]),
-                "Target": target / 1e9,
-                "Save": modes,
-            },  # fmt: skip
-            "Linear": {"Type": "Default", "KSPType": "GMRES", "Tol": 1e-8, "MaxIts": 500},
-        },
+        "Solver": solver,
     }
     (workdir / "config.json").write_text(json.dumps(document, indent=1), encoding="utf-8",
                                          newline="\n")  # fmt: skip
     run = ["set -e", f"palace -np {max(1, processes)} config.json"]
     (workdir / "run.sh").write_text("\n".join(run) + "\n", encoding="utf-8", newline="\n")
-    (workdir / "palace-case.json").write_text(json.dumps({"step": step.type, "modes": modes}),
-                                              encoding="utf-8")  # fmt: skip
+    (workdir / "palace-case.json").write_text(json.dumps(case), encoding="utf-8")
     return workdir / "run.sh"

@@ -30,12 +30,11 @@ class PalaceAdapter(SolverAdapter):
     max_solve_steps = 1
     parallel_processes = True  # Settings > Solvers > Parallel processes per run (MPI)
     capabilities: ClassVar[Capabilities] = Capabilities(
-        physics={"electromagnetic_waves": frozenset({"modal"})},
-        planned_physics={
-            "electromagnetic_waves": frozenset({"frequency_domain", "transient"}),
+        physics={
+            "electromagnetic_waves": frozenset({"modal"}),
             "electrostatics": frozenset({"stationary"}),
-            "magnetic_fields": frozenset({"stationary"}),
         },
+        planned_physics={"electromagnetic_waves": frozenset({"frequency_domain", "transient"})},
         features=config.FEATURES,
         contacts=frozenset({"bonded_conformal"}),
         # refuse_inputs: transferred and imported fields aren't written

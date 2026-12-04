@@ -334,7 +334,7 @@ Type `heat_generation`, on a body selection. Written by CalculiX, Code_Aster, El
 <!-- key: feature:electric_potential, feature:electrostatics:electric_potential -->
 ### Electric potential
 
-Type `electric_potential`, on a face selection. Written by Elmer, FEniCSx.
+Type `electric_potential`, on a face selection. Written by Elmer, FEniCSx, Palace.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -343,7 +343,7 @@ Type `electric_potential`, on a face selection. Written by Elmer, FEniCSx.
 <!-- key: feature:ground, feature:electrostatics:ground -->
 ### Ground
 
-Type `ground`, on a face selection. Written by Elmer, FEniCSx.
+Type `ground`, on a face selection. Written by Elmer, FEniCSx, Palace.
 
 <!-- key: feature:symmetry, feature:electrostatics:symmetry -->
 ### Symmetry plane (no field across it)
