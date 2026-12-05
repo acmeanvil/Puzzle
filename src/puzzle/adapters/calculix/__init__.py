@@ -80,6 +80,7 @@ class CalculixAdapter(SolverAdapter):
         ),
         weak_springs=True,  # ADR 0080: tests/integration/test_weak_springs_solved.py
         thermal_bolts=True,  # ADR 0090 package 6: tests/integration/test_bolt_thermal.py
+        contact_conductance=True,  # *GAP CONDUCTANCE: tests/integration/test_gap_conductance.py
         # *FREQUENCY, *BUCKLE and the modal superpositions have no iterative solver
         # (CalculiX warns and uses its default): ADR 0090, CCX-5
         shared_settings_steps={"linear_solver": frozenset({"stationary", "transient"})},

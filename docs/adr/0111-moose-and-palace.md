@@ -455,3 +455,24 @@ extrusion to the block's coincident face ("Could not find extruded node"), so on
 body is swept the block-like prisms are swept too (`generate._block_revolutions`' second
 pass); and swept bodies were always serendipity, so 27-node bricks now come from sweeps
 that leave no prisms.
+
+**Gap conductance, constant (2026-12-05, the maintainer: gap conductance next)**: a
+contact's `conductance` (W/(m²·K)) passes heat across the interface at q = h ΔT. In a
+heat study a bond conducts perfectly and a contact that can open passes no heat without
+one, which is what both CalculiX and MOOSE already did with a frictionless pair in a heat
+step (measured: each half held at its own end's temperature). A bonded contact with a
+conductance is meshed apart (`Contact.effective_meshing`), a glued joint with a
+resistance. MOOSE writes `ModularGapConductanceConstraint` (mortar, a flux multiplier on
+the source's face, lower-dimensional blocks made from the face sets) with
+`GapFluxModelSimple`, whose flux is k ΔT / max(gap, min_gap), k a gas's conductivity: so
+`min_gap` is 1 m, past any gap between touching faces, and k = h × 1 m (the first try,
+k = h at the default 1 µm, gave h × 10⁶). CalculiX writes `*GAP CONDUCTANCE` (h at zero
+pressure) on the pair; in a study of heat alone the pair's penalty is nominal (CalculiX
+wants a surface behaviour, and heat materials may lack E) and a bond with a conductance is
+a pair, since a `*TIE` joins the temperatures. Benchmark `test_gap_conductance.py`: the
+split bar 100 → 20 °C, h = 600 W/(m²·K), the jump q/h = 24.614320 K: MOOSE 24.614320 K,
+the profile within 5.7e-8 K; CalculiX 24.614 K and 5.9e-4 K (its .frd's digits), for a
+frictionless and a bonded contact. `Capabilities.contact_conductance`; Code_Aster refuses
+(`ECHANGE_PAROI` needs the two faces meshed alike), Elmer and FEniCSx refuse contacts
+meshed apart. Conductance beside the structure (a coupled study) is refused on both until
+benchmarked; next: pressure-dependent conductance in a coupled solve.

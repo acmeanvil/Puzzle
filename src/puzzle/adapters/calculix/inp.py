@@ -128,6 +128,10 @@ THREAD_SLIDES: ContextVar[list | None] = ContextVar("calculix_thread_slides", de
 # solid fastener's nodes the linear one between its ends, a beam bolt's growth node the
 # free thermal growth (`common.bolt_growth`), in each step.
 HEAT_HELPERS: ContextVar[dict | None] = ContextVar("calculix_thermal", default=None)
+# The contacts whose conductance is written (*GAP CONDUCTANCE: a study solving heat), and
+# whether every step solves heat alone (a contact pair's penalty then does nothing).
+CONDUCTING: ContextVar[list] = ContextVar("calculix_conducting", default=[])  # noqa: B039
+HEAT_ONLY: ContextVar[bool] = ContextVar("calculix_heat_only", default=False)
 # Share of a uniform traction carried by each node of a surface element.
 NODE_SHARES = {
     "tri3": [1 / 3] * 3,
@@ -259,14 +263,30 @@ def write_inp(project: Project, study: Study, mesh: Mesh, inputs=()) -> str:
     check_set_names(comp, mesh)
     touching = [c for c in comp.contacts
                 if c.type in PAIRS and c.thread is None]  # fmt: skip
-    if touching and any(
-        s.type != "stationary" or not s.solves("solid_mechanics") or len(set(s.physics)) > 1
-        for s in study.solve_steps()
+    own = {p.type for p in comp.physics}
+    solved = [set(s.physics) or own for s in study.solve_steps()]
+    # a contact pair in a heat step passes heat at its conductance, none without one
+    heat_only = all(p == {"heat_transfer"} for p in solved)
+    conducting = [c for c in comp.contacts if c.conductance is not None and c.thread is None]
+    if conducting and any("heat_transfer" in p for p in solved) and not heat_only:
+        raise InputError(
+            "CalculiX writes a contact's conductance in studies of heat alone so far, not "
+            "beside structural steps", code="unsupported")  # fmt: skip
+    if (
+        touching
+        and not heat_only
+        and any(
+            s.type != "stationary" or not s.solves("solid_mechanics") or len(set(s.physics)) > 1
+            for s in study.solve_steps()
+        )
     ):
         raise InputError(
-            "CalculiX contact pairs are written for static structural steps only so far",
+            "CalculiX contact pairs are written for static structural steps and heat steps "
+            "only so far",
             code="unsupported",
         )
+    CONDUCTING.set(conducting if any("heat_transfer" in p for p in solved) else [])
+    HEAT_ONLY.set(heat_only)
     volume_blocks = mesh.region_blocks() if planar else [b for b in mesh.blocks if b.dim == 3]
     for b in volume_blocks:
         if b.element not in ELEMENTS:
@@ -2611,11 +2631,16 @@ def _contacts(project: Project, comp: Component, mesh: Mesh, faces: FaceLookup) 
       which holds nothing: closed in the normal, free to slide.
     - Rough is the linear pair with *FRICTION at μ = ROUGH_MU: no slip while closed, and
       it opens.
+    - In a study solving heat, a contact's conductance is *GAP CONDUCTANCE on its pair
+      (a bond with one is a pair too: a *TIE would join the temperatures); a pair without
+      one passes no heat. Heat steps alone: the penalty is nominal (nothing moves).
     """
     out: list[str] = []
+    conducting = CONDUCTING.get()
     for i, c in enumerate(comp.contacts, start=1):
         if c.capability == "bonded_conformal" or c.thread is not None:  # threads: _threads
             continue
+        conducts = any(c is d for d in conducting)
         names, slave_faces = [], []
         for role, selection in (("SLAVE", c.source), ("MASTER", c.target)):
             group = mesh.groups.get(selection)
@@ -2629,19 +2654,27 @@ def _contacts(project: Project, comp: Component, mesh: Mesh, faces: FaceLookup) 
             if role == "SLAVE":
                 slave_faces = hits
                 slave_area = surface_area(group, mesh)
-        if c.capability == "bonded_nonconformal":
+        if c.capability == "bonded_nonconformal" and not conducts:
             out += [f"*TIE, NAME={set_name('T', c.name)}", ", ".join(names)]
             continue
-        _factor, _soft, _h, stiffness = _penalty(project, comp, c, slave_area, len(slave_faces))
+        if HEAT_ONLY.get():
+            stiffness = 1.0  # CalculiX wants a surface behaviour; no step moves the faces
+        else:
+            _factor, _soft, _h, stiffness = _penalty(project, comp, c, slave_area,
+                                                     len(slave_faces))  # fmt: skip
         interaction = set_name("I", c.name)
         out += [
             f"*CONTACT PAIR, INTERACTION={interaction}, TYPE=SURFACE TO SURFACE",
             ", ".join(names),
             f"*SURFACE INTERACTION, NAME={interaction}",
             "*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE="
-            + ("TIED" if c.type == "no_separation" else "LINEAR"),
+            + ("TIED" if c.type == "no_separation" and not HEAT_ONLY.get() else "LINEAR"),
             f"{stiffness:.6g}",
         ]
+        if conducts:  # conductance, at any contact pressure and temperature
+            out += ["*GAP CONDUCTANCE", f"{c.conductance.to_si():.10g}, 0., 0."]
+        if HEAT_ONLY.get():
+            continue
         if c.type in ("frictional", "rough"):
             mu = c.friction if c.type == "frictional" else ROUGH_MU
             out += ["*FRICTION", f"{mu:.10g}, {stiffness:.6g}"]

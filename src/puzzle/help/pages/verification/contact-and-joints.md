@@ -4,7 +4,7 @@ section: verification
 order: 60
 keys: verification:contact-and-joints
 summary: Contacts, compression-only supports, weak springs, bolt pretension, beam and modelled bolts, Belleville springs, threads and welds against closed forms, statics and the VDI 2230, AISC and ADM worked examples.
-adrs: 0027, 0037, 0039, 0050, 0056, 0076, 0077, 0078, 0080
+adrs: 0027, 0037, 0039, 0050, 0056, 0076, 0077, 0078, 0080, 0111
 ---
 
 Joints are where a model is most likely to give a confident wrong answer, so each kind
@@ -19,6 +19,7 @@ checked here beyond what they refuse.
 | Split bar, uniform stress across a tie | F/A, FL/(EA) | CalculiX, Code_Aster | 0.1 % of u; σ 0.2 % away | passes |
 | Split cantilever across a tie | Timoshenko beam | CalculiX, Code_Aster | 2 %; 0.5 % to conformal | passes |
 | Heat across a tie | linear profile | CalculiX | 0.05 K | passes |
+| Heat across a contact's conductance | q/h, in series | CalculiX, MOOSE | 2 mK; 1 mK | MOOSE exact, CalculiX its printed digits |
 | Frictionless and no-separation stack | springs in series, ν p L/E | CalculiX, Code_Aster | 0.2 %; 1 % | CalculiX exact, Code_Aster 0.3 % |
 | Sliding block | F_t = μ F_n | CalculiX, Code_Aster | 1 % (2 % per node) | 0.300 on both |
 | No separation pulled | springs in series | CalculiX, Code_Aster | 0.5 % | 517.97, 518.56 N (518.79) |
@@ -73,6 +74,25 @@ to 2 % of the beam and to 0.5 % of the same bar meshed conformally. Both run on
 CalculiX and Code_Aster. `test_tie_conducts_heat` (CalculiX; Code_Aster's tie is
 structural only) holds steady conduction from 100 to 20 °C to the linear profile within
 0.05 K.
+
+## Heat across a contact's conductance
+
+The same split bar, 100 °C at one end and 20 °C at the other, with a conductance
+h = 600 W/(m²·K) on the interface (a thermal contact resistance 1/h). In series the
+flux and the jump at the interface are
+
+$$q = \frac{T_1 - T_2}{2L/k + 1/h}, \qquad \Delta T = \frac{q}{h}$$
+
+and each half is linear, so any mesh gives them exactly.
+`tests/integration/test_gap_conductance.py` `test_the_temperature_jumps_by_q_over_h` runs
+a frictionless and a bonded contact on CalculiX (`*GAP CONDUCTANCE`) and MOOSE (a mortar
+`ModularGapConductanceConstraint`): the jump within 2 mK of 24.614320 K, every node off
+the interface within 1 mK of its line, and each face at one temperature. Measured: MOOSE
+24.614320 K and 5.7e-8 K; CalculiX 24.614 K and 5.9e-4 K, the five digits its results
+file prints. `test_a_contact_without_a_conductance_passes_no_heat` holds each half at its
+own end's temperature on both: a contact that can open passes heat only at its
+conductance. Code_Aster refuses a conductance (`ECHANGE_PAROI` wants the two faces
+meshed alike); Elmer and FEniCSx refuse contacts meshed apart.
 
 ## Two blocks pressed, pulled and dragged
 

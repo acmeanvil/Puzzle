@@ -837,12 +837,26 @@ class Contact(BaseModel):
         description="a thread between two coaxial cylinders: the contact acts along the "
         "flanks (ADR 0076); always meshed apart",
     )
+    conductance: Quantity | None = Field(
+        default=None,
+        description="heat crossing the interface per kelvin of jump across it, W/(m²·K) "
+        "(a thermal contact conductance, h = q/ΔT); empty: a bond conducts perfectly and "
+        "other contacts as each solver does (ADR 0111); always meshed apart",
+    )
     extensions: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check(self) -> Contact:
         if self.thread is not None and self.meshing == "conformal":
             raise ValueError("a threaded contact is meshed apart (its flanks need two sides)")
+        if self.conductance is not None:
+            if self.meshing == "conformal":
+                raise ValueError("a contact with a conductance is meshed apart (the jump in "
+                                 "temperature needs two sides)")  # fmt: skip
+            if self.thread is not None:
+                raise ValueError("a threaded contact takes no conductance")
+            if self.conductance.to_si() <= 0:
+                raise ValueError("a conductance is positive (leave it empty for none)")
         if (self.interface == "offset") != (self.offset is not None):
             raise ValueError("an offset is given for, and only for, the offset interface")
         if self.interface != "as_is" and self.type in ("bonded", "no_separation"):
@@ -857,7 +871,8 @@ class Contact(BaseModel):
     def effective_meshing(self) -> Literal["conformal", "nonconformal"]:
         if self.meshing:
             return self.meshing
-        return "conformal" if self.type == "bonded" and self.thread is None else "nonconformal"
+        apart = self.thread is not None or self.conductance is not None
+        return "conformal" if self.type == "bonded" and not apart else "nonconformal"
 
     @property
     def is_self(self) -> bool:

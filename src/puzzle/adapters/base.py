@@ -136,6 +136,9 @@ class Capabilities:
     6): a beam bolt's free thermal growth from its ends' temperatures, twins at their
     node's temperature; rigid spiders, solid fasteners, tapped thread ends, threaded
     contacts and line welds stay refused (`common.check_thermal_helpers`)."""
+    contact_conductance: bool = False
+    """Whether a contact's conductance (W/(m²·K), ADR 0111) is written in studies of heat
+    alone: heat across the interface at h ΔT; where False such a study is refused."""
     shells: bool = False
     """Sheet bodies with a thickness (ADR 0027); refused where False."""
     feature_steps: bool = False
@@ -398,10 +401,28 @@ class SolverAdapter(ABC):
             scheme = s.settings.get("time_scheme", "backward_euler")
             if s.type == "transient" and scheme not in caps.time_schemes:
                 problems.append(f"{self.name} does not support the {scheme} time scheme")
+        own = {p.type for p in component.physics}
+        solved = [set(s.physics) or own for s in study.solve_steps()]
+        heat_alone = bool(solved) and all(p == {"heat_transfer"} for p in solved)
         problems += [
             f"{self.name} does not support {c.capability} contact ('{c.name}')"
             for c in component.contacts
-            if c.thread is None and c.capability not in caps.contacts | allowed
+            if c.thread is None
+            and c.capability not in caps.contacts | allowed
+            # a bond meshed apart for its conductance is only that in a study of heat alone
+            and not (
+                c.type == "bonded"
+                and c.conductance is not None
+                and heat_alone
+                and caps.contact_conductance
+            )  # fmt: skip
+        ]
+        problems += [  # ADR 0111: heat across an interface at h ΔT
+            f"{self.name} does not write a contact's conductance ('{c.name}')"
+            for c in component.contacts
+            if c.conductance is not None
+            and not caps.contact_conductance
+            and any("heat_transfer" in p for p in solved)
         ]
         problems += [  # ADR 0078: welds this solver doesn't write are refused
             f"{self.name} does not write a {w.formulation} weld ('{w.name}')"

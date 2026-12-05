@@ -42,6 +42,19 @@ model the parts touching (coincident faces) and give the interference as a negat
 offset. Benchmarked against Lamé on CalculiX, Code_Aster and MOOSE (pressure within
 0.3 %).
 
+## Heat across a contact (a conductance)
+
+`{"command": "edit", "object": "<component>", "ops": [{"op": "set", "path":
+"contacts.0.conductance", "value": {"value": 5000, "unit": "W/(m^2*K)"}}]}`: heat crosses
+at q = h ΔT (a thermal contact resistance is 1/h). In a heat study a bond conducts
+perfectly and any other contact passes no heat without one, so give one wherever heat
+should cross an interface that can open. A bonded contact with a conductance is meshed
+apart (a glued joint with a resistance). Written by CalculiX (`*GAP CONDUCTANCE`) and
+MOOSE (mortar gap constraint) in studies of heat alone; a study also solving the
+structure, and Code_Aster, Elmer and FEniCSx, refuse it. Benchmarked on the split bar:
+the jump q/h exact on both (`test_gap_conductance.py`). Typical metal-on-metal values
+1e3-1e5 W/(m²·K).
+
 ## After a run: contact results
 
 1. `contact_results("<study>")` (`step`: a result step among those with contact

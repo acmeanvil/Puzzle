@@ -142,6 +142,26 @@ def check_contacts(component, implemented: set[str], solver: str, threads=frozen
             )
 
 
+def solves_heat(component, study) -> bool:
+    """Whether any of the study's solve steps solves heat (a step listing no physics
+    solves all of the component's)."""
+    own = {p.type for p in component.physics}
+    return any("heat_transfer" in (set(s.physics) or own) for s in study.solve_steps())
+
+
+def refuse_conductance(component, study, solver: str) -> None:
+    """Refuse a contact's conductance (ADR 0111) in a study solving heat where this
+    adapter doesn't write it; outside heat it means nothing and is left alone."""
+    held = [c.name for c in component.contacts if c.conductance is not None]
+    if held and solves_heat(component, study):
+        raise InputError(
+            f"the {solver} adapter does not write a contact's conductance yet "
+            f"({', '.join(held)}); CalculiX and MOOSE do",
+            code="unsupported",
+            path=held[0],
+        )
+
+
 def refuse_line_bodies(mesh, solver: str) -> None:
     """Refuse beams and shells (line and sheet bodies, ADR 0027) where the adapter
     writes solids only: their elements would otherwise be dropped from the model."""

@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
 from puzzle.adapters.calculix.inp import reference_temperature
 from puzzle.adapters.common import (
     InputError,
+    check_contacts,
     initial_temperature,
     surface_area,
     thermal_tables,
@@ -39,6 +41,10 @@ OWN = {"solid_mechanics": SOLID, "heat_transfer": HEAT, "electric_currents": ELE
 SECOND = {"tet10", "hex20", "hex27", "wedge15", "pyramid13", "tri6", "quad8", "quad9"}
 SCHEMES = {"backward_euler": "implicit-euler", "bdf2": "bdf2", "crank_nicolson": "crank-nicolson"}
 STRESS = ("xx", "yy", "zz", "xy", "yz", "xz")
+# mortar contact, its multiplier the pressure, on tet4/tet10/hex8/hex20/hex27 (ADR 0111
+# step 4: test_press_fit.py, test_hertz.py, test_contact_results.py)
+CONTACTS = frozenset({"bonded_conformal", "frictionless"})
+GAP_SCALE = 1.0  # m: GapFluxModelSimple's min_gap, so its conductivity / gap is h
 
 
 def _number(x: float) -> str:
@@ -148,9 +154,20 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
             raise InputError(f"MOOSE writes {f.type} without an amplitude or local axes so far",
                              code="unsupported")  # fmt: skip
     touching = _touching(comp) if "solid_mechanics" in solved else []
+    # heat across an interface at h (ADR 0111): any contact with a conductance
+    conducting = [c for c in comp.contacts if c.conductance is not None and c.thread is None
+                  ] if "heat_transfer" in solved else []  # fmt: skip
+    if conducting and "solid_mechanics" in solved:
+        raise InputError("MOOSE writes a contact's conductance in studies of heat alone so far, "
+                         "not with the structure", code="unsupported")  # fmt: skip
+    # a bond is written only as a conductance (meshed apart); conformal ones share nodes
+    check_contacts(SimpleNamespace(contacts=[c for c in comp.contacts if not (
+        c.type == "bonded" and c in conducting and "solid_mechanics" not in solved)]),
+        CONTACTS, "MOOSE")  # fmt: skip
     groups = list(dict.fromkeys([a.selection for a in comp.materials]
                                 + [f.selection for f in features]
-                                + [s for c in touching for s in (c.source, c.target)]))  # fmt: skip
+                                + [s for c in (*touching, *conducting)
+                                   for s in (c.source, c.target)]))  # fmt: skip
     for g in groups:
         if g not in mesh.groups:
             raise InputError(f"no selection '{g}' in the mesh")
@@ -179,8 +196,10 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     inp["Mesh"].block("file", type="FileMeshGenerator", file="mesh.msh")
     order = _order(mesh)
     large = False
+    bodies_only = [names[s] for s in bodies] if (touching or conducting) else None
     if "heat_transfer" in solved:
-        _heat(inp, project, comp, step, [f for f in features if f.type in HEAT], names, order)
+        _heat(inp, project, comp, step, [f for f in features if f.type in HEAT], names, order,
+              bodies_only)  # fmt: skip
     if "electric_currents" in solved:
         own = [f for ph in comp.physics if ph.type == "electric_currents" for f in ph.features]
         _currents(inp, project, comp, own, names, order, joule=joule)
@@ -188,6 +207,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         large = _solid(inp, project, comp, step, [f for f in features if f.type in SOLID],
                        mesh, names, order, thermal=coupled)  # fmt: skip
         _contacts(inp, project, comp, touching, mesh, names)
+    _gap_heat(inp, conducting, touching, names, order)
     _executioner(inp["Executioner"], step, large or bool(touching), contact=bool(touching))
     inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
     (workdir / f"{JOB}.i").write_text(inp.text(), encoding="utf-8", newline="\n")
@@ -344,18 +364,59 @@ def _contacts(inp: Input, project, comp, touching, mesh, names) -> None:
         block.close()
 
 
-def _heat(inp: Input, project, comp, step, features, names, order) -> None:
+def _gap_heat(inp: Input, conducting, touching, names, order) -> None:
+    """Heat across each contact with a conductance h (ADR 0111): MOOSE's mortar
+    `ModularGapConductanceConstraint`, a multiplier (the flux) on the source's face, with
+    `GapFluxModelSimple` at k = h. The faces' lower-dimensional blocks are the mechanical
+    contact's where there is one, else made from the face sets."""
+    if not conducting:
+        return
+    mesh, last = inp["Mesh"], "file"
+    for i, c in enumerate(conducting, start=1):
+        mech = next((j for j, t in enumerate(touching, start=1) if t is c), None)
+        if mech is not None:
+            subdomains = {"secondary": f"c{mech}_secondary_subdomain",
+                          "primary": f"c{mech}_primary_subdomain"}  # fmt: skip
+        else:
+            subdomains = {}
+            for side, face, at in (("secondary", c.source, 0), ("primary", c.target, 1)):
+                subdomains[side] = f"gap{i}_{side}"
+                mesh.block(f"gap{i}_{side}", type="LowerDBlockFromSidesetGenerator",
+                           input=last, sidesets=names[face], new_block_id=20000 + 2 * i + at,
+                           new_block_name=subdomains[side])  # fmt: skip
+                last = f"gap{i}_{side}"
+        inp["Variables"].block(f"gap{i}_flux", order=order, family="LAGRANGE",
+                               block=subdomains["secondary"])  # fmt: skip
+        # its flux is k ΔT / max(gap, min_gap), k a gas's conductivity: with min_gap 1 m
+        # past any gap between touching faces, k = h × 1 m gives h ΔT
+        inp["UserObjects"].block(f"gap{i}", type="GapFluxModelSimple", temperature="temperature",
+                                 k=c.conductance.to_si() * GAP_SCALE, min_gap=GAP_SCALE,
+                                 boundary=names[c.target])  # fmt: skip
+        inp["Constraints"].block(
+            f"gap{i}", type="ModularGapConductanceConstraint", variable=f"gap{i}_flux",
+            secondary_variable="temperature", gap_flux_models=f"gap{i}",
+            primary_boundary=names[c.target], primary_subdomain=subdomains["primary"],
+            secondary_boundary=names[c.source],
+            secondary_subdomain=subdomains["secondary"])  # fmt: skip
+    # the multipliers live on faces with no kernel or material of their own
+    inp["Problem"].set(kernel_coverage_check=False, material_coverage_check=False)
+
+
+def _heat(inp: Input, project, comp, step, features, names, order, block=None) -> None:
+    """Conduction; `block`: the bodies, when contact adds lower-dimensional blocks."""
     heat = next(ph for ph in comp.physics if ph.type == "heat_transfer")
     transient = step.type == "transient"
     if step.type not in ("stationary", "transient"):
         raise InputError(f"MOOSE writes steady and transient heat so far, not {step.type}",
                          code="unsupported")  # fmt: skip
+    where = {"block": block} if block else {}
     inp["Variables"].block("temperature", order=order, family="LAGRANGE",
-                           initial_condition=initial_temperature(heat))  # fmt: skip
+                           initial_condition=initial_temperature(heat), **where)  # fmt: skip
     kernels = inp["Kernels"]
-    kernels.block("conduction", type="HeatConduction", variable="temperature")
+    kernels.block("conduction", type="HeatConduction", variable="temperature", **where)
     if transient:
-        kernels.block("storage", type="HeatConductionTimeDerivative", variable="temperature")
+        kernels.block("storage", type="HeatConductionTimeDerivative", variable="temperature",
+                      **where)  # fmt: skip
     materials = inp["Materials"]
     for i, a in enumerate(comp.materials, start=1):
         m = project.get(a.material, Material)

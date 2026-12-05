@@ -20,10 +20,10 @@ from pathlib import Path
 from typing import ClassVar
 
 from puzzle.adapters.base import Capabilities, SolverAdapter, refuse_inputs
-from puzzle.adapters.common import InputError, check_contacts
+from puzzle.adapters.common import InputError
 from puzzle.adapters.moose import inputfile, output
 from puzzle.mesh.mesh import Mesh
-from puzzle.model.schema import Component, Project, Study
+from puzzle.model.schema import Project, Study
 
 
 class MooseAdapter(SolverAdapter):
@@ -38,9 +38,9 @@ class MooseAdapter(SolverAdapter):
         },
         planned_physics={"solid_mechanics": frozenset({"transient", "modal"})},
         features=inputfile.FEATURES,
-        # step 4: mortar contact, its multiplier the pressure, on tet4/tet10/hex8/hex20/hex27
-        # (test_press_fit.py, test_hertz.py, test_contact_results.py)
-        contacts=frozenset({"bonded_conformal", "frictionless"}),
+        contacts=inputfile.CONTACTS,
+        # mortar ModularGapConductanceConstraint: tests/integration/test_gap_conductance.py
+        contact_conductance=True,
         # step 4: heat and structure in one solve, alpha (T - T_ref) as an eigenstrain
         couplings=frozenset({"thermal_expansion", "joule_heating"}),
         time_schemes=frozenset(inputfile.SCHEMES),
@@ -51,8 +51,6 @@ class MooseAdapter(SolverAdapter):
     def write_input(self, project: Project, study: Study, mesh: Mesh, workdir: Path,
                     inputs=()) -> Path:  # fmt: skip
         refuse_inputs(inputs, self.name, set())
-        comp = project.get(study.component, Component)
-        check_contacts(comp, set(self.capabilities.contacts), "MOOSE")
         steps = study.solve_steps()
         if len(steps) != 1:
             raise InputError("MOOSE takes one solve step per run", code="unsupported")

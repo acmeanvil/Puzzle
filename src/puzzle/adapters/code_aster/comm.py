@@ -46,6 +46,7 @@ from puzzle.adapters.common import (
     local_axes,
     pressure_forces,
     rayleigh,
+    refuse_conductance,
     remote_load,
     remote_values,
     rigid_motion,
@@ -235,6 +236,8 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
 
         check_thermal_helpers(comp, "Code_Aster")
     check_contacts(comp, CONTACTS, "Code_Aster", THREADS)
+    # ECHANGE_PAROI wants the two faces meshed alike, which a contact meshed apart isn't
+    refuse_conductance(comp, study, "Code_Aster")
     steps = study.solve_steps()
     # A preloaded buckling step comes with its static step (run_study joins them).
     preloaded = (

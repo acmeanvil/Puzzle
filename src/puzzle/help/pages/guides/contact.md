@@ -4,7 +4,7 @@ section: guide
 order: 70
 keys: panel:contacts
 summary: Join the parts of an assembly: find where they touch, choose bonded or sliding contact, check it before a run and read its results.
-adrs: 0039, 0056, 0076, 0080
+adrs: 0039, 0056, 0076, 0080, 0111
 ---
 
 A contact joins two face selections: where parts touch, or where the bodies of one
@@ -87,6 +87,27 @@ few per cent of an element. That is meshing, and counts as closed.
   (or Model → Contacts → Thread on a contact…). The contact then acts along the
   flanks, giving each thread's load and the nut's wedge. Written by CalculiX and
   Code_Aster, and by FEniCSx in 2D axisymmetric models; Elmer refuses threads.
+
+## Heat across a contact
+
+In a heat study, a bonded contact conducts perfectly. A contact that can open
+(frictionless, frictional, rough, no separation) passes no heat unless you give it a
+**conductance**.
+
+1. Select the contact in the model tree.
+2. In Properties, type the conductance h in W/(m²·K): the heat crossing per square
+   metre for each kelvin of jump across the interface (q = h ΔT). Thermal contact
+   resistance is 1/h.
+3. Run the heat study on CalculiX or MOOSE.
+
+- A bonded contact with a conductance is meshed apart, so that the temperature can
+  jump across it: a glued joint with a thermal resistance, as a thermal interface
+  material or an adhesive layer.
+- Conductance is written in studies of heat alone so far. A study solving heat and
+  structure together refuses it, and so do Code_Aster, Elmer and FEniCSx
+  ([unsupported](help:problem:unsupported)).
+- Typical values: 1e3 to 1e5 W/(m²·K) for metals pressed together, more with a
+  thermal paste. A very large h behaves as a bond.
 
 ## How to read contact results
 
