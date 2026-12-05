@@ -34,12 +34,13 @@ class MooseAdapter(SolverAdapter):
         physics={
             "solid_mechanics": frozenset({"stationary"}),
             "heat_transfer": frozenset({"stationary", "transient"}),
+            "electric_currents": frozenset({"stationary"}),
         },
         planned_physics={"solid_mechanics": frozenset({"transient", "modal"})},
         features=inputfile.FEATURES,
         contacts=frozenset({"bonded_conformal"}),
         # step 4: heat and structure in one solve, alpha (T - T_ref) as an eigenstrain
-        couplings=frozenset({"thermal_expansion"}),
+        couplings=frozenset({"thermal_expansion", "joule_heating"}),
         time_schemes=frozenset(inputfile.SCHEMES),
         # refuse_inputs: transferred and imported fields aren't written yet
         field_features=frozenset(),

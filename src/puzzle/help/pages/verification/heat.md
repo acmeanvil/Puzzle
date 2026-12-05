@@ -3,8 +3,8 @@ title: Heat transfer and transfers
 section: verification
 order: 40
 keys: verification:heat
-summary: Steady, transient and nonlinear conduction, heat generation, thermal loads passed between studies, imported fields and custom PDEs, each checked against a closed form.
-adrs: 0009, 0012, 0044, 0047, 0048
+summary: Steady, transient and nonlinear conduction, heat generation, thermal loads passed between studies or solved together (MOOSE), imported fields and custom PDEs, each checked against a closed form.
+adrs: 0009, 0012, 0044, 0047, 0048, 0111
 ---
 
 These benchmarks check conduction on its own, then the paths that carry values into a
@@ -172,6 +172,30 @@ CalculiX to CalculiX, Elmer to CalculiX, CalculiX to FEniCSx, CalculiX to Code_A
 CalculiX to Elmer, and CalculiX to CalculiX with a 5 mm thermal mesh, so the field is
 interpolated rather than copied. A rerun must reuse both stored studies. ADR 0009
 records beam theory matched within 1.6 % and the same answer on every pair.
+
+## Solved together on MOOSE
+
+MOOSE (ADR 0111) solves several physics of one component in one run, joined by the
+component's couplings. `tests/integration/test_moose.py`
+`test_heat_and_structure_solved_together_bend_the_bar` runs the bending bar above in
+one step with the thermal expansion coupling: measured (2026-12-04) the tip lift
+2.453153e-3 m and stretch 1.235386e-4 m, +0.87 % and +1.6 % from the formulas (which
+ignore the clamp, as every chain above does), and within 3.3e-6 and 2.0e-4 of
+CalculiX's chain on the same mesh, held to 1e-5 and 5e-4.
+
+`test_a_current_heats_the_bar_by_joule_heating`: the bar in copper, 10 mV across its
+length, both ends at 20 °C. The current is uniform and heats every volume alike by
+σ (V/L)², so the temperature is the parabola
+
+$$T = T_0 + \frac{\sigma V^2 x (L - x)}{2 k L^2}$$
+
+whose peak σV²/8k is 1.854220 K whatever the length. Measured: the peak 1.854220 K, no
+node off the parabola by more than 5.1e-13 K (held to 1e-9 K), the potential linear to
+8.7e-18 V. From that potential Puzzle works out J = −σ∇V (`post/currents.py`), which
+must be σV/L along the bar at every node, and the current through each end, σVA/L =
+290 A in at the root and out at the tip, both held to 1e-9: measured J within 9.8e-14
+and 290.000000 A at both ends. `tests/test_currents.py` checks the same on hand-built
+tet4 and tet10 bars.
 
 ## Imported fields on the bar
 

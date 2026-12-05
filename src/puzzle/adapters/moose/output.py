@@ -57,6 +57,9 @@ def read(workdir: Path) -> Results:
             values = np.column_stack([data[f"stress_{c}"][k] for c in STRESS])
             fields["stress"] = Field("stress", "node", ["xx", "yy", "zz", "xy", "yz", "zx"],
                                      ids, values)  # fmt: skip
+        if "potential" in data:  # electric currents (ADR 0111 step 4)
+            fields["electric_potential"] = Field("electric_potential", "node", [""], ids,
+                                                 data["potential"][k][:, None])  # fmt: skip
         if "temperature" in data:
             fields["temperature"] = Field("temperature", "node", [""], ids,
                                           data["temperature"][k][:, None])  # fmt: skip

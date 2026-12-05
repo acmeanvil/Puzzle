@@ -380,3 +380,22 @@ bending in one run, tip lift 2.453153e-3 m and stretch 1.235386e-4 m (+0.87 % an
 from the closed form, which ignores the clamp), CalculiX's one-way chain on the same
 mesh within 3.3e-6 and 2.0e-4. Next: Joule heating (the `electric_currents` physics
 needs its features first), then contact and gap conductance, the Couplings form.
+
+**Step 4 continued (2026-12-04)**: Joule heating. The physics `electric_currents` gets
+its first features (`electric_potential`, `ground`; faces left alone are insulated),
+solved on MOOSE as `ADMatDiffusion` of the potential with the conductivity, heating the
+temperature through `ADJouleHeatingSource` when the component has `joule_heating`;
+physics solved together each need their coupling to heat (`inputfile.PAIRS`). The
+copper bar with 10 mV across it, ends at 20 °C: the parabola's peak 1.854220 K exact,
+no node off it by more than 5.1e-13 K, the potential linear to 8.7e-18 V. Skill
+`coupled-multiphysics`.
+
+**Current density (2026-12-04, the maintainer's choice of the three ways offered)**:
+Puzzle works it out from the nodal potential rather than asking each solver for it
+(MOOSE's gradients live in elements, and an auxiliary variable would be MOOSE's alone):
+`post/currents.py` gives `current_density`, J = −σ∇V at each element's nodes (tet4 and
+tet10, `estimates.shape`), averaged by volume, and `terminal_current`, each potential
+and ground face's current as Σ(KV)ᵢ over its nodes, the conservative value as a
+reaction is. It runs after every solve of `electric_currents` (`solve.run_study`), on
+any solver giving a nodal potential, and keeps a solver's own J where it gives one
+(Elmer). The bar: J within 9.8e-14 of σV/L, 290.000000 A at both ends.

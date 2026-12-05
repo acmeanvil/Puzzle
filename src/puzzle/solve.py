@@ -497,6 +497,10 @@ def _study_run(
 
         # ADR 0078: each light weld's line force at its stations.
         weld_fields(part_results, seen, seen.objects[study.component], written)
+        from puzzle.post.currents import finish as current_fields
+
+        # ADR 0111: J = −σ∇V and each terminal's current, from any solver's potential.
+        current_fields(part_results, seen, seen.objects[study.component], written)
         # ADR 0080: the force the weak springs carry, and a warning where it is the load.
         weak_springs.finish(
             part_results,

@@ -1,0 +1,54 @@
+---
+name: coupled-multiphysics
+description: Several physics of one component solved together on MOOSE: thermal expansion, Joule heating from direct currents (ADR 0111)
+adr: 0111
+---
+Read this when one physics drives another inside the same part and the user wants
+them solved together: thermal stress from a temperature that is itself being solved,
+or a conductor heated by the current through it.
+
+## Two ways, and when each fits
+
+- **A transfer** (the usual way, every solver): solve heat in one study, pass the
+  temperature on as a load to a structural study (Model → Studies → New transfer…).
+  Right whenever the second physics doesn't act back on the first.
+- **Solved together** (one study, one step, MOOSE; CalculiX for thermal expansion):
+  the component carries the coupling in `couplings`, and the step names no physics
+  (or every physics), so it solves them all. Needed when they act on each other; for
+  one-way problems it gives the same answer as a transfer (the bending bar: equal to
+  3e-6 on the same mesh), in one run.
+
+## Couplings MOOSE takes
+
+- `thermal_expansion` (heat_transfer + solid_mechanics): the structure's strain less
+  α (T − T_ref), α the material's secant `thermal_expansion`, T_ref the structural
+  physics' `reference_temperature` (default 20 °C). Static structure; the heat steady
+  (transient heat with a structure is not written yet).
+- `joule_heating` (electric_currents + heat_transfer): the physics `electric_currents`
+  with `electric_potential` (V) and `ground` faces, every other face insulated; σ |∇V|²
+  heats the temperature. Every material needs `electrical_conductivity` and
+  `thermal_conductivity`. Results: `electric_potential` and `temperature`, and
+  Puzzle's own `current_density` (A/m², J = −σ∇V at the nodes) and `terminal_current`
+  (A, global, one component per electric potential or ground face, named by its
+  selection: the current into the conductor there, so the ground's is negative). The
+  resistance is the potential difference over the terminal current.
+- Both at once: all three physics with both couplings.
+- Each physics' own features as usual (heat: temperature, heat_flux, convection;
+  structure: fixed, displacement, force, pressure). Single-value materials: set the heat
+  physics' `temperature_dependent_materials` to false.
+
+## Steps
+
+1. Add the physics to one component and the coupling to its `couplings` (an Edit of
+   the component), in one `submit` batch.
+2. A study with solver `moose` and one `stationary` step with no physics set.
+3. Run it; read `temperature`, `displacement`, `stress`, `electric_potential`,
+   `current_density` and `terminal_current` with the result tools.
+
+## Mistakes
+
+- Two physics in one step without their coupling: refused (`unsupported`), saying which
+  coupling is missing.
+- Reading J at a node where two conductors meet: it is the mean of both sides (the
+  normal part is continuous, the tangential part is not); `terminal_current` is exact.
+- Temperature tables: MOOSE takes single values so far.

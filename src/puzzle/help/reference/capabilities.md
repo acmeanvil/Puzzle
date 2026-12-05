@@ -154,15 +154,16 @@ Solve steps per job: 1.
 
 | Physics | Analyses |
 | --- | --- |
+| Electric currents | stationary |
 | Heat transfer | stationary, transient |
 | Solid mechanics | stationary |
 
 | Capability | Written |
 | --- | --- |
-| features | convection, displacement, fixed, force, heat_flux, pressure, temperature |
+| features | convection, displacement, electric_potential, fixed, force, ground, heat_flux, pressure, temperature |
 | planned physics | solid_mechanics: modal, transient |
 | contacts | bonded_conformal |
-| couplings | thermal_expansion |
+| couplings | joule_heating, thermal_expansion |
 | dimensions | 3d |
 | time schemes | backward_euler, bdf2, crank_nicolson |
 

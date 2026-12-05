@@ -222,6 +222,12 @@ CATALOG: dict[str, list[FeatureSpec]] = {
         FeatureSpec("magnetic_insulation", "Magnetic insulation (flux tangential)"),
         FeatureSpec("magnetic_symmetry", "Magnetic symmetry (flux normal)"),
     ],
+    # ADR 0111 step 4: direct currents in conductors (MOOSE), heating them through the
+    # joule_heating coupling. A face left alone is insulated (no current across it).
+    "electric_currents": [
+        FeatureSpec("electric_potential", "Electric potential", values={"V": (1.0, "V")}),
+        FeatureSpec("ground", "Ground (0 V)"),
+    ],
     # ADR 0111: full-wave electromagnetics (Palace). A face left without a condition is a
     # perfect magnetic wall; a conducting wall's loss comes from its surface impedance
     # (conductivity, and its thickness when thinner than a few skin depths: 0 = thick).
@@ -256,6 +262,7 @@ OUTPUTS = {
     "electrostatics": ["electric_potential", "electric_field"],
     "magnetic_fields": ["magnetic_flux_density", "current_density"],
     "electromagnetic_waves": ["electric_field", "magnetic_flux_density", "quality_factor"],
+    "electric_currents": ["electric_potential", "current_density", "terminal_current"],
     "fluid_flow": ["velocity", "pressure"],
 }
 CONTACT_OUTPUTS = ["contact_pressure", "contact_shear", "contact_gap", "contact_status"]

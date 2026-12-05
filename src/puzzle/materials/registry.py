@@ -192,6 +192,7 @@ ANALYSES = {  # (physics, step type) -> how the builder names the analysis
     ("electrostatics", "stationary"): "Electrostatics",
     ("magnetic_fields", "stationary"): "Magnetostatics",
     ("electromagnetic_waves", "modal"): "Electromagnetic eigenmodes",
+    ("electric_currents", "stationary"): "Electric currents (DC)",
 }
 
 

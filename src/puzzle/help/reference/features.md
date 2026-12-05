@@ -404,6 +404,23 @@ Type `magnetic_insulation`, on a face selection. Written by Elmer, FEniCSx.
 
 Type `magnetic_symmetry`, on a face selection. Written by Elmer, FEniCSx.
 
+<!-- key: physics:electric_currents -->
+## Electric currents
+
+<!-- key: feature:electric_potential, feature:electric_currents:electric_potential -->
+### Electric potential
+
+Type `electric_potential`, on a face selection. Written by MOOSE.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `V` | 1.0 | V |
+
+<!-- key: feature:ground, feature:electric_currents:ground -->
+### Ground (0 V)
+
+Type `ground`, on a face selection. Written by MOOSE.
+
 <!-- key: physics:electromagnetic_waves -->
 ## Electromagnetic waves
 

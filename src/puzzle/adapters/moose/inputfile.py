@@ -30,7 +30,12 @@ from puzzle.model.schema import Component, Material, Project, Study
 JOB = "job"
 SOLID = frozenset({"fixed", "displacement", "force", "pressure"})
 HEAT = frozenset({"temperature", "heat_flux", "convection"})
-FEATURES = SOLID | HEAT
+ELECTRIC = frozenset({"electric_potential", "ground"})
+FEATURES = SOLID | HEAT | ELECTRIC
+# Physics MOOSE solves together, and the coupling each pair needs (ADR 0111 step 4)
+PAIRS = {frozenset({"solid_mechanics", "heat_transfer"}): "thermal_expansion",
+         frozenset({"electric_currents", "heat_transfer"}): "joule_heating"}  # fmt: skip
+OWN = {"solid_mechanics": SOLID, "heat_transfer": HEAT, "electric_currents": ELECTRIC}
 SECOND = {"tet10", "hex20", "hex27", "wedge15", "pyramid13", "tri6", "quad8", "quad9"}
 SCHEMES = {"backward_euler": "implicit-euler", "bdf2": "bdf2", "crank_nicolson": "crank-nicolson"}
 STRESS = ("xx", "yy", "zz", "xy", "yz", "xz")
@@ -120,17 +125,22 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     if mesh.planar:
         raise InputError("2D models aren't written for MOOSE yet", code="unsupported")
     solved = set(step.physics) or {ph.type for ph in comp.physics}
-    coupled = solved == {"solid_mechanics", "heat_transfer"}
-    if coupled and "thermal_expansion" not in comp.couplings:
-        raise InputError("MOOSE solves heat and structure together through the thermal "
-                         "expansion coupling: add it, or solve each in its own study",
+    unknown = solved - set(OWN)
+    if unknown:
+        raise InputError(f"MOOSE doesn't solve {', '.join(sorted(unknown))} yet",
                          code="unsupported")  # fmt: skip
-    if len(solved) != 1 and not coupled:
-        raise InputError(f"MOOSE doesn't solve {', '.join(sorted(solved))} together yet",
-                         code="unsupported")  # fmt: skip
+    if len(solved) > 1:  # each physics joined to the heat by its coupling
+        for other in solved - {"heat_transfer"}:
+            coupling = PAIRS.get(frozenset({other, "heat_transfer"}))
+            if "heat_transfer" not in solved or coupling not in comp.couplings:
+                raise InputError(
+                    f"MOOSE solves {', '.join(sorted(solved))} together only through their "
+                    "couplings (thermal expansion with heat, Joule heating with currents): add "
+                    "them, or solve each in its own study", code="unsupported")  # fmt: skip
+    coupled = {"solid_mechanics", "heat_transfer"} <= solved
+    joule = {"electric_currents", "heat_transfer"} <= solved
     features = [f for ph in comp.physics if ph.type in solved for f in ph.features]
-    allowed = (SOLID if "solid_mechanics" in solved else set()) | (
-        HEAT if "heat_transfer" in solved else set())  # fmt: skip
+    allowed = set().union(*(OWN[p] for p in solved))
     for f in features:
         if f.type not in allowed:
             raise InputError(f"MOOSE doesn't write {f.type} yet", code="unsupported")
@@ -153,12 +163,12 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     large = False
     if "heat_transfer" in solved:
         _heat(inp, project, comp, step, [f for f in features if f.type in HEAT], names, order)
+    if "electric_currents" in solved:
+        own = [f for ph in comp.physics if ph.type == "electric_currents" for f in ph.features]
+        _currents(inp, project, comp, own, names, order, joule=joule)
     if "solid_mechanics" in solved:
         large = _solid(inp, project, comp, step, [f for f in features if f.type in SOLID],
                        mesh, names, order, thermal=coupled)  # fmt: skip
-    if not solved <= {"solid_mechanics", "heat_transfer"}:
-        raise InputError(f"MOOSE doesn't solve {', '.join(sorted(solved))} yet",
-                         code="unsupported")  # fmt: skip
     _executioner(inp["Executioner"], step, large)
     inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
     (workdir / f"{JOB}.i").write_text(inp.text(), encoding="utf-8", newline="\n")
@@ -305,3 +315,27 @@ def _heat(inp: Input, project, comp, step, features, names, order) -> None:
             bcs.block(f"t{k}", type="ConvectiveHeatFluxBC", variable="temperature",
                       boundary=where, T_infinity=f.values["T_inf"].to_si(),
                       heat_transfer_coefficient=f.values["h"].to_si())  # fmt: skip
+
+
+def _currents(inp: Input, project, comp, features, names, order, joule: bool) -> None:
+    """Direct current: div(sigma grad V) = 0 in the conductors; `joule`: sigma |grad V|^2
+    heats the temperature solved beside it (ADR 0111 step 4)."""
+    inp["Variables"].block("potential", order=order, family="LAGRANGE")
+    kernels = inp["Kernels"]
+    kernels.block("current", type="ADMatDiffusion", variable="potential",
+                  diffusivity="electrical_conductivity")  # fmt: skip
+    if joule:
+        kernels.block("joule", type="ADJouleHeatingSource", variable="temperature",
+                      elec="potential")  # fmt: skip
+    materials = inp["Materials"]
+    for i, a in enumerate(comp.materials, start=1):
+        m = project.get(a.material, Material)
+        (sigma,) = _need(m, _properties(m), "electrical_conductivity")
+        materials.block(f"electric{i}", type="ADGenericConstantMaterial",
+                        block=names[a.selection], prop_names="electrical_conductivity",
+                        prop_values=sigma)  # fmt: skip
+    bcs = inp["BCs"]
+    for k, f in enumerate(features, start=1):
+        value = 0.0 if f.type == "ground" else f.values["V"].to_si() if "V" in f.values else 0.0
+        bcs.block(f"e{k}", type="DirichletBC", variable="potential",
+                  boundary=names[f.selection], value=value)  # fmt: skip
