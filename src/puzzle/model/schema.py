@@ -1290,6 +1290,13 @@ class Physics(BaseModel):
 Coupling = Literal[
     "thermal_expansion", "joule_heating", "electromagnetic_force", "non_isothermal_flow"
 ]
+# The two physics each coupling joins: a coupling is refused on a component without both
+COUPLED_PHYSICS = {
+    "thermal_expansion": ("heat_transfer", "solid_mechanics"),
+    "joule_heating": ("electric_currents", "heat_transfer"),
+    "electromagnetic_force": ("magnetic_fields", "solid_mechanics"),
+    "non_isothermal_flow": ("fluid_flow", "heat_transfer"),
+}
 
 
 class ShellSection(BaseModel):

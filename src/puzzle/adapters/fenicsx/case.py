@@ -13,6 +13,7 @@ import numpy as np
 
 from puzzle.adapters.common import (
     BODY_LOADS,
+    CURRENTS,
     ELECTROSTATIC,
     HEAT_SOURCES,
     MAGNETIC,
@@ -186,27 +187,44 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
         "electrostatics": ("stationary",),
         "magnetic_fields": ("stationary", "frequency_domain", "transient"),  # ADR 0047
         "custom_pde": ("stationary", "transient"),
+        "electric_currents": ("stationary",),  # ADR 0111
     }
+    # ADR 0111: direct current heating its conductor in one run (the potential, then the
+    # heat with σ|∇V|² as each body's source)
+    joule = solved == {"electric_currents", "heat_transfer"}
+    if joule and "joule_heating" not in comp.couplings:
+        raise InputError(
+            "electric currents and heat transfer in one step need the component's "
+            "joule_heating coupling; add it, or solve each in its own study",
+            code="unsupported",
+        )
+    if joule:
+        solved = {"electric_currents"}
     if len(solved) != 1 or next(iter(solved)) not in allowed:
         raise InputError(
-            f"the FEniCSx adapter solves one of {sorted(allowed)} at a time for now, "
-            f"not {sorted(solved)}"
+            f"the FEniCSx adapter solves one of {sorted(allowed)} at a time for now "
+            f"(or electric currents with heat transfer), not {sorted(solved)}"
         )
     physics = solved.pop()
     if step.type not in allowed[physics]:
         raise InputError(f"the FEniCSx adapter does not run {step.type} {physics} steps yet")
+    if physics == "electric_currents" and comp.dimension != "3d":
+        raise InputError("FEniCSx solves electric currents in 3D so far", code="unsupported")
 
-    wanted = {
+    own = {
         "solid_mechanics": STRUCTURAL,
         "heat_transfer": THERMAL | HEAT_SOURCES,
         "electrostatics": ELECTROSTATIC,
         "magnetic_fields": MAGNETIC,
         "custom_pde": {"dirichlet", "neumann"},
-    }[physics]
+        "electric_currents": CURRENTS,
+    }
+    with_physics = {physics, "heat_transfer"} if joule else {physics}
     features = globalize(
         project,
-        [f for ph in comp.physics if ph.type == physics for f in ph.features if f.type in wanted],
-    )
+        [f for ph in comp.physics if ph.type in with_physics for f in ph.features
+         if f.type in own[ph.type]],
+    )  # fmt: skip
     for f in features:
         if f.type in BODY_LOADS | {"body_force"} | HEAT_SOURCES:  # cells: one tag each
             body_load_on_material(comp, f, "FEniCSx")
@@ -251,6 +269,7 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
     mixed = _mixed_up(comp, mesh, physics, step, features, thermal_load)
     case = {
         "physics": physics,
+        **({"joule": True} if joule else {}),  # ADR 0111: the heat solved after it
         **({"mixed_up": True} if mixed else {}),  # ADR 0082: Taylor-Hood P2-P1
         "dimension": comp.dimension,  # ADR 0048
         "planar_model": comp.planar_model,
@@ -272,7 +291,7 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
                 | _thickness(comp, a.selection, physics),
                 "tables": (
                     thermal_tables(project.get(a.material, Material), comp)
-                    if physics == "heat_transfer"
+                    if physics == "heat_transfer" or joule
                     else {}
                 ),
             }

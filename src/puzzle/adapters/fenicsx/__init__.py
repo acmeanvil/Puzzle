@@ -48,13 +48,13 @@ class FenicsxAdapter(SolverAdapter):
     capabilities = Capabilities(
         welds=frozenset({"line"}),  # ADR 0078 step 3: springs added to K, as threads'
         planned_physics={  # not written yet (ADR 0072): listed, never offered as working
-            "electric_currents": frozenset({"stationary"}),
             "electromagnetic_waves": frozenset({"frequency_domain"}),
             # ADR 0090 FENICS-3: case.py solves custom PDEs steady or transient only
             "custom_pde": frozenset({"frequency_domain", "modal"}),
         },
         physics={
             "custom_pde": frozenset({"stationary", "transient"}),
+            "electric_currents": frozenset({"stationary"}),  # ADR 0111: study.solve_currents
             "electrostatics": frozenset({"stationary"}),
             "magnetic_fields": frozenset({"stationary", "transient", "frequency_domain"}),
             "heat_transfer": frozenset({"stationary", "transient"}),
@@ -86,7 +86,9 @@ class FenicsxAdapter(SolverAdapter):
         ),  # ADR 0037: local axes
         contacts=frozenset({"bonded_conformal"}),
         threads=THREADS,  # ADR 0076 step 5: flank springs, static steps
-        # No couplings: one physics per job; transfers carry fields between studies.
+        # ADR 0111: direct current then the heat it makes, one run (test_joule_heating.py);
+        # every other pair goes through transfers between studies.
+        couplings=frozenset({"joule_heating"}),
         dimensions=frozenset({"3d", "2d_planar", "2d_axisymmetric"}),
         time_schemes=frozenset({"backward_euler", "crank_nicolson", "bdf2", "theta"}),
         # ADR 0044: face values as Lagrange functions of the field's nodal values

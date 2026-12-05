@@ -3,7 +3,7 @@ title: Heat transfer and transfers
 section: verification
 order: 40
 keys: verification:heat
-summary: Steady, transient and nonlinear conduction, heat generation, thermal loads passed between studies or solved together (MOOSE), imported fields and custom PDEs, each checked against a closed form.
+summary: Steady, transient and nonlinear conduction, heat generation, thermal loads passed between studies or solved together (MOOSE), direct current and Joule heating, imported fields and custom PDEs, each checked against a closed form.
 adrs: 0009, 0012, 0044, 0047, 0048, 0111
 ---
 
@@ -183,19 +183,28 @@ one step with the thermal expansion coupling: measured (2026-12-04) the tip lift
 ignore the clamp, as every chain above does), and within 3.3e-6 and 2.0e-4 of
 CalculiX's chain on the same mesh, held to 1e-5 and 5e-4.
 
-`test_a_current_heats_the_bar_by_joule_heating`: the bar in copper, 10 mV across its
-length, both ends at 20 °C. The current is uniform and heats every volume alike by
-σ (V/L)², so the temperature is the parabola
+## Direct current and Joule heating
+
+`tests/integration/test_joule_heating.py`, on MOOSE, Elmer and FEniCSx: the bar in
+copper with 10 mV across its length.
+
+- `test_a_bar_carries_sigma_v_a_over_l`: the potential linear along the bar, and from
+  it Puzzle's J = −σ∇V (`post/currents.py`) σV/L at every node and the current through
+  each end σVA/L = 290 A, in at the root and out at the tip. Held to 1e-10 V, 5e-6 of J
+  and 1e-6 of the current. Measured (2026-12-05): MOOSE and FEniCSx exact (the
+  potential to 2e-16 V, J to 4e-13, 290.000000 A); Elmer 5.0e-11 V, J 1.8e-6,
+  290.000092 A in and 289.999999 A out, the rounding of its ASCII output.
+- `test_a_current_heats_the_bar_by_joule_heating`: both ends at 20 °C and the joule
+  heating coupling, one study. The current heats every volume alike by σ (V/L)², so the
+  temperature is the parabola
 
 $$T = T_0 + \frac{\sigma V^2 x (L - x)}{2 k L^2}$$
 
-whose peak σV²/8k is 1.854220 K whatever the length. Measured: the peak 1.854220 K, no
-node off the parabola by more than 5.1e-13 K (held to 1e-9 K), the potential linear to
-8.7e-18 V. From that potential Puzzle works out J = −σ∇V (`post/currents.py`), which
-must be σV/L along the bar at every node, and the current through each end, σVA/L =
-290 A in at the root and out at the tip, both held to 1e-9: measured J within 9.8e-14
-and 290.000000 A at both ends. `tests/test_currents.py` checks the same on hand-built
-tet4 and tet10 bars.
+  whose peak σV²/8k is 1.854220 K whatever the length. Held to 1e-5 K; measured every
+  peak 1.854220 K, MOOSE 5.1e-13 K off the parabola, FEniCSx 1.9e-11 K, Elmer 5.0e-6 K.
+
+`tests/test_currents.py` checks J and the end currents on hand-built tet4 and tet10
+bars.
 
 ## Imported fields on the bar
 

@@ -410,7 +410,7 @@ Type `magnetic_symmetry`, on a face selection. Written by Elmer, FEniCSx.
 <!-- key: feature:electric_potential, feature:electric_currents:electric_potential -->
 ### Electric potential
 
-Type `electric_potential`, on a face selection. Written by MOOSE.
+Type `electric_potential`, on a face selection. Written by Elmer, FEniCSx, MOOSE.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -419,7 +419,7 @@ Type `electric_potential`, on a face selection. Written by MOOSE.
 <!-- key: feature:ground, feature:electric_currents:ground -->
 ### Ground (0 V)
 
-Type `ground`, on a face selection. Written by MOOSE.
+Type `ground`, on a face selection. Written by Elmer, FEniCSx, MOOSE.
 
 <!-- key: physics:electromagnetic_waves -->
 ## Electromagnetic waves

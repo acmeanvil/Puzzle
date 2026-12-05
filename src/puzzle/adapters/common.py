@@ -52,6 +52,7 @@ THERMAL = {"temperature", "heat_flux", "convection"}
 HEAT_SOURCES = {"heat_generation"}  # ADR 0047: per volume, on bodies (the FE solvers)
 FLUID = {"velocity_inlet", "mass_flow_inlet", "pressure_outlet", "wall", "symmetry"}
 ELECTROSTATIC = {"electric_potential", "ground", "surface_charge"}
+CURRENTS = {"electric_potential", "ground"}  # direct current (ADR 0111)
 MAGNETIC = {
     "coil_current",
     "stranded_coil",

@@ -188,6 +188,8 @@ def main() -> None:
         solve_solid_2d(case, msh, degree, dx, ds, facets, tag, piecewise, out)
     elif case["physics"] == "heat_transfer":
         solve_heat(case, msh, degree, dx, ds, facets, tag, of_temperature, out)
+    elif case["physics"] == "electric_currents":  # ADR 0111, with Joule heating
+        solve_currents(case, msh, degree, dx, ds, facets, tag, piecewise, of_temperature, out)
     elif case.get("mixed_up"):  # ADR 0082: Taylor-Hood displacement and pressure
         solve_solid_mixed(case, msh, degree, dx, ds, facets, tag, piecewise, out)
     else:
@@ -1567,6 +1569,34 @@ def solve_electrostatics(case, msh, degree, dx, ds, facets, tag, piecewise, out)
     out["electric_energy"] = np.array(
         integral(0.5 * eps * ufl.inner(ufl.grad(uh), ufl.grad(uh)) * dx)
     )
+
+
+def solve_currents(case, msh, degree, dx, ds, facets, tag, piecewise, of_temperature,
+                   out) -> None:  # fmt: skip
+    """Direct current, div(σ ∇V) = 0, the faces not given insulated (ADR 0111). With
+    `joule`, σ|∇V|² heats each body as a heat generation and the heat is solved after it
+    (one-way: σ doesn't follow the temperature)."""
+    V = fem.functionspace(msh, ("Lagrange", degree))
+    sigma = piecewise("electrical_conductivity")
+    phi, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+    a = sigma * ufl.inner(ufl.grad(phi), ufl.grad(v)) * dx
+    L = fem.Constant(msh, 0.0) * v * dx
+    bcs = []
+    for f in case["features"]:
+        vals = f.get("values", {})
+        if f["type"] == "electric_potential":
+            bcs.append(dirichlet(vals["V"], held_dofs(V, f["group"]), V))
+        elif f["type"] == "ground":
+            bcs.append(dirichlet(0.0, held_dofs(V, f["group"]), V))
+    uh = solve_linear(a, L, bcs, V, "potential")
+    _points(out, V)
+    out["potential"] = uh.x.array.reshape(-1, 1)
+    if not case.get("joule"):
+        return
+    joule = sigma * ufl.inner(ufl.grad(uh), ufl.grad(uh))  # W/m³
+    case["features"] += [{"type": "heat_generation", "group": m["group"], "values": {"q": joule}}
+                         for m in case["materials"]]  # fmt: skip
+    solve_heat(case, msh, degree, dx, ds, facets, tag, of_temperature, out)
 
 
 def solve_magnetostatics(case, msh, degree, dx, ds, facets, tag, piecewise, out) -> None:

@@ -20,6 +20,7 @@ import numpy as np
 
 from puzzle.adapters.common import (
     BODY_LOADS,
+    CURRENTS,
     ELECTROSTATIC,
     HEAT_SOURCES,
     MAGNETIC,
@@ -60,6 +61,7 @@ EPSILON_0 = 8.8541878128e-12  # F/m, CODATA 2018
 OUTPUT = "case"
 TIMES = "puzzle-times.txt"  # output time of each case_t*.vtu, in order
 ROOM_K = 293.15
+JOULE = {"electric_currents", "heat_transfer"}  # solved together: Joule heating
 
 
 def _iterative(method: str, preconditioner: str, tolerance: float) -> list[str]:
@@ -102,13 +104,26 @@ def write_case(
         "heat_transfer": ("stationary", "transient"),
         "electrostatics": ("stationary",),
         "magnetic_fields": ("stationary", "frequency_domain", "transient"),  # ADR 0047
+        "electric_currents": ("stationary",),  # ADR 0111: StatCurrentSolve
     }
-    if len(solved) != 1 or next(iter(solved)) not in allowed:
+    # ADR 0111: direct current heating its conductor, both in one run (StatCurrentSolve
+    # then HeatSolve, the Joule heating as HeatSolve's source)
+    joule = solved == JOULE
+    if joule and "joule_heating" not in comp.couplings:
         raise InputError(
-            f"the Elmer adapter solves one of {sorted(allowed)} at a time for now, "
-            f"not {sorted(solved)}"
+            "electric currents and heat transfer in one step need the component's "
+            "joule_heating coupling; add it, or solve each in its own study",
+            code="unsupported",
         )
-    if step.type not in allowed[next(iter(solved))]:
+    if joule and step.type != "stationary":
+        raise InputError("Elmer solves Joule heating in stationary steps so far",
+                         code="unsupported")  # fmt: skip
+    if not joule and (len(solved) != 1 or next(iter(solved)) not in allowed):
+        raise InputError(
+            f"the Elmer adapter solves one of {sorted(allowed)} at a time for now "
+            f"(or electric currents with heat transfer), not {sorted(solved)}"
+        )
+    if not joule and step.type not in allowed[next(iter(solved))]:
         raise InputError(f"the Elmer adapter does not run {step.type} {sorted(solved)} steps yet")
     transient = step.type == "transient"
     harmonic = step.type == "frequency_domain"  # ADR 0041: a scan, one frequency each
@@ -116,14 +131,15 @@ def write_case(
         _check_dynamics(step)
     damping = rayleigh(study) if solved == {"solid_mechanics"} else None
 
-    wanted = {
+    own = {
         "solid_mechanics": STRUCTURAL,
         "heat_transfer": THERMAL | HEAT_SOURCES,
         "electrostatics": ELECTROSTATIC,
         "magnetic_fields": MAGNETIC,
-    }[next(iter(solved))]
+        "electric_currents": CURRENTS,
+    }
     features = [
-        f for ph in comp.physics if ph.type in solved for f in ph.features if f.type in wanted
+        f for ph in comp.physics if ph.type in solved for f in ph.features if f.type in own[ph.type]
     ]
     if step.type == "modal":  # constraints and springs: the rest is load
         features = [f for f in features if f.type in STIFFNESS]
@@ -230,9 +246,10 @@ def write_case(
         if conductor:
             out.append("  Body Force = 1")
         mine = [f for f in loads if f.selection == assignment.selection]
-        if mine:
+        if mine or joule:
             material = project.get(assignment.material, Material)
-            forces.append(_body_force(mine, material, fielded))
+            forces.append(_joule_source(mine, material) if joule
+                          else _body_force(mine, material, fielded))  # fmt: skip
             out.append(f"  Body Force = {len(forces)}")
         if "heat_transfer" in solved:
             out.append("  Initial Condition = 1")
@@ -307,8 +324,12 @@ def write_case(
             and solved == {"solid_mechanics"}
             else []
         )
-        out += ["Equation 1", "  Active Solvers(1) = 1", *plane, "End", ""]
-        out += ["Equation 2", "  Active Solvers(1) = 1", *plane, "End", ""]
+        # every solver on every body (two with Joule heating: the current, then the heat)
+        active = (
+            f"  Active Solvers({len(solvers)}) = {' '.join(map(str, range(1, len(solvers) + 1)))}"
+        )
+        out += ["Equation 1", active, *plane, "End", ""]
+        out += ["Equation 2", active, *plane, "End", ""]
         for k, block in enumerate(forces, start=1):
             out += [f"Body Force {k}", *block, "End", ""]
     for number, block in enumerate(solvers, start=1):
@@ -421,6 +442,21 @@ def _body_force(loads: list[Feature], material: Material, fielded=None) -> list[
     return out
 
 
+def _joule_source(loads: list[Feature], material: Material) -> list[str]:
+    """ADR 0111: StatCurrentSolve's Joule Heating (σ|∇V|², W/m³) as HeatSolve's source,
+    per mass as Elmer's is, with any uniform heat generation on the body added."""
+    if any(f.fields for f in loads):
+        raise InputError("Elmer's Joule heating takes uniform heat generation beside it, not "
+                         "one from a field", code="unsupported")  # fmt: skip
+    rho = material.properties.get("density")
+    if rho is None:
+        raise InputError(f"Joule heating needs density on '{material.name}' (Elmer's heat "
+                         "source is per mass)", code="incomplete_material")  # fmt: skip
+    given = sum(f.values["q"].to_si() for f in loads if f.type == "heat_generation")
+    return ["  Heat Source = Variable Joule Heating",
+            f'    Real MATC "(tx(0) + {given:.10g})/({rho.to_si():.10g})"']  # fmt: skip
+
+
 def _heat_source(heat: list[Feature], material: Material, fielded=None) -> list[str]:
     """ADR 0047: Elmer's Heat Source is per mass, so q / ρ; a q from a field (or a
     transferred loss) is its restart variable over ρ in MATC."""
@@ -482,6 +518,9 @@ def _material(
     if "magnetic_fields" in solved:
         mu_r, sigma = need("relative_permeability", "electrical_conductivity")
         out.append(f"  Relative Permeability = {mu_r:.10g}")
+        out.append(f"  Electric Conductivity = {sigma:.10g}")
+    if "electric_currents" in solved:  # ADR 0111
+        (sigma,) = need("electrical_conductivity")
         out.append(f"  Electric Conductivity = {sigma:.10g}")
     return out + ["End", ""]
 
@@ -582,6 +621,17 @@ def _solvers(
             *_iterative("CG", "None", 1e-8),
         ]
         return [coil, av, fields]
+    if "electric_currents" in solved:  # ADR 0111: div(σ ∇V) = 0; the heat after it
+        current = [
+            '  Equation = "Stat Current Solver"',
+            '  Procedure = "StatCurrentSolve" "StatCurrentSolver"',
+            "  Variable = Potential",
+            f"  Calculate Joule Heating = {'True' if 'heat_transfer' in solved else 'False'}",
+            *DIRECT,
+        ]
+        rest = _solvers(step, solved - {"electric_currents"}, coils, dofs, nonlinear) if (
+            solved - {"electric_currents"}) else []  # fmt: skip
+        return [current, *rest]
     return [
         [
             '  Equation = "Heat Equation"',

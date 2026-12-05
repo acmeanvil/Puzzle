@@ -862,7 +862,7 @@ def setting_cells() -> list[Cell]:
 
 COUPLED = {  # coupling -> the physics of its base case, and the one it couples to
     "thermal_expansion": ("solid_mechanics", "heat_transfer"),
-    "joule_heating": ("electrostatics", "heat_transfer"),
+    "joule_heating": ("electric_currents", "heat_transfer"),
     "non_isothermal_flow": ("fluid_flow", "heat_transfer"),
     "electromagnetic_force": ("magnetic_fields", "solid_mechanics"),
 }

@@ -1,6 +1,6 @@
 ---
 name: coupled-multiphysics
-description: Several physics of one component solved together on MOOSE: thermal expansion, Joule heating from direct currents (ADR 0111)
+description: Several physics of one component solved together: thermal expansion (MOOSE, CalculiX), Joule heating from direct currents (MOOSE, Elmer, FEniCSx) (ADR 0111)
 adr: 0111
 ---
 Read this when one physics drives another inside the same part and the user wants
@@ -12,13 +12,14 @@ or a conductor heated by the current through it.
 - **A transfer** (the usual way, every solver): solve heat in one study, pass the
   temperature on as a load to a structural study (Model → Studies → New transfer…).
   Right whenever the second physics doesn't act back on the first.
-- **Solved together** (one study, one step, MOOSE; CalculiX for thermal expansion):
+- **Solved together** (one study, one step: MOOSE and CalculiX for thermal expansion;
+  MOOSE, Elmer and FEniCSx for Joule heating):
   the component carries the coupling in `couplings`, and the step names no physics
   (or every physics), so it solves them all. Needed when they act on each other; for
   one-way problems it gives the same answer as a transfer (the bending bar: equal to
   3e-6 on the same mesh), in one run.
 
-## Couplings MOOSE takes
+## The couplings
 
 - `thermal_expansion` (heat_transfer + solid_mechanics): the structure's strain less
   α (T − T_ref), α the material's secant `thermal_expansion`, T_ref the structural
@@ -51,4 +52,6 @@ or a conductor heated by the current through it.
   coupling is missing.
 - Reading J at a node where two conductors meet: it is the mean of both sides (the
   normal part is continuous, the tangential part is not); `terminal_current` is exact.
-- Temperature tables: MOOSE takes single values so far.
+- Temperature tables: MOOSE takes single values so far (Elmer and FEniCSx take the
+  tables; σ stays one value on all three, so the heating is one-way).
+- Elmer needs `density` for Joule heating (its heat source is per mass).

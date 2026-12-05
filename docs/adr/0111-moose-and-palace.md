@@ -399,3 +399,15 @@ and ground face's current as Σ(KV)ᵢ over its nodes, the conservative value as
 reaction is. It runs after every solve of `electric_currents` (`solve.run_study`), on
 any solver giving a nodal potential, and keeps a solver's own J where it gives one
 (Elmer). The bar: J within 9.8e-14 of σV/L, 290.000000 A at both ends.
+
+**Joule heating on Elmer and FEniCSx (2026-12-05, the maintainer: parity with MOOSE)**:
+both listed `electric_currents` as planned only; both now solve it, and both claim
+`joule_heating`. Elmer runs StatCurrentSolve then HeatSolve in one `.sif`, HeatSolve's
+source the current solver's `Joule Heating` field over ρ (Elmer's source is per mass,
+so density is needed; Elmer 26.2's HeatSolve has no Joule switch of its own). FEniCSx
+(`study.solve_currents`) solves the potential, then hands σ|∇V|² to `solve_heat` as
+each body's heat generation, so temperature tables and their Picard iteration come
+along. Both are one-way, as MOOSE's is with a constant σ. `test_joule_heating.py` runs
+the bar on all three: MOOSE and FEniCSx exact (290.000000 A; the parabola within 5e-13
+and 2e-11 K), Elmer 290.000092 A and 5.0e-6 K, its ASCII output's rounding. The MOOSE
+Joule test moved there from `test_moose.py`.

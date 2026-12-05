@@ -106,10 +106,10 @@ bends.
   mesh against the skin depth (Results → Optimise and check the mesh → Add a skin-depth
   refinement).
 - **Electric currents**: direct current in conductors (potential and ground on faces),
-  on MOOSE, usually with heat transfer and the Joule heating coupling. Puzzle works out
-  the current density J = −σ∇V from the potential, and the current through each
-  potential and ground face (Terminal current, A: positive into the conductor), so the
-  resistance is the voltage over that current.
+  on MOOSE, Elmer and FEniCSx, usually with heat transfer and the Joule heating
+  coupling. Puzzle works out the current density J = −σ∇V from the potential, and the
+  current through each potential and ground face (Terminal current, A: positive into
+  the conductor), so the resistance is the voltage over that current.
 - **Electromagnetic waves**: resonant cavities and filters at radio and microwave
   frequencies, on Palace (ADR 0111), eigenmodes so far. Walls: Perfect electric
   conductor, Conducting wall (surface impedance: a metal's conductivity, and its
@@ -131,9 +131,10 @@ bends.
 Most solvers solve one physics per step. For thermal stress, solve heat first and pass
 the temperature into a structural study with Model → Studies → New transfer…. CalculiX
 and MOOSE also solve both in one step when the component has the thermal expansion
-coupling: give the step no physics, so it solves both. MOOSE also heats a conductor by
-the current through it: the physics Electric currents (an electric potential and a
-ground on faces, the rest insulated) with heat transfer and the Joule heating coupling.
+coupling: give the step no physics, so it solves both. MOOSE, Elmer and FEniCSx also
+heat a conductor by the current through it: the physics Electric currents (an electric
+potential and a ground on faces, the rest insulated) with heat transfer and the Joule
+heating coupling. Elmer needs each material's density for it.
 
 ## Options worth knowing
 

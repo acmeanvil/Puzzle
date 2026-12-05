@@ -4,7 +4,8 @@ Elmer is Puzzle's electromagnetics solver as well as a structural and thermal on
 
 Module choices the adapter makes:
 
-- electrostatics: StatElecSolve; electric_currents (planned): StatCurrentSolve
+- electrostatics: StatElecSolve; electric_currents: StatCurrentSolve, then HeatSolve
+  heated by its Joule Heating under the joule_heating coupling (ADR 0111)
 - magnetic_fields, 3d: MagnetoDynamics (WhitneyAVSolver, WhitneyAVHarmonicSolver for
   frequency domain, MagnetoDynamicsCalcFields for derived fields); edge elements, 3D only
 - magnetic_fields, 2d: MagnetoDynamics2D / MagnetoDynamics2DHarmonic
@@ -65,10 +66,10 @@ class ElmerAdapter(SolverAdapter):
     max_solve_steps = 1
     capabilities = Capabilities(
         planned_physics={  # not written yet (ADR 0072): listed, never offered as working
-            "electric_currents": frozenset({"stationary"}),
             "electromagnetic_waves": frozenset({"frequency_domain"}),
         },
         physics={
+            "electric_currents": frozenset({"stationary"}),  # ADR 0111: StatCurrentSolve
             "solid_mechanics": frozenset({"stationary", "transient", "modal", "frequency_domain"}),
             "heat_transfer": frozenset({"stationary", "transient"}),
             "electrostatics": frozenset({"stationary"}),
@@ -100,8 +101,9 @@ class ElmerAdapter(SolverAdapter):
         ),  # ADR 0037: local axes
         contacts=frozenset({"bonded_conformal"}),  # a mortar tie isn't written yet
         experimental=frozenset({"frictionless", "frictional", "rough"}),
-        # No couplings: one physics per job, so heat reaches the structure (or Joule
-        # losses the heat) through a transfer; a coupling would be read by nothing.
+        # ADR 0111: direct current and heat in one run (test_joule_heating.py); heat
+        # reaches the structure, and eddy-current losses the heat, through transfers.
+        couplings=frozenset({"joule_heating"}),
         dimensions=frozenset({"3d", "2d_planar", "2d_axisymmetric"}),
         time_schemes=frozenset({"backward_euler", "crank_nicolson", "bdf2", "theta"}),
         # ADR 0044: face values as restart variables the boundaries read with Equals

@@ -440,6 +440,16 @@ class SolverAdapter(ABC):
             for c in component.couplings
             if c not in caps.couplings | allowed
         ]
+        from puzzle.model.schema import COUPLED_PHYSICS
+
+        present = {p.type for p in component.physics}
+        problems += [  # a coupling joins two physics the component must have (ADR 0111)
+            f"the {c} coupling joins {' and '.join(COUPLED_PHYSICS[c])}, and '{component.name}' "
+            f"has no {' or '.join(sorted(set(COUPLED_PHYSICS[c]) - present))} physics: add "
+            "it, or pass the field on with a transfer"
+            for c in component.couplings
+            if c in caps.couplings | allowed and not set(COUPLED_PHYSICS[c]) <= present
+        ]
         problems += self._material_problems(project, component, study)
         problems += [  # ADR 0044 stage 3: graded materials and shell thicknesses
             f"{self.name} does not take {what} from an imported field yet (on {selection})"

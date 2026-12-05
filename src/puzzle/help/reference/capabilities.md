@@ -101,6 +101,7 @@ Solve steps per job: 1.
 
 | Physics | Analyses |
 | --- | --- |
+| Electric currents | stationary |
 | Electrostatics | stationary |
 | Heat transfer | stationary, transient |
 | Magnetic fields | frequency_domain, stationary, transient |
@@ -109,8 +110,9 @@ Solve steps per job: 1.
 | Capability | Written |
 | --- | --- |
 | features | acceleration, antisymmetry, body_force, body_temperature, coil_current, coil_end, coil_start, convection, current_density, displacement, elastic_support, electric_potential, fixed, force, gravity, ground, heat_flux, heat_generation, magnetic_insulation, magnetic_symmetry, pressure, remote_displacement, remote_force, rotation, stranded_coil, surface_charge, symmetry, temperature, traction |
-| planned physics | electric_currents: stationary; electromagnetic_waves: frequency_domain |
+| planned physics | electromagnetic_waves: frequency_domain |
 | contacts | bonded_conformal |
+| couplings | joule_heating |
 | dimensions | 2d_axisymmetric, 2d_planar, 3d |
 | time schemes | backward_euler, bdf2, crank_nicolson, theta |
 | experimental | frictional, frictionless, rough |
@@ -127,6 +129,7 @@ Solve steps per job: 1.
 | Physics | Analyses |
 | --- | --- |
 | Custom pde | stationary, transient |
+| Electric currents | stationary |
 | Electrostatics | stationary |
 | Heat transfer | stationary, transient |
 | Magnetic fields | frequency_domain, stationary, transient |
@@ -135,10 +138,11 @@ Solve steps per job: 1.
 | Capability | Written |
 | --- | --- |
 | features | acceleration, antisymmetry, body_force, body_temperature, coil_current, coil_end, coil_start, convection, current_density, dirichlet, displacement, elastic_support, electric_potential, fixed, force, gravity, ground, heat_flux, heat_generation, magnetic_insulation, magnetic_symmetry, neumann, pressure, remote_displacement, remote_force, rotation, stranded_coil, surface_charge, symmetry, temperature, traction |
-| planned physics | custom_pde: frequency_domain, modal; electric_currents: stationary; electromagnetic_waves: frequency_domain |
+| planned physics | custom_pde: frequency_domain, modal; electromagnetic_waves: frequency_domain |
 | contacts | bonded_conformal |
 | threads | bonded, frictionless, no_separation |
 | welds | line |
+| couplings | joule_heating |
 | dimensions | 2d_axisymmetric, 2d_planar, 3d |
 | time schemes | backward_euler, bdf2, crank_nicolson, theta |
 | amplitude features | force, heat_flux, pressure |
