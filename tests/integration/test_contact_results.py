@@ -1,4 +1,5 @@
-"""Contact results (ADR 0056) against closed-form answers, on CalculiX and Code_Aster.
+"""Contact results (ADR 0056) against closed-form answers, on CalculiX and Code_Aster
+(and the stack on MOOSE, ADR 0111).
 
 The frictionless stack of test_contact.py (a 10 mm aluminium cube pressed by 20 MPa on
 a steel one, meshed apart): the interface carries p A = 2000 N, all of it in contact
@@ -26,11 +27,37 @@ def _run(tmp_path, solver, contact, features=None, **kwargs):
     return run, comp
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 def test_contact_pressure_through_a_stack(tmp_path, solver):
+    _stack_carries_pa(tmp_path, solver)
+
+
+@pytest.mark.parametrize("elements", ["tet4", "hex8", "hex20", "hex27"])
+@over("moose")
+def test_moose_carries_the_stack_on_each_element(tmp_path, solver, elements):
+    """ADR 0111: MOOSE's mortar contact on first-order faces (dual multipliers) and
+    second-order bricks (standard ones); tet10 is the test above's mesh. Measured: the
+    force −0.006 % on each, nodes within 0.2 % (tet4, hex8) and 0.7 % (hex20, hex27)."""
+
+    def recipe(project):
+        from puzzle.model import MeshRecipe
+
+        mesh = next(o for o in project.objects.values() if isinstance(o, MeshRecipe))
+        mesh.element_order = 1 if elements in ("tet4", "hex8") else 2
+        mesh.element_shape = "tetrahedra" if elements == "tet4" else "hexahedra"
+        mesh.hexahedron_nodes = 27 if elements == "hex27" else 20
+
+    _stack_carries_pa(tmp_path, solver, recipe)
+
+
+def _stack_carries_pa(tmp_path, solver, recipe=None):
     contact = Contact(name="Interface", type="frictionless", source="Cap/Bottom",
                       target="Base/Top")  # fmt: skip
-    run, comp = _run(tmp_path, solver, contact)
+    project, study = _stack(tmp_path, solver, contact)
+    if recipe is not None:
+        recipe(project)
+    run = run_study(project, study.id, tmp_path, tmp_path / "run", timeout_s=900)
+    comp = project.objects[study.component]
     step = run.results.steps[-1]
     p = step.fields["contact_pressure"]
     assert set(p.ids) == set(run.mesh.groups["Cap/Bottom"].node_ids)
@@ -42,6 +69,8 @@ def test_contact_pressure_through_a_stack(tmp_path, solver):
     assert set(step.fields["contact_status"].values[:, 0]) == {1.0}  # sliding
     if solver == "calculix":
         assert np.abs(p.values[:, 0] / PRESSURE - 1).max() < 1e-3
+    elif solver == "moose":  # its multiplier, node to node (tet10 0.9981..1.0051)
+        assert np.abs(p.values[:, 0] / PRESSURE - 1).max() < 0.01
     else:  # its multiplier: the pressure itself, compression negative
         from puzzle.adapters.code_aster.tables import read_table
 

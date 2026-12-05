@@ -166,3 +166,26 @@ def test_code_aster_refuses_a_line_contact_and_the_checks_warn(tmp_path):
     with pytest.raises(InputError, match="curved") as refused:
         write_case(p, study, mesh, tmp_path / "case")
     assert refused.value.code == "unsupported"
+
+
+def test_moose_refuses_a_line_contact_on_a_second_order_mesh(tmp_path):
+    """MOOSE's mortar contact chattered on this model's tet10 mesh (19 Newton iterations
+    on 8 processes, the residual between 1e12 and 7e12; ADR 0111) while the press fit and
+    the stack converged on tet10, hex20 and hex27: so a curved face on a face of another
+    shape is refused on second-order meshes (first order runs it, above), and the checks
+    warn for MOOSE only then."""
+    from puzzle.adapters.common import InputError
+    from puzzle.adapters.moose.inputfile import write
+    from puzzle.contact_check import checks
+    from puzzle.mesh import generate_mesh
+
+    p, study, comp = _hertz(tmp_path, "moose")
+    first = generate_mesh(p, comp.id, tmp_path, tmp_path / "first").mesh
+    assert not [w for w in checks(p, comp, first, "moose") if w.code == "contact_nonconforming"]
+    p.objects[comp.mesh].element_order = 2
+    mesh = generate_mesh(p, comp.id, tmp_path, tmp_path / "second").mesh
+    warned = [w for w in checks(p, comp, mesh, "moose") if w.code == "contact_nonconforming"]
+    assert len(warned) == 1 and "first-order" in warned[0].message
+    with pytest.raises(InputError, match="first-order mesh") as refused:
+        write(p, study, mesh, tmp_path / "case", study.solve_steps()[0])
+    assert refused.value.code == "unsupported"

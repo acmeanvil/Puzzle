@@ -64,7 +64,7 @@ jobs:
              {"solver": "palace", "envs": "dev", "image": "palace",
               "needs": "palace", "select": "tests/integration/test_palace.py"},
              {"solver": "moose", "envs": "dev calculix",
-              "needs": "moose calculix", "select": "tests/integration/test_moose.py tests/integration/test_joule_heating.py tests/integration/test_press_fit.py tests/integration/test_hertz.py -k moose"},
+              "needs": "moose calculix", "select": "tests/integration/test_moose.py tests/integration/test_joule_heating.py tests/integration/test_press_fit.py tests/integration/test_hertz.py tests/integration/test_contact_results.py -k moose"},
              {"solver": "calculix_heavy", "envs": "dev calculix calculix-pardiso",
               "needs": "calculix", "pardiso": true, "select": "tests/integration -m heavy"}]
         run: |

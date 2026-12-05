@@ -357,7 +357,12 @@ def generate_mesh(
             # Curved second-order elements can fold where midside nodes snap onto tight
             # curves (fillets, small holes); Gmsh's optimiser untangles them.
             gmsh.option.setNumber("Mesh.HighOrderOptimize", HIGH_ORDER[recipe.high_order_optimise])
-        if profiles or revolving:  # 20-node hexahedra, 15-node prisms (C3D20, C3D15)
+        wedges = 6 in gmsh.model.mesh.getElementTypes(3)  # Gmsh's 6-node prism
+        if (profiles or revolving) and not (wedges or recipe.hexahedron_nodes == 20):
+            # swept into bricks alone (the press fit's quarter shaft and ring): the
+            # recipe's 27-node bricks, as for transfinite blocks
+            gmsh.option.setNumber("Mesh.SecondOrderIncomplete", 0)
+        elif profiles or revolving:  # 20-node hexahedra, 15-node prisms (C3D20, C3D15)
             if revolving and recipe.element_order > 1 and recipe.hexahedron_nodes == 27:
                 warnings.append("bodies of revolution with cones or tori have prisms on "
                                 "their axis: 20-node hexahedra and 15-node prisms throughout, "
@@ -514,125 +519,146 @@ def _block_revolutions(comp, references, found, swept, warnings, recipe=None):
     hexahedra and prisms on the axis). Returns (the blocks, for their transfinite
     corners; the revolved volumes, swept by their layers); a body that can't be blocked
     is left (and said)."""
+    from types import SimpleNamespace
+
     from puzzle.mesh import blocks
 
     out: list[tuple[int, int]] = []
     revolved_out: list[tuple[int, int]] = []
     sectors = recipe.bolt_sectors if recipe is not None else 24
     size = recipe.global_size.to_si() if recipe is not None and recipe.global_size else None
-    for part in comp.parts:
-        if part.name in swept or part.name not in found:
-            continue
-        ref = references[part.name]
-        names = found[part.name]
-        bodies = {n: hit for n, hit in names.items() if not isinstance(hit, list) and hit[0] == 3}
-        for name, (_d, tag) in bodies.items():
-            faces = gmsh.model.getBoundary([(3, tag)], oriented=False, combined=False)
-            if _method(faces)[0] == "hexahedra":
+    deferred: set[tuple[str, str]] = set()  # block-like bodies, transfinite unless
+    for second in (False, True):  # ... something is swept (then prisms are swept too)
+        if second and not (deferred and revolved_out):
+            break
+        for part in comp.parts:
+            if part.name in swept or part.name not in found:
                 continue
-            shared = any(len(gmsh.model.getAdjacencies(2, f)[0]) > 1 for _d2, f in faces)
-            rev = blocks.revolution(tag)
-            general = prism = arc = None
-            split = False
-            if rev.why and not shared:
-                general = blocks.meridian(tag)
-                general = None if general.why else general
-            if rev.why and not shared and general is None:  # a prism: swept (`blocks.sweep`)
-                prism = blocks.extrusion(tag)
-                prism = None if prism.why else prism
-            if rev.why and not shared and general is None and prism is None:
-                arc = blocks.bend(tag)  # swept round an arc (`blocks.bend_sweep`)
-                arc = None if arc.why else arc
-                split = arc is None and not blocks.decomposes(tag)  # blocks once cut
-            if (rev.why and general is None and prism is None and arc is None
-                    and not split) or shared:  # fmt: skip
-                why = rev.why or "it shares a face with another body"
-                warnings.append(f"{part.name}/{name}: not cut into hexahedral blocks ({why})")
-                continue
-            before = set(_closure([(3, tag)]))
-            points = {n: tuple(gmsh.model.getValue(0, hit[1], []))
-                      for n, hit in names.items()
-                      if not isinstance(hit, list) and hit in before and hit[0] == 0}  # fmt: skip
-            # A copy of the body, its faces and edges in the same order as its own: what
-            # the cuts split is re-found as the pieces lying on the copy's (removed after).
-            ghost = gmsh.model.occ.copy([(3, tag)])
-            gmsh.model.occ.synchronize()
-            twins = dict(zip(_ordered(tag), _ordered(ghost[0][1]), strict=True))
-            named = {
-                n: twins[hit]
-                for n, hit in names.items()
-                if not isinstance(hit, list) and hit in twins and hit[0] in (1, 2)
+            ref = references[part.name]
+            names = found[part.name]
+            bodies = {
+                n: hit for n, hit in names.items() if not isinstance(hit, list) and hit[0] == 3
             }
-            if general is not None:
-                around = sectors
-                if size:  # elements about as long round the rim as the recipe's size
-                    around = max(around, math.ceil(2 * math.pi * general.radii[0] / size))
-                try:
-                    pieces, profile = blocks.revolve(tag, general, around)
-                except Exception as exc:  # noqa: BLE001 - OCC's message, said
-                    raise MeshError(
-                        f"part '{part.name}': its body of revolution {name} could "
-                        f"not be revolved from its profile ({exc})"
-                    ) from None
-                blocks.prepare(profile, general)
-                new = [(3, v) for v in pieces]
-                revolved_out += new
-            elif prism is not None or arc is not None:
-                if prism is not None:
-                    pieces, profile = blocks.sweep(tag, prism, size)
+            for name, (_d, tag) in bodies.items():
+                faces = gmsh.model.getBoundary([(3, tag)], oriented=False, combined=False)
+                if second and (part.name, name) not in deferred:
+                    continue
+                if not second and _method(faces)[0] == "hexahedra":
+                    deferred.add((part.name, name))
+                    continue
+                shared = any(len(gmsh.model.getAdjacencies(2, f)[0]) > 1 for _d2, f in faces)
+                general = prism = arc = None
+                split = False
+                if second:  # Gmsh gives a swept body's extrusion to another body's face
+                    # lying where its side is (the press fit's bore in its shaft's side):
+                    # a transfinite block there fails, so a block that is a prism is swept
+                    prism = None if shared else blocks.extrusion(tag)
+                    if prism is None or prism.why:
+                        continue
+                    rev = SimpleNamespace(why="a prism, swept")  # not cut as a revolution
                 else:
-                    pieces, profile = blocks.bend_sweep(tag, arc, size)
-                for f in profile:  # quadrilaterals: an even count on every edge, or
-                    # recombining leaves a triangle (a prism through the sweep)
-                    gmsh.model.mesh.setRecombine(2, f)
-                    gmsh.model.mesh.setAlgorithm(2, f, 8)  # frontal-Delaunay for quads
-                    for _d1, c in gmsh.model.getBoundary([(2, f)], oriented=False):
-                        length = gmsh.model.occ.getMass(1, abs(c))
-                        step = size or length / 8
-                        n = max(2, 2 * math.ceil(length / step / 2))
-                        gmsh.model.mesh.setTransfiniteCurve(abs(c), n + 1)
-                new = [(3, v) for v in pieces]
-                revolved_out += new
-            elif split:
-                new = [(3, v) for v in blocks.decompose(tag)]
-                out += new
-            else:
-                pieces = blocks.cut(tag, rev)
-                odd = blocks.odd_blocks(pieces)
-                if odd:
-                    raise MeshError(f"part '{part.name}': its body of revolution {name} "
-                                    "didn't cut into hexahedral blocks; mesh it with "
-                                    "tetrahedra")  # fmt: skip
-                new = [(3, v) for v in pieces]
-                out += new
-            stale = [
-                n
-                for n, hit in names.items()
-                if any(dt in before for dt in (hit if isinstance(hit, list) else [hit]))
-            ]
-            for n in stale:
-                del names[n]
-            names[name] = new
-            # what was on the body's surface is among its outer faces only (the cuts'
-            # faces inside are new), and their edges and points
-            outer = [(2, f) for _d2, f in gmsh.model.getBoundary(new, oriented=False)]
-            closure = sorted(set(new) | set(_closure(outer)))
-            for n, xyz in points.items():  # a vertex: the new one at its place
-                near = min(((d, t) for d, t in closure if d == 0),
-                           key=lambda dt: np.linalg.norm(np.subtract(
-                               gmsh.model.getValue(0, dt[1], []), xyz)))  # fmt: skip
-                names[n] = near
-            tol = 1e-6 * ref.size + 1e-9
-            for n, twin in named.items():  # the new faces and edges lying on the old one
-                on = [dt for dt in closure if dt[0] == twin[0] and _lies_on(dt, twin, tol)]
-                if on:
-                    names[n] = on if len(on) > 1 else on[0]
-            gmsh.model.occ.remove(ghost, recursive=True)
-            gmsh.model.occ.synchronize()
-            lost = [n for n in stale if n not in names]
-            if lost:
-                warnings.append(f"{part.name}: {', '.join(lost)} lost when {name} was cut "
-                                "into hexahedral blocks")  # fmt: skip
+                    rev = blocks.revolution(tag)
+                if not second and rev.why and not shared:
+                    general = blocks.meridian(tag)
+                    general = None if general.why else general
+                if not second and rev.why and not shared and general is None:  # a prism
+                    prism = blocks.extrusion(tag)  # swept (`blocks.sweep`)
+                    prism = None if prism.why else prism
+                if not second and rev.why and not shared and general is None and prism is None:
+                    arc = blocks.bend(tag)  # swept round an arc (`blocks.bend_sweep`)
+                    arc = None if arc.why else arc
+                    split = arc is None and not blocks.decomposes(tag)  # blocks once cut
+                if (rev.why and general is None and prism is None and arc is None
+                        and not split) or shared:  # fmt: skip
+                    why = rev.why or "it shares a face with another body"
+                    warnings.append(f"{part.name}/{name}: not cut into hexahedral blocks ({why})")
+                    continue
+                before = set(_closure([(3, tag)]))
+                points = {
+                    n: tuple(gmsh.model.getValue(0, hit[1], []))
+                    for n, hit in names.items()
+                    if not isinstance(hit, list) and hit in before and hit[0] == 0
+                }
+                # A copy of the body, its faces and edges in the same order as its own: what
+                # the cuts split is re-found as the pieces lying on the copy's (removed after).
+                ghost = gmsh.model.occ.copy([(3, tag)])
+                gmsh.model.occ.synchronize()
+                twins = dict(zip(_ordered(tag), _ordered(ghost[0][1]), strict=True))
+                named = {
+                    n: twins[hit]
+                    for n, hit in names.items()
+                    if not isinstance(hit, list) and hit in twins and hit[0] in (1, 2)
+                }
+                if general is not None:
+                    around = sectors
+                    if size:  # elements about as long round the rim as the recipe's size
+                        around = max(around, math.ceil(2 * math.pi * general.radii[0] / size))
+                    try:
+                        pieces, profile = blocks.revolve(tag, general, around)
+                    except Exception as exc:  # noqa: BLE001 - OCC's message, said
+                        raise MeshError(
+                            f"part '{part.name}': its body of revolution {name} could "
+                            f"not be revolved from its profile ({exc})"
+                        ) from None
+                    blocks.prepare(profile, general)
+                    new = [(3, v) for v in pieces]
+                    revolved_out += new
+                elif prism is not None or arc is not None:
+                    if prism is not None:
+                        pieces, profile = blocks.sweep(tag, prism, size)
+                    else:
+                        pieces, profile = blocks.bend_sweep(tag, arc, size)
+                    for f in profile:  # quadrilaterals: an even count on every edge, or
+                        # recombining leaves a triangle (a prism through the sweep)
+                        gmsh.model.mesh.setRecombine(2, f)
+                        gmsh.model.mesh.setAlgorithm(2, f, 8)  # frontal-Delaunay for quads
+                        for _d1, c in gmsh.model.getBoundary([(2, f)], oriented=False):
+                            length = gmsh.model.occ.getMass(1, abs(c))
+                            step = size or length / 8
+                            n = max(2, 2 * math.ceil(length / step / 2))
+                            gmsh.model.mesh.setTransfiniteCurve(abs(c), n + 1)
+                    new = [(3, v) for v in pieces]
+                    revolved_out += new
+                elif split:
+                    new = [(3, v) for v in blocks.decompose(tag)]
+                    out += new
+                else:
+                    pieces = blocks.cut(tag, rev)
+                    odd = blocks.odd_blocks(pieces)
+                    if odd:
+                        raise MeshError(f"part '{part.name}': its body of revolution {name} "
+                                        "didn't cut into hexahedral blocks; mesh it with "
+                                        "tetrahedra")  # fmt: skip
+                    new = [(3, v) for v in pieces]
+                    out += new
+                stale = [
+                    n
+                    for n, hit in names.items()
+                    if any(dt in before for dt in (hit if isinstance(hit, list) else [hit]))
+                ]
+                for n in stale:
+                    del names[n]
+                names[name] = new
+                # what was on the body's surface is among its outer faces only (the cuts'
+                # faces inside are new), and their edges and points
+                outer = [(2, f) for _d2, f in gmsh.model.getBoundary(new, oriented=False)]
+                closure = sorted(set(new) | set(_closure(outer)))
+                for n, xyz in points.items():  # a vertex: the new one at its place
+                    near = min(((d, t) for d, t in closure if d == 0),
+                               key=lambda dt: np.linalg.norm(np.subtract(
+                                   gmsh.model.getValue(0, dt[1], []), xyz)))  # fmt: skip
+                    names[n] = near
+                tol = 1e-6 * ref.size + 1e-9
+                for n, twin in named.items():  # the new faces and edges lying on the old one
+                    on = [dt for dt in closure if dt[0] == twin[0] and _lies_on(dt, twin, tol)]
+                    if on:
+                        names[n] = on if len(on) > 1 else on[0]
+                gmsh.model.occ.remove(ghost, recursive=True)
+                gmsh.model.occ.synchronize()
+                lost = [n for n in stale if n not in names]
+                if lost:
+                    warnings.append(f"{part.name}: {', '.join(lost)} lost when {name} was cut "
+                                    "into hexahedral blocks")  # fmt: skip
     return out, revolved_out
 
 

@@ -38,7 +38,8 @@ class MooseAdapter(SolverAdapter):
         },
         planned_physics={"solid_mechanics": frozenset({"transient", "modal"})},
         features=inputfile.FEATURES,
-        # step 4: mortar contact, its multiplier the pressure (test_press_fit.py, test_hertz.py)
+        # step 4: mortar contact, its multiplier the pressure, on tet4/tet10/hex8/hex20/hex27
+        # (test_press_fit.py, test_hertz.py, test_contact_results.py)
         contacts=frozenset({"bonded_conformal", "frictionless"}),
         # step 4: heat and structure in one solve, alpha (T - T_ref) as an eigenstrain
         couplings=frozenset({"thermal_expansion", "joule_heating"}),

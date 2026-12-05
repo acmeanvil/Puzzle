@@ -14,7 +14,7 @@ import math
 import gmsh
 import numpy as np
 import pytest
-from solvers import over
+from solvers import available, over
 
 from puzzle.geometry import gmsh_session, import_step
 from puzzle.materials import add_library_material, library_material
@@ -61,7 +61,7 @@ def _quarter(path, inner, outer):
     ]
 
 
-def _press_fit(tmp_path, solver):
+def _press_fit(tmp_path, solver, elements=None):
     p = Project(name="press fit")
     shaft = p.add(Geometry(name="Shaft", source="shaft.step",
                            selections=_quarter(tmp_path / "shaft.step", 0.0, B)))  # fmt: skip
@@ -93,9 +93,9 @@ def _press_fit(tmp_path, solver):
                           offset=Quantity(value=-DELTA * 1e6, unit="um"))],
         physics=[Physics(type="solid_mechanics", features=features)],
     ))  # fmt: skip
-    if solver == "moose":  # its contact takes first-order meshes (ADR 0111): their faces
-        # are chords of the bore, sagging h^2 / 8R (12.5 um at 1 mm, most of the 20 um
-        # interference), so the two contact faces are meshed at 0.25 mm (0.8 um)
+    if solver == "moose" and elements is None:  # first-order tetrahedra (ADR 0111): their
+        # faces are chords of the bore, sagging h^2 / 8R (12.5 um at 1 mm, most of the 20
+        # um interference), so the two contact faces are meshed at 0.25 mm (0.8 um)
         fine = Quantity(value=0.25, unit="mm")
         mesh.element_order = 1
         mesh.controls = [
@@ -103,6 +103,9 @@ def _press_fit(tmp_path, solver):
             SizeControl(selection="Shaft/Outer", size=fine),
             SizeControl(selection="Ring/Bore", size=fine),
         ]
+    if elements is not None:  # second order: "tet10", "hex20" or "hex27"
+        mesh.element_shape = "tetrahedra" if elements == "tet10" else "hexahedra"
+        mesh.hexahedron_nodes = 27 if elements == "hex27" else 20
     study = p.add(Study(name="Press", component=comp.id, solver=solver,
                         steps=[SolveStep(type="stationary")]))  # fmt: skip
     return p, study, comp
@@ -110,7 +113,32 @@ def _press_fit(tmp_path, solver):
 
 @over("calculix", "code_aster", "moose")
 def test_press_fit_pressure_is_lames(tmp_path, solver):
-    p, study, comp = _press_fit(tmp_path, solver)
+    _check(tmp_path, solver, *_press_fit(tmp_path, solver))
+
+
+@pytest.mark.parametrize(
+    "solver, elements",
+    [
+        pytest.param(s, e, marks=pytest.mark.skipif(not available(s), reason=f"{s} not available"))
+        for s, e in [
+            ("moose", "tet10"),
+            ("moose", "hex20"),
+            ("moose", "hex27"),
+            ("calculix", "hex20"),
+        ]  # fmt: skip
+    ],
+)
+def test_press_fit_on_second_order_meshes(tmp_path, solver, elements):
+    """MOOSE's mortar contact on quadratic faces (standard multipliers: the dual basis
+    never converged on tet10), and CalculiX's on hex20, whose interference is set on the
+    bore's own eight-node faces (`contact_check._on_quads`; on their flat halves the
+    offset zig-zagged by the 12.5 µm sag: CalculiX +1587 %). Measured (ADR 0111): MOOSE
+    mean −0.12 %, −0.005 %, −0.020 %, hoop −2.4 %, −2.5 %, −2.3 %; CalculiX −0.55 %, hoop
+    −2.8 %."""
+    _check(tmp_path, solver, *_press_fit(tmp_path, solver, elements), mean_tol=0.01)
+
+
+def _check(tmp_path, solver, p, study, comp, mean_tol=0.03):
     run = run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=1800)
     props = library_material("structural_steel").properties
     e, nu = props["youngs_modulus"].to_si(), props["poissons_ratio"].to_si()
@@ -123,7 +151,7 @@ def test_press_fit_pressure_is_lames(tmp_path, solver):
     print(f"{solver}: mean pressure {mean:.5g} Pa (Lamé {exact:.5g}), nodes "
           f"{pressure.min():.4g}..{pressure.max():.4g}, in contact {r.area_share:.3f}")  # fmt: skip
     assert r.area_share == pytest.approx(1.0, abs=0.02)
-    assert mean == pytest.approx(exact, rel=0.03)
+    assert mean == pytest.approx(exact, rel=mean_tol)
     # The ring's hoop stress at its bore, at 45° (away from the symmetry planes).
     stress = step.fields["stress"]
     xyz = run.mesh.node_coords(stress.ids)

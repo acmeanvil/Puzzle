@@ -59,6 +59,10 @@ class Surface:
     corners: np.ndarray  # (n, 3) corner node ids
     nodes: np.ndarray  # every node of the selection (midside nodes too)
     curved: np.ndarray | None = None  # (n, 6, 3) six-node triangles' nodes, NaN for flat
+    # (n, 9, 3) the eight- or nine-node quadrilateral each half lies on (a quad8's ninth
+    # NaN), NaN for other faces; and which half: 0 corners (0, 1, 2), 1 (0, 2, 3), -1
+    quads: np.ndarray | None = None
+    half: np.ndarray | None = None
 
     @property
     def areas(self) -> np.ndarray:
@@ -85,7 +89,7 @@ def surface(mesh: Mesh, selection: str) -> Surface | None:
     group = mesh.groups.get(selection)
     if group is None or group.dim != 2:
         return None
-    rows, curved = [], []
+    rows, curved, quads, halves = [], [], [], []
     for b in group.blocks(mesh):
         if b.dim != 2 or b.element not in _CORNERS:
             continue
@@ -95,13 +99,24 @@ def surface(mesh: Mesh, selection: str) -> Surface | None:
         if b.element == "tri6":
             six = mesh.node_coords(b.connectivity[:, :6].ravel()).reshape(-1, 6, 3)
         curved.append(six)
+        nine = np.full((len(c), 9, 3), np.nan)
+        if b.element in ("quad8", "quad9"):
+            k = 8 if b.element == "quad8" else 9
+            nine[:, :k] = mesh.node_coords(b.connectivity[:, :k].ravel()).reshape(-1, k, 3)
+        quads.append(nine)
+        halves.append(np.full(len(c), 0 if c.shape[1] == 4 else -1))
         if c.shape[1] == 4:
             rows.append(c[:, [0, 2, 3]])
             curved.append(np.full((len(c), 6, 3), np.nan))
+            quads.append(nine)
+            halves.append(np.ones(len(c), dtype=int))
     if not rows:
         return None
     corners = np.concatenate(rows).astype(np.int64)
     six = np.concatenate(curved)
+    nine = np.concatenate(quads)
+    half = np.concatenate(halves)
+    curved_quads = not np.isnan(nine[:, 7, 0]).all()
     xyz = mesh.node_coords(corners.ravel()).reshape(-1, 3, 3)
     normals = np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0])
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-300)
@@ -111,7 +126,8 @@ def surface(mesh: Mesh, selection: str) -> Surface | None:
     flip = (normals * away).sum(axis=1) < 0
     normals[flip] *= -1
     return Surface(xyz, normals, corners, np.asarray(group.node_ids, dtype=np.int64),
-                   six if not np.isnan(six).all() else None)  # fmt: skip
+                   six if not np.isnan(six).all() else None,
+                   nine if curved_quads else None, half if curved_quads else None)  # fmt: skip
 
 
 def _tri6(xi, eta):
@@ -126,14 +142,99 @@ def _tri6(xi, eta):
     return n, dxi, deta
 
 
+# Gmsh's quadrilateral: corners at (−1, −1), (1, −1), (1, 1), (−1, 1), then the mid-edges
+# 0-1, 1-2, 2-3, 3-0, then (quad9) the centre.
+_QUAD_AT = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1), (0, -1), (1, 0), (0, 1), (-1, 0),
+                     (0, 0)], float)  # fmt: skip
+
+
+def _quad(xi, eta, nine: bool):
+    """Gmsh's eight-node (serendipity) or nine-node (Lagrange) quadrilateral: N, dN/dξ,
+    dN/dη at each (ξ, η), each (m, 8 or 9)."""
+    if nine:  # products of the 1D quadratics through −1, 0, 1
+
+        def line(s, at):
+            if at < 0:
+                return s * (s - 1) / 2, s - 0.5
+            if at > 0:
+                return s * (s + 1) / 2, s + 0.5
+            return 1 - s**2, -2 * s
+
+        cols = [(line(xi, a), line(eta, b)) for a, b in _QUAD_AT]
+        n = np.stack([lx * ly for (lx, _), (ly, _) in cols], axis=1)
+        dxi = np.stack([dx * ly for (_, dx), (ly, _) in cols], axis=1)
+        deta = np.stack([lx * dy for (lx, _), (_, dy) in cols], axis=1)
+        return n, dxi, deta
+    n, dxi, deta = [], [], []
+    for a, b in _QUAD_AT[:8]:
+        if a and b:  # a corner
+            n.append((1 + a * xi) * (1 + b * eta) * (a * xi + b * eta - 1) / 4)
+            dxi.append(a * (1 + b * eta) * (2 * a * xi + b * eta) / 4)
+            deta.append(b * (1 + a * xi) * (a * xi + 2 * b * eta) / 4)
+        elif not a:  # the middle of a side along ξ
+            n.append((1 - xi**2) * (1 + b * eta) / 2)
+            dxi.append(-xi * (1 + b * eta))
+            deta.append(b * (1 - xi**2) / 2)
+        else:  # the middle of a side along η
+            n.append((1 + a * xi) * (1 - eta**2) / 2)
+            dxi.append(a * (1 - eta**2) / 2)
+            deta.append(-eta * (1 + a * xi))
+    return np.stack(n, axis=1), np.stack(dxi, axis=1), np.stack(deta, axis=1)
+
+
+def _on_quads(points, target: Surface, q: np.ndarray, t: np.ndarray, normals: np.ndarray):
+    """`on_curved` for eight- and nine-node quadrilaterals, in place: Gauss-Newton from
+    the flat half's nearest point, kept inside [−1, 1]²."""
+    nodes, half = target.quads[t], target.half[t]
+    for nine in (False, True):
+        rows = np.flatnonzero(~np.isnan(nodes[:, 7, 0]) & (np.isnan(nodes[:, 8, 0]) != nine))
+        if not len(rows):
+            continue
+        x = nodes[rows][:, : 9 if nine else 8]
+        p = points[rows]
+        # the flat point's (ξ, η): barycentric on its half, mapped to the quad's corners
+        tri = target.triangles[t[rows]]
+        e1, e2, d = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0], q[rows] - tri[:, 0]
+        g11, g12, g22 = (e1 * e1).sum(1), (e1 * e2).sum(1), (e2 * e2).sum(1)
+        r1, r2 = (d * e1).sum(1), (d * e2).sum(1)
+        det = np.maximum(g11 * g22 - g12**2, 1e-300)
+        u, v = (g22 * r1 - g12 * r2) / det, (g11 * r2 - g12 * r1) / det
+        second = half[rows] == 1  # corners (0, 2, 3), else (0, 1, 2)
+        c1 = np.where(second[:, None], _QUAD_AT[2], _QUAD_AT[1])
+        c2 = np.where(second[:, None], _QUAD_AT[3], _QUAD_AT[2])
+        at = _QUAD_AT[0] + u[:, None] * (c1 - _QUAD_AT[0]) + v[:, None] * (c2 - _QUAD_AT[0])
+        xi, eta = at[:, 0], at[:, 1]
+        for _ in range(8):
+            n, dxi, deta = _quad(xi, eta, nine)
+            y = np.einsum("mk,mki->mi", n, x)
+            tx, ty = np.einsum("mk,mki->mi", dxi, x), np.einsum("mk,mki->mi", deta, x)
+            r = p - y
+            a11, a12, a22 = (tx * tx).sum(1), (tx * ty).sum(1), (ty * ty).sum(1)
+            b1, b2 = (tx * r).sum(1), (ty * r).sum(1)
+            det = np.maximum(a11 * a22 - a12**2, 1e-300)
+            xi = np.clip(xi + (a22 * b1 - a12 * b2) / det, -1, 1)
+            eta = np.clip(eta + (a11 * b2 - a12 * b1) / det, -1, 1)
+        n, dxi, deta = _quad(xi, eta, nine)
+        q[rows] = np.einsum("mk,mki->mi", n, x)
+        normal = np.cross(np.einsum("mk,mki->mi", dxi, x), np.einsum("mk,mki->mi", deta, x))
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-300)
+        flip = (normal * normals[rows]).sum(1) < 0
+        normal[flip] *= -1
+        normals[rows] = normal
+
+
 def on_curved(points: np.ndarray, target: Surface, q: np.ndarray, t: np.ndarray):
     """The nearest points on the target's own (second-order) faces, and the outward
     normals there: Gauss-Newton on each six-node triangle from the flat triangle's
-    nearest point, kept inside the triangle. Flat faces keep q and their normal.
-    On a curved face the flat triangles are off by the chord's sag (h² / 8R: 8 µm for
-    0.8 mm elements on a 10 mm radius), more than a press fit's interference."""
+    nearest point, kept inside the triangle, and on each eight- or nine-node
+    quadrilateral (`_on_quads`: a hexahedral press fit's offset zig-zagged by the sag
+    without it). Flat faces keep q and their normal. On a curved face the flat triangles
+    are off by the chord's sag (h² / 8R: 8 µm for 0.8 mm elements on a 10 mm radius),
+    more than a press fit's interference."""
     normals = target.normals[t].copy()
     q = q.copy()
+    if target.quads is not None:
+        _on_quads(points, target, q, t, normals)
     if target.curved is None:
         return q, normals
     six = target.curved[t]
@@ -423,15 +524,21 @@ def checks(project, component, mesh: Mesh | None = None, solver: str | None = No
                 {"component": component.name, "share": s.shares["overhanging"]},
             ))  # fmt: skip
         out += _slave_clashes(project, component, c, mesh, solver)
-        line = nonconforming(c, mesh, s) if solver in (None, "code_aster") else None
+        quadratic = any(b.element in ("tet10", "hex20", "hex27", "wedge15", "wedge18")
+                        for b in mesh.blocks if b.dim == 3)  # fmt: skip
+        checked = solver in (None, "code_aster") or (solver == "moose" and quadratic)
+        line = nonconforming(c, mesh, s) if checked else None
         if line:
+            refused = ("MOOSE's contact converges on such faces only on a first-order mesh "
+                       "(element order 1); or run the study on CalculiX" if solver == "moose"
+                       else "Code_Aster's contact fails to pair such faces, so it refuses "
+                       "them; run the study on CalculiX")  # fmt: skip
             out.append(Problem(
                 "contact_nonconforming", c.name,
                 f"contact '{c.name}': its source face ({c.source}) is curved and meets its "
                 "target along a line or at a point (as a cylinder or ball on a plate; gaps "
                 f"across it from {shown_length(line['gap_min_m'])} to "
-                f"{shown_length(line['gap_max_m'])}). Code_Aster's contact fails to pair "
-                "such faces, so it refuses them; run the study on CalculiX",
+                f"{shown_length(line['gap_max_m'])}). {refused}",
                 {"component": component.name} | line,
             ))  # fmt: skip
         if c.type == "frictional" and solver in (None, "code_aster"):

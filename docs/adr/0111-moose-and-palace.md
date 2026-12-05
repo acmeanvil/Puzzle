@@ -414,12 +414,12 @@ Joule test moved there from `test_moose.py`.
 
 **Frictionless contact on MOOSE (2026-12-05, the maintainer: contact and gap
 conductance next)**: a frictionless contact is MOOSE's Contact action, `formulation =
-mortar` with dual multipliers (`use_dual`), `c_normal` = E over the source's element
-size, the target primary and the source secondary, Newton with no line search; the
-QuasiStatic action is limited to the material blocks, since mortar adds lower-dimensional
-subdomains with no material. First-order meshes only: on tet10 plain mortar diverged and
-`normalize_c` and the penalty mortar oscillated, so a second-order mesh is refused
-(`unsupported`, naming CalculiX and Code_Aster). The normal multiplier is the contact
+mortar`, `c_normal` = E over the source's element size, the target primary and the
+source secondary, Newton with no line search; the QuasiStatic action is limited to the
+material blocks, since mortar adds lower-dimensional subdomains with no material. Dual
+multipliers (`use_dual`) on first-order meshes, standard ones on second-order meshes:
+the dual basis never converged on tet10 (50 iterations), standard multipliers in 5. The
+normal multiplier is the contact
 pressure (`output._contacts`, on the source's nodes; status closed where it presses);
 the gap and the slip are Puzzle's own (`post.contact._geometric`: along the deformed
 target's outward normal, a node within 1e-3 of the median element size closed), for any
@@ -433,3 +433,25 @@ Hertz's line contact half-width within 1.5 elements, the binned pressure within 
 Hertz's across the zone, the highest node +7.1 % (dual multipliers scatter ±8 % node to
 node on tetrahedra's faces; tolerance 8 % there, 5 % on CalculiX). Frictional contact
 is written (`model = coulomb`) but not claimed until benchmarked.
+
+**Second-order meshes and hexahedra (2026-12-05, the maintainer: try hex20 and hex27,
+and the multiplier basis along the way)**: the press fit on MOOSE, mean pressure against
+Lamé's and the bore's hoop stress: tet10 −0.12 % and −2.4 %, hex20 −0.005 % and −2.5 %,
+hex27 −0.020 % and −2.3 % (dual and standard multipliers alike on bricks; standard
+scatter more, 0.991..1.010 of Lamé's against 0.998..1.001); CalculiX on hex20 −0.55 %
+and −2.8 %. The frictionless stack (`test_contact_results.py`, cubes meshed apart at 2.5
+and 1.7 mm) carries p A to −0.006 % on tet4, tet10, hex8, hex20 and hex27, nodes within
+0.7 %. So the first-order-only refusal went. Hertz's line contact still chattered on
+tet10 (on 8 processes, 19 Newton iterations, the residual between 1e12 and 7e12): a
+contact zone growing along a line converges on first-order meshes only, so a curved face
+on a face of another shape (`contact_check.nonconforming`, as for Code_Aster) is refused
+on second-order meshes and the checks warn for MOOSE then. Three faults found on the way,
+none MOOSE's: the offset that sets an interference projected the source's nodes onto the
+target's corner triangles for eight- and nine-node quadrilaterals (12.5 µm of sag at
+1 mm on R 10 mm: CalculiX +1587 %, MOOSE −5 %), now onto the faces themselves
+(`contact_check._on_quads`, as six-node triangles were); a hexahedral recipe swept one
+body and left a touching block-like one transfinite, and Gmsh gave the swept body's
+extrusion to the block's coincident face ("Could not find extruded node"), so once any
+body is swept the block-like prisms are swept too (`generate._block_revolutions`' second
+pass); and swept bodies were always serendipity, so 27-node bricks now come from sweeps
+that leave no prisms.

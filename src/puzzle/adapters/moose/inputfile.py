@@ -306,19 +306,28 @@ def _touching(comp) -> list:
 
 
 def _contacts(inp: Input, project, comp, touching, mesh, names) -> None:
-    """Mortar contact (ADR 0111 step 4) on first-order meshes, a dual basis for the
-    multipliers (MOOSE's advice for 3D): the source face secondary, the target primary;
-    the normal Lagrange multiplier is the contact pressure at the source's nodes, read
-    back as `contact_pressure`. The complementarity's scale c_normal turns a gap into a
-    pressure: E over the source face's element size, so both terms are alike."""
+    """Mortar contact (ADR 0111 step 4) on first- and second-order tetrahedra and
+    hexahedra (the press fit and the stack on each): the source face secondary, the
+    target primary; the normal Lagrange multiplier is the contact pressure at the
+    source's nodes, read back as `contact_pressure`. The complementarity's scale
+    c_normal turns a gap into a pressure: E over the source face's element size, so both
+    terms are alike."""
     if not touching:
         return
-    if _order(mesh) == "SECOND":
-        raise InputError(
-            "MOOSE writes contact on first-order meshes (its 3D mortar contact chattered "
-            "without converging on six-node faces): set the mesh recipe's element order to "
-            "1, or run the contact on CalculiX or Code_Aster", code="unsupported")  # fmt: skip
-    from puzzle.contact_check import surface
+    from puzzle.contact_check import nonconforming, surface
+
+    # dual multipliers on first-order faces (MOOSE's advice for 3D); standard ones on
+    # second-order faces, where the dual basis never converged on six-node triangles
+    dual = _order(mesh) == "FIRST"
+    for c in touching:  # a zone growing along a line chattered on tet10 (Hertz: 19
+        # Newton iterations, the residual 1e12..7e12); the press fit and stack didn't
+        if not dual and (line := nonconforming(c, mesh)) is not None:
+            raise InputError(
+                f"contact '{c.name}': its source face ({c.source}) is curved and meets its "
+                "target along a line or at a point (as a cylinder or ball on a plate); "
+                "MOOSE's contact converges on such faces only on a first-order mesh: set "
+                "the mesh recipe's element order to 1 (and refine the contact), or run the "
+                "study on CalculiX", code="unsupported", details=line)  # fmt: skip
 
     stiffest = max(_properties(project.get(a.material, Material)).get("youngs_modulus", 0.0)
                    for a in comp.materials)  # fmt: skip
@@ -329,7 +338,7 @@ def _contacts(inp: Input, project, comp, touching, mesh, names) -> None:
         block.section(f"c{i}").set(
             primary=names[c.target], secondary=names[c.source], formulation="mortar",
             model="coulomb" if c.type == "frictional" else "frictionless",
-            c_normal=stiffest / size, use_dual=True)  # fmt: skip
+            c_normal=stiffest / size, use_dual=dual)  # fmt: skip
         if c.type == "frictional":
             block.set(friction_coefficient=float(c.friction), c_tangential=stiffest / size)
         block.close()

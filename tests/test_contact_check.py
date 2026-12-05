@@ -257,3 +257,37 @@ def test_a_pairing_failure_is_explained():
                               "géométrique en Newton généralisé.")  # fmt: skip
     codes = [d.code for d in progress.diagnose([progress.Message(level="error", text=text)])]
     assert codes == ["pairing_failed"]
+
+
+@pytest.mark.parametrize("nodes", [8, 9])
+def test_points_land_on_curved_quadrilaterals(nodes):
+    """A hexahedral press fit's offset moves the shaft's nodes onto the bore's own
+    quadrilaterals: the flat halves through their corners lie 12.5 µm inside a 10 mm
+    radius over 0.1 rad (h² / 8R), more than the 20 µm interference's half; on the
+    curved face they are on the cylinder to 2 nm, the normal radial."""
+    from puzzle.contact_check import _QUAD_AT, Surface, nearest, on_curved
+
+    r = 0.010
+
+    def on_cylinder(xi, eta):
+        angle, z = (xi + 1) / 2 * 0.1, (eta + 1) / 2 * 1e-3
+        return np.array([r * np.cos(angle), r * np.sin(angle), z])
+
+    xyz = np.array([on_cylinder(*_QUAD_AT[i]) for i in range(nodes)])
+    quads = np.full((2, 9, 3), np.nan)
+    quads[:, :nodes] = xyz
+    halves = np.array([xyz[[0, 1, 2]], xyz[[0, 2, 3]]])
+    normals = np.cross(halves[:, 1] - halves[:, 0], halves[:, 2] - halves[:, 0])
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    target = Surface(halves, normals, np.zeros((2, 3), int), np.arange(nodes), None, quads,
+                     np.array([0, 1]))  # fmt: skip
+    rng = np.random.default_rng(1)
+    angle, z = rng.uniform(0.005, 0.095, 50), rng.uniform(1e-4, 9e-4, 50)
+    points = np.column_stack([(r + 20e-6) * np.cos(angle), (r + 20e-6) * np.sin(angle), z])
+    q, t = nearest(points, target)
+    assert np.abs(np.hypot(q[:, 0], q[:, 1]) - r).max() > 10e-6  # the chords' sag
+    q, n = on_curved(points, target, q, t)
+    assert np.abs(np.hypot(q[:, 0], q[:, 1]) - r).max() < 5e-9
+    assert np.abs(np.arctan2(q[:, 1], q[:, 0]) - angle).max() < 1e-7
+    radial = np.column_stack([np.cos(angle), np.sin(angle), np.zeros_like(angle)])
+    assert np.abs((n * radial).sum(axis=1)).min() > 1 - 1e-9

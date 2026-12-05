@@ -23,10 +23,10 @@ checked here beyond what they refuse.
 | Sliding block | F_t = μ F_n | CalculiX, Code_Aster | 1 % (2 % per node) | 0.300 on both |
 | No separation pulled | springs in series | CalculiX, Code_Aster | 0.5 % | 517.97, 518.56 N (518.79) |
 | Rough contact | opens; sticks as bonded | CalculiX, Code_Aster | 1e-3; 2 % | 0.2 %, 0.8 % |
-| Contact pressure through a stack | p A = 2000 N | CalculiX, Code_Aster | 0.1 % | 2000.04 N, 2000.0 N |
+| Contact pressure through a stack | p A = 2000 N | CalculiX, Code_Aster, MOOSE | 0.1 % | 2000.04 N, 2000.0 N; MOOSE −0.006 % on five element types |
 | Stack in one part | p A = 2000 N | CalculiX | 0.1 % | passes |
-| Hertz line contact | Hertz a, p_0 | CalculiX (Code_Aster refuses) | 5 % peak; 1.5 elements | peak within 0.7 % |
-| Press fit | Lamé | CalculiX, Code_Aster | 3 % pressure; 5 % hoop | −0.32 %, −0.20 % |
+| Hertz line contact | Hertz a, p_0 | CalculiX, MOOSE first order (Code_Aster refuses) | 5 % peak (MOOSE 8 %); 1.5 elements | peak within 0.7 %; MOOSE +7.1 % |
+| Press fit | Lamé | CalculiX, Code_Aster, MOOSE (tet4, tet10, hex20, hex27) | 3 % pressure (1 % second order); 5 % hoop | −0.32 %, −0.20 %; MOOSE −0.16 % to −0.005 % |
 | Footing on a compression-only support | rigid footing | CalculiX, Code_Aster | 2 % | within 0.7 % |
 | Weak springs | p A through the contact | CalculiX, Code_Aster | 1e-4 | 99.9995 N of 100 |
 | Weak springs, sliding and factor | friction holds; factor-free | CalculiX, Code_Aster; CalculiX | 1 %; 1e-5 | 0.0994 N of 0.1; 3.2e-6 |
@@ -115,7 +115,10 @@ results (ADR 0056): `test_contact_pressure_through_a_stack` asks the frictionles
 interface to carry p A = 2000 N within 0.1 %, all of it in contact and sliding,
 CalculiX's pressure 20 MPa at every node within 0.1 %, Code_Aster's its own Lagrange
 multiplier with a mean within 1 %. ADR 0056 records CalculiX 2000.04 N (every node to
-0.04 %) and Code_Aster 2000.0 N (mean 20.1 MPa). `test_a_sliding_block_slides_everywhere`
+0.04 %) and Code_Aster 2000.0 N (mean 20.1 MPa). MOOSE runs it on the quadratic
+tetrahedra and `test_moose_carries_the_stack_on_each_element` on tet4, hex8, hex20 and
+hex27, every node within 1 %: −0.006 % of the force on each, nodes within 0.2 % on
+first order and 0.7 % on second (ADR 0111). `test_a_sliding_block_slides_everywhere`
 holds frictional over normal force to μ within 2 %, under 2 % of the area sticking and
 the largest slip 10 µm within 20 %; both measured 0.300.
 `tests/integration/test_contact_in_a_part.py` builds the stack as one STEP part of two
@@ -139,7 +142,9 @@ and the pressure $p(x) = p_0 \sqrt{1 - (x/a)^2}$ (Johnson, ch. 4).
 holds the closed zone's half-width to 1.5 elements of a, the peak to 5 % of $p_0$ (8 %
 on MOOSE), and the pressure inside 0.8 a to 10 % of $p_0$ at every node. ADR 0056
 records CalculiX's peak within 0.7 % and the half-width within an element. MOOSE runs
-on first-order tetrahedra (its mortar contact takes no others); its dual multipliers
+it on first-order tetrahedra: on second-order ones its contact zone chattered as it
+grew, so it refuses a line or point contact on a second-order mesh
+(`test_moose_refuses_a_line_contact_on_a_second_order_mesh`). Its dual multipliers
 scatter about ±8 % node to node, binned means within 3 % of Hertz, the highest node
 +7.1 % (ADR 0111).
 
@@ -163,7 +168,11 @@ $$\sigma_\theta = p \frac{c^2 + b^2}{c^2 - b^2}$$
 contact pressure to 3 %, the area in contact to 2 % of the whole and the hoop stress at
 45° to 5 %, on CalculiX, Code_Aster and MOOSE. ADR 0056 records the pressure −0.32 %
 and −0.20 %, the hoop stress −2.5 % and −2.3 %; ADR 0111 MOOSE's −0.16 % and −2.1 %, on
-first-order tetrahedra 0.25 mm on the contact faces (a chord sags h²/8R). The offset moves the mesh rather than using
+first-order tetrahedra 0.25 mm on the contact faces (a chord sags h²/8R).
+`test_press_fit_on_second_order_meshes` holds the mean to 1 % on MOOSE's tet10, hex20
+and hex27 (−0.12 %, −0.005 %, −0.020 %; hoop −2.4 %, −2.5 %, −2.3 %) and CalculiX's
+hex20 (−0.55 %, hoop −2.8 %), the interference set on the bore's own curved
+quadrilaterals. The offset moves the mesh rather than using
 CalculiX's `*CLEARANCE`, whose pressures came out three times Lamé's.
 
 ## Compression-only support

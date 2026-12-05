@@ -73,7 +73,8 @@ offset. Benchmarked against Lamé on CalculiX, Code_Aster and MOOSE (pressure wi
   (quantity, e.g. `{"value": 2, "unit": "mm"}`).
 - `contact_nonconforming`: a curved source face meeting a face of another shape (a cylinder or
   ball on a plate: line or point contact). Code_Aster refuses it (its pairing fails); set the
-  study's solver to CalculiX.
+  study's solver to CalculiX. MOOSE refuses it on a second-order mesh: set the mesh
+  recipe's `element_order` to 1, or use CalculiX.
 - `contact_shared_outline`: frictional contact on Code_Aster between faces of the same
   outline is known to fail. Run that study on CalculiX (`solver`: "calculix"), or make
   one face smaller.
@@ -92,11 +93,15 @@ offset. Benchmarked against Lamé on CalculiX, Code_Aster and MOOSE (pressure wi
 - Contacts on curved faces meshed differently start with small gaps or penetrations
   (a few % of an element): that is meshing, and counts as closed.
 - No contact types other than bonds are written by Elmer, FEniCSx or the CFD solvers.
-- MOOSE writes frictionless contact (mortar, dual multipliers) on first-order meshes
-  only: set the mesh recipe's `element_order` to 1 and refine the contact faces (a
-  chord on a curved face sags h²/8R; 0.25 mm on R 10 mm for a 20 µm press fit). Its
-  nodal pressures scatter about ±8 % node to node; read means or forces, not one node.
-  Its gap and slip are Puzzle's, from the deformed geometry. Frictional is refused.
+- MOOSE writes frictionless contact (mortar) on first- and second-order tetrahedra and
+  hexahedra; second-order hexahedra (`element_shape` "hexahedra") are its most accurate
+  (a press fit within 0.02 % of Lamé). On first-order meshes refine curved contact
+  faces (a chord sags h²/8R; 0.25 mm on R 10 mm for a 20 µm press fit). A line or
+  point contact (a cylinder or ball on a plate, `contact_nonconforming`) runs on a
+  first-order mesh only: set `element_order` to 1 and refine the contact zone. Its
+  nodal pressures on a line contact scatter about ±8 %; read means or forces, not one
+  node. Its gap and slip are Puzzle's, from the deformed geometry. Frictional is
+  refused.
 
 ## Weak springs
 
