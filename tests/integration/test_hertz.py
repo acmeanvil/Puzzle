@@ -109,12 +109,14 @@ def _hertz(tmp_path, solver):
                           target="Block/Top")],
         physics=[Physics(type="solid_mechanics", features=features)],
     ))  # fmt: skip
+    if solver == "moose":  # its contact takes first-order meshes (ADR 0111); 0.05 mm
+        mesh.element_order = 1  # chords on R 10 mm sag 0.03 um, a thousandth of the drop
     study = p.add(Study(name="Press", component=comp.id, solver=solver,
                         steps=[SolveStep(type="stationary")]))  # fmt: skip
     return p, study, comp
 
 
-@over("calculix")
+@over("calculix", "moose")
 def test_hertz_line_contact(tmp_path, solver):
     p, study, comp = _hertz(tmp_path, solver)
     run = run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=3600)
@@ -136,7 +138,9 @@ def test_hertz_line_contact(tmp_path, solver):
           f"{a * 1e3:.4f}); peak {peak:.5g} Pa (Hertz {p0:.5g})")  # fmt: skip
     assert 0.2e-3 < a < 1.0e-3  # the fine box covers the contact
     assert width == pytest.approx(a, abs=1.5 * FINE)
-    assert peak == pytest.approx(p0, rel=0.05)
+    # MOOSE's dual multipliers scatter node to node on the tetrahedra's faces (±8 % of p0,
+    # binned means within 3 % of Hertz), so its highest node is 7.1 % high (measured).
+    assert peak == pytest.approx(p0, rel=0.08 if solver == "moose" else 0.05)
     # The pressure across the contact follows p0 sqrt(1 - (x/a)^2).
     inside = closed & (xyz[:, 0] < 0.8 * a)
     expected = p0 * np.sqrt(1 - (xyz[inside, 0] / a) ** 2)

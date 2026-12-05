@@ -25,6 +25,46 @@ def _names(variables, key: str) -> list[str]:
     return [b"".join(row).decode("ascii", "replace").strip("\x00 ") for row in variables[key][:]]
 
 
+def _bodies(variables, count: int, known) -> tuple[np.ndarray, np.ndarray] | None:
+    """Each Exodus node's body, from the element blocks holding it (named as the
+    material selections were written), against each Puzzle node's from `nodes.npz`:
+    touching bodies keep their own nodes at one place, which position alone can't part."""
+    if "body" not in known or "eb_names" not in variables:
+        return None
+    index = {str(n): b for b, n in enumerate(known["bodies"])}
+    body = np.full(count, -1, dtype=np.int64)
+    for k, name in enumerate(_names(variables, "eb_names"), start=1):
+        if name in index and f"connect{k}" in variables:
+            body[np.asarray(variables[f"connect{k}"][:]).ravel() - 1] = index[name]
+    return body, known["body"]
+
+
+def _contacts(fields: dict, contacts: list[dict], data: dict, k: int, ids, known) -> None:
+    """Each mortar contact's normal multiplier (its contact pressure, Pa) on its source
+    nodes, all contacts in one `contact_pressure` field, and the status from it (closed
+    where pressed: sliding, as a frictionless contact does). The gap is Puzzle's own,
+    from the deformed geometry (`post.contact.finish`)."""
+    rows_ids, pressure = [], []
+    for c in contacts:
+        lm = data.get(f"{c['name']}_normal_lm")
+        if lm is None:
+            continue
+        nodes = known[f"contact_{c['name']}"]
+        where = {int(n): i for i, n in enumerate(ids)}
+        rows = [where[int(n)] for n in nodes if int(n) in where]
+        rows_ids.append(ids[rows])
+        pressure.append(lm[k][rows])
+    if not rows_ids:
+        return
+    node_ids = np.concatenate(rows_ids)
+    p = np.concatenate(pressure)
+    node_ids, first = np.unique(node_ids, return_index=True)
+    p = p[first]
+    status = (p > 0).astype(float)
+    for name, values in (("contact_pressure", np.maximum(p, 0.0)), ("contact_status", status)):
+        fields[name] = Field(name, "node", [""], node_ids, values[:, None])
+
+
 def read(workdir: Path) -> Results:
     from scipy.io import netcdf_file
 
@@ -39,7 +79,8 @@ def read(workdir: Path) -> Results:
         times = np.asarray(v["time_whole"][:], float)
         nodal = {name: i for i, name in enumerate(_names(v, "name_nod_var"), start=1)}
         data = {name: np.asarray(v[f"vals_nod_var{i}"][:], float) for name, i in nodal.items()}
-    ids = match_points(points, known["coords"], known["ids"])
+        labels = _bodies(v, len(points), known)
+    ids = match_points(points, known["coords"], known["ids"], labels=labels)
     steady = info["step"] == "stationary"
     kind = "stationary" if steady else "transient"
     steps = []
@@ -63,5 +104,6 @@ def read(workdir: Path) -> Results:
         if "temperature" in data:
             fields["temperature"] = Field("temperature", "node", [""], ids,
                                           data["temperature"][k][:, None])  # fmt: skip
+        _contacts(fields, info.get("contacts", []), data, k, ids, known)
         steps.append(StepResult(1, kind, 1.0 if steady else float(t), fields=fields))
     return Results("moose", steps)

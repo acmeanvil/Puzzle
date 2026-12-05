@@ -91,6 +91,21 @@ def test_coincident_points_are_refused_by_position():
     assert match_points(close + 1e-9, close, np.array([1, 2, 3])).tolist() == [1, 2, 3]
 
 
+def test_coincident_points_are_parted_by_their_bodies():
+    """ADR 0111: two bodies touching keep their own nodes at one place (MOOSE's Hertz
+    contact); each point's body picks its twin, and twins in one body still refuse."""
+    from puzzle.adapters.common import match_points
+
+    reference = np.array([[0, 0, 0], [1, 0, 0], [1, 0, 0], [2, 0, 0]], float)
+    ids = np.array([10, 20, 30, 40])
+    bodies = np.array([0, 0, 1, 1])
+    points = reference[[3, 2, 1, 0]]
+    got = match_points(points, reference, ids, labels=(np.array([1, 1, 0, 0]), bodies))
+    assert got.tolist() == [40, 30, 20, 10]
+    with pytest.raises(InputError, match="2 mesh entities"):
+        match_points(points, reference, ids, labels=(np.zeros(4, int), np.zeros(4, int)))
+
+
 def test_results_on_coincident_nodes_map_by_node_id(tmp_path):
     """study.py writes each point's mesh node: two nodes at one place keep their own
     values, which positions alone could not give them."""

@@ -773,7 +773,11 @@ def load_area(group: Group, mesh: Mesh, component) -> float:
 
 
 def match_points(
-    points: np.ndarray, reference: np.ndarray, ids: np.ndarray, rel_tol: float = 1e-5
+    points: np.ndarray,
+    reference: np.ndarray,
+    ids: np.ndarray,
+    rel_tol: float = 1e-5,
+    labels: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> np.ndarray:
     """For each point, the id of the reference point at the same place.
 
@@ -784,7 +788,9 @@ def match_points(
     A point at two reference points' one place (parts touching with no contact keep
     their own nodes) is refused: position can't tell which is which, and giving both
     the last one's id had left one node without a value (ADR 0090 COMMON-1). Map those
-    by id instead.
+    by id instead, or give `labels` (each point's and each reference point's body, as
+    integers): twins in different bodies are then told apart by their body (MOOSE's
+    Exodus numbers nodes its own way, and contacts touch along lines).
     """
     size = float(np.linalg.norm(reference.max(axis=0) - reference.min(axis=0))) or 1.0
     tol = rel_tol * size
@@ -808,6 +814,10 @@ def match_points(
         if best < 0:
             raise InputError(f"result point {p} matches no mesh entity")
         twins = [i for i in near if np.linalg.norm(reference[i] - reference[best]) <= twin]
+        if len(twins) > 1 and labels is not None:
+            own = [i for i in twins if labels[1][i] == labels[0][j]]
+            if len(own) == 1:
+                twins, best = own, own[0]
         if len(twins) > 1:
             raise InputError(
                 f"result point {p} lies on {len(twins)} mesh entities at one place (parts "

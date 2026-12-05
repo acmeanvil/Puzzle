@@ -33,6 +33,7 @@ from puzzle.model import (
     SolveStep,
     Study,
 )
+from puzzle.model.schema import SizeControl
 from puzzle.post.contact import contact_results
 from puzzle.solve import run_study
 
@@ -92,12 +93,22 @@ def _press_fit(tmp_path, solver):
                           offset=Quantity(value=-DELTA * 1e6, unit="um"))],
         physics=[Physics(type="solid_mechanics", features=features)],
     ))  # fmt: skip
+    if solver == "moose":  # its contact takes first-order meshes (ADR 0111): their faces
+        # are chords of the bore, sagging h^2 / 8R (12.5 um at 1 mm, most of the 20 um
+        # interference), so the two contact faces are meshed at 0.25 mm (0.8 um)
+        fine = Quantity(value=0.25, unit="mm")
+        mesh.element_order = 1
+        mesh.controls = [
+            *mesh.controls,
+            SizeControl(selection="Shaft/Outer", size=fine),
+            SizeControl(selection="Ring/Bore", size=fine),
+        ]
     study = p.add(Study(name="Press", component=comp.id, solver=solver,
                         steps=[SolveStep(type="stationary")]))  # fmt: skip
     return p, study, comp
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 def test_press_fit_pressure_is_lames(tmp_path, solver):
     p, study, comp = _press_fit(tmp_path, solver)
     run = run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=1800)

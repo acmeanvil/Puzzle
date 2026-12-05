@@ -135,10 +135,13 @@ $$a = \sqrt{\frac{4 P R}{\pi E^*}}$$
 $$p_0 = \frac{2 P}{\pi a}$$
 
 and the pressure $p(x) = p_0 \sqrt{1 - (x/a)^2}$ (Johnson, ch. 4).
-`tests/integration/test_hertz.py` `test_hertz_line_contact` (CalculiX) holds the
-closed zone's half-width to 1.5 elements of a, the peak to 5 % of $p_0$, and the
-pressure inside 0.8 a to 10 % of $p_0$ at every node. ADR 0056 records the peak within
-0.7 % and the half-width within an element.
+`tests/integration/test_hertz.py` `test_hertz_line_contact` (CalculiX and MOOSE)
+holds the closed zone's half-width to 1.5 elements of a, the peak to 5 % of $p_0$ (8 %
+on MOOSE), and the pressure inside 0.8 a to 10 % of $p_0$ at every node. ADR 0056
+records CalculiX's peak within 0.7 % and the half-width within an element. MOOSE runs
+on first-order tetrahedra (its mortar contact takes no others); its dual multipliers
+scatter about ±8 % node to node, binned means within 3 % of Hertz, the highest node
++7.1 % (ADR 0111).
 
 Code_Aster 18's continuous contact fails to pair this model before its first increment,
 whatever the source face or options tried, so it refuses a curved face on a face of
@@ -158,8 +161,9 @@ $$\sigma_\theta = p \frac{c^2 + b^2}{c^2 - b^2}$$
 
 `tests/integration/test_press_fit.py` `test_press_fit_pressure_is_lames` holds the mean
 contact pressure to 3 %, the area in contact to 2 % of the whole and the hoop stress at
-45° to 5 %, on CalculiX and Code_Aster. ADR 0056 records the pressure −0.32 % and
-−0.20 %, the hoop stress −2.5 % and −2.3 %. The offset moves the mesh rather than using
+45° to 5 %, on CalculiX, Code_Aster and MOOSE. ADR 0056 records the pressure −0.32 %
+and −0.20 %, the hoop stress −2.5 % and −2.3 %; ADR 0111 MOOSE's −0.16 % and −2.1 %, on
+first-order tetrahedra 0.25 mm on the contact faces (a chord sags h²/8R). The offset moves the mesh rather than using
 CalculiX's `*CLEARANCE`, whose pressures came out three times Lamé's.
 
 ## Compression-only support

@@ -32,6 +32,7 @@ FIELDS = ("contact_pressure", "contact_shear", "contact_gap", "contact_sliding",
           "contact_status")  # fmt: skip
 STATUS = {0: "open", 1: "sliding", 2: "sticking"}
 STICK = 0.99  # a frictional node sticks while its shear is below 99 % of μ p
+TOUCHING = 1e-3  # a gap below this share of an element size is closed (`_geometric`)
 
 
 def _area_matrix(mesh: Mesh, selections: list[str]):
@@ -86,6 +87,8 @@ def finish(results, project, component, mesh: Mesh) -> None:
     matrix = None
     for step in results.steps:
         f = step.fields
+        if "contact_pressure" in f and "contact_gap" not in f and "displacement" in f:
+            _geometric(f, mesh, [c for c in touching if c.name in slaves])  # MOOSE's mortar
         raw = f.pop("contact_calculix", None)
         if raw is not None:  # open, slip1, slip2, pressure, shear1, shear2 on all nodes
             v = _at(raw, nodes)
@@ -138,6 +141,66 @@ def finish(results, project, component, mesh: Mesh) -> None:
              gap=_at(gap, ids)[:, 0] if gap is not None else np.zeros(len(ids)),
              sliding=_at(slip, ids)[:, 0] if slip is not None else np.zeros(len(ids)),
              status=status)  # fmt: skip
+
+
+def _geometric(fields: dict, mesh: Mesh, contacts) -> None:
+    """The gap and slip at each source node from the deformed geometry, for a solver
+    that gives the pressure alone: the gap along the deformed target's outward normal
+    at the nearest point (+ open, − penetration), on its own curved faces; the slip the
+    source node's motion relative to the target point it started over, along the face."""
+    import dataclasses
+
+    from puzzle.contact_check import nearest, on_curved, surface
+
+    u_field = fields["displacement"]
+    u = np.nan_to_num(_at(u_field, np.asarray(mesh.node_ids)))
+    deformed = dataclasses.replace(mesh, coords=np.asarray(mesh.coords, float) + u)
+    ids, gaps, slips, sizes = [], [], [], []
+    for c in contacts:
+        source, target = surface(mesh, c.source), surface(mesh, c.target)
+        moved = surface(deformed, c.target)
+        if source is None or target is None or moved is None:
+            continue
+        sizes.extend(source.sizes.tolist())
+        nodes = np.asarray(source.nodes)
+        p0 = mesh.node_coords(nodes)
+        q0, t0 = nearest(p0, target)  # where each started, on the target
+        corners = target.triangles[t0]
+        weights = _barycentric(q0, corners)
+        u_target = np.einsum("nk,nkj->nj", weights, _at(u_field, target.corners[t0].reshape(-1))
+                             .reshape(len(nodes), 3, 3))  # fmt: skip
+        u_source = _at(u_field, nodes)
+        p = p0 + u_source
+        q, t = nearest(p, moved)
+        q, n = on_curved(p, moved, q, t)
+        rel = u_source - u_target
+        tangential = rel - (rel * n).sum(axis=1, keepdims=True) * n
+        ids.append(nodes)
+        gaps.append(((p - q) * n).sum(axis=1))
+        slips.append(np.linalg.norm(tangential, axis=1))
+    if ids:
+        node_ids, first = np.unique(np.concatenate(ids), return_index=True)
+        gap = np.concatenate(gaps)[first]
+        _put(fields, node_ids, gap=gap, sliding=np.concatenate(slips)[first])
+        # touching where closed to within a thousandth of an element, whatever the
+        # multiplier there (mortar's dual basis leaves some edge nodes at zero)
+        status = fields.get("contact_status")
+        if status is not None:
+            closed = gap <= TOUCHING * float(np.median(sizes)) if sizes else gap <= 0
+            now = np.nan_to_num(_at(status, node_ids)[:, 0])
+            _put(fields, node_ids, status=np.where(closed & (now == 0), 1.0, now))
+
+
+def _barycentric(points: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+    """Each point's barycentric weights in its (flat) triangle, (n, 3)."""
+    a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
+    v0, v1, v2 = b - a, c - a, points - a
+    d00, d01, d11 = (v0 * v0).sum(1), (v0 * v1).sum(1), (v1 * v1).sum(1)
+    d20, d21 = (v2 * v0).sum(1), (v2 * v1).sum(1)
+    den = np.where(np.abs(d00 * d11 - d01 * d01) > 0, d00 * d11 - d01 * d01, 1.0)
+    v = (d11 * d20 - d01 * d21) / den
+    w = (d00 * d21 - d01 * d20) / den
+    return np.column_stack([1 - v - w, v, w])
 
 
 def node_normals(mesh: Mesh, selections: list[str], ids: np.ndarray) -> np.ndarray:

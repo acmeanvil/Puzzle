@@ -411,3 +411,25 @@ along. Both are one-way, as MOOSE's is with a constant σ. `test_joule_heating.p
 the bar on all three: MOOSE and FEniCSx exact (290.000000 A; the parabola within 5e-13
 and 2e-11 K), Elmer 290.000092 A and 5.0e-6 K, its ASCII output's rounding. The MOOSE
 Joule test moved there from `test_moose.py`.
+
+**Frictionless contact on MOOSE (2026-12-05, the maintainer: contact and gap
+conductance next)**: a frictionless contact is MOOSE's Contact action, `formulation =
+mortar` with dual multipliers (`use_dual`), `c_normal` = E over the source's element
+size, the target primary and the source secondary, Newton with no line search; the
+QuasiStatic action is limited to the material blocks, since mortar adds lower-dimensional
+subdomains with no material. First-order meshes only: on tet10 plain mortar diverged and
+`normalize_c` and the penalty mortar oscillated, so a second-order mesh is refused
+(`unsupported`, naming CalculiX and Code_Aster). The normal multiplier is the contact
+pressure (`output._contacts`, on the source's nodes; status closed where it presses);
+the gap and the slip are Puzzle's own (`post.contact._geometric`: along the deformed
+target's outward normal, a node within 1e-3 of the median element size closed), for any
+solver giving a pressure without a gap. Touching bodies keep their own nodes at one
+place, which position alone can't part: `nodes.npz` keeps each node's body, the reader
+each Exodus node's from its element block, and `common.match_points(labels=)` parts
+twins by it. Benchmarks: the press fit (first order; 0.25 mm on the contact faces, since
+a chord on R 10 mm sags h²/8R, 12.5 µm at 1 mm against 20 µm of interference) mean
+pressure −0.16 % of Lamé's, all of the face in contact, the bore's hoop stress −2.1 %;
+Hertz's line contact half-width within 1.5 elements, the binned pressure within 3 % of
+Hertz's across the zone, the highest node +7.1 % (dual multipliers scatter ±8 % node to
+node on tetrahedra's faces; tolerance 8 % there, 5 % on CalculiX). Frictional contact
+is written (`model = coulomb`) but not claimed until benchmarked.

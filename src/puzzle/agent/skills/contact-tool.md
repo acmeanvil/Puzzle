@@ -39,7 +39,8 @@ frictional contacts only.
 {"op": "set", "path": "contacts.0.interface", "value": "offset"},
 {"op": "set", "path": "contacts.0.offset", "value": {"value": -0.02, "unit": "mm"}}]}`:
 model the parts touching (coincident faces) and give the interference as a negative
-offset. Benchmarked against Lamé on both solvers (pressure within 0.3 %).
+offset. Benchmarked against Lamé on CalculiX, Code_Aster and MOOSE (pressure within
+0.3 %).
 
 ## After a run: contact results
 
@@ -91,6 +92,11 @@ offset. Benchmarked against Lamé on both solvers (pressure within 0.3 %).
 - Contacts on curved faces meshed differently start with small gaps or penetrations
   (a few % of an element): that is meshing, and counts as closed.
 - No contact types other than bonds are written by Elmer, FEniCSx or the CFD solvers.
+- MOOSE writes frictionless contact (mortar, dual multipliers) on first-order meshes
+  only: set the mesh recipe's `element_order` to 1 and refine the contact faces (a
+  chord on a curved face sags h²/8R; 0.25 mm on R 10 mm for a 20 µm press fit). Its
+  nodal pressures scatter about ±8 % node to node; read means or forces, not one node.
+  Its gap and slip are Puzzle's, from the deformed geometry. Frictional is refused.
 
 ## Weak springs
 

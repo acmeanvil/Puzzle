@@ -147,15 +147,33 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         if f.amplitude is not None or f.axes is not None:
             raise InputError(f"MOOSE writes {f.type} without an amplitude or local axes so far",
                              code="unsupported")  # fmt: skip
+    touching = _touching(comp) if "solid_mechanics" in solved else []
     groups = list(dict.fromkeys([a.selection for a in comp.materials]
-                                + [f.selection for f in features]))  # fmt: skip
+                                + [f.selection for f in features]
+                                + [s for c in touching for s in (c.source, c.target)]))  # fmt: skip
     for g in groups:
         if g not in mesh.groups:
             raise InputError(f"no selection '{g}' in the mesh")
     names = safe_names(groups)
     workdir.mkdir(parents=True, exist_ok=True)
     write_med(mesh, workdir / "mesh.msh", {g: names[g] for g in groups})
-    np.savez(workdir / "nodes.npz", ids=mesh.node_ids, coords=mesh.coords)
+    # each node's body, so the reader tells apart nodes of touching bodies at one place
+    body = np.full(len(mesh.node_ids), -1, dtype=np.int64)
+    row = {int(n): i for i, n in enumerate(mesh.node_ids)}
+    bodies = list(dict.fromkeys(a.selection for a in comp.materials))
+    for b, sel in enumerate(bodies):
+        body[[row[int(n)] for n in mesh.groups[sel].node_ids]] = b
+    np.savez(
+        workdir / "nodes.npz",
+        ids=mesh.node_ids,
+        coords=mesh.coords,
+        body=body,
+        bodies=np.array([names[s] for s in bodies]),
+        **{
+            f"contact_c{i}": np.asarray(mesh.groups[c.source].node_ids)
+            for i, c in enumerate(touching, start=1)
+        },
+    )  # each contact's source nodes
 
     inp = Input()
     inp["Mesh"].block("file", type="FileMeshGenerator", file="mesh.msh")
@@ -169,7 +187,8 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     if "solid_mechanics" in solved:
         large = _solid(inp, project, comp, step, [f for f in features if f.type in SOLID],
                        mesh, names, order, thermal=coupled)  # fmt: skip
-    _executioner(inp["Executioner"], step, large)
+        _contacts(inp, project, comp, touching, mesh, names)
+    _executioner(inp["Executioner"], step, large or bool(touching), contact=bool(touching))
     inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
     (workdir / f"{JOB}.i").write_text(inp.text(), encoding="utf-8", newline="\n")
     run = ["set -e"]
@@ -177,13 +196,19 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     run.append(f"mpiexec -n {processes} {exe}" if processes > 1 else exe)
     (workdir / "run.sh").write_text("\n".join(run) + "\n", encoding="utf-8", newline="\n")
     (workdir / "moose.json").write_text(
-        json.dumps({"physics": sorted(solved), "step": step.type}), encoding="utf-8"
-    )
+        json.dumps({"physics": sorted(solved), "step": step.type,
+                    # each contact's multipliers, read back on its source's nodes
+                    "contacts": [{"name": f"c{i}", "friction": c.type == "frictional",
+                                  "source": names[c.source]}
+                                 for i, c in enumerate(touching, start=1)]}),
+        encoding="utf-8",
+    )  # fmt: skip
     return workdir / "run.sh"
 
 
-def _executioner(ex: Hit, step, nonlinear: bool) -> None:
-    """Steady, or Transient (heat alone: a structure is quasi-static)."""
+def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False) -> None:
+    """Steady, or Transient (heat alone: a structure is quasi-static). Contact: Newton
+    without a line search, which fights the complementarity's kinks."""
     transient = step.type == "transient"
     ex.set(type="Transient" if transient else "Steady")
     if transient:
@@ -198,6 +223,8 @@ def _executioner(ex: Hit, step, nonlinear: bool) -> None:
            petsc_options_value="'lu mumps'",
            nl_rel_tol=1e-8, nl_abs_tol=1e-12, l_tol=1e-10,
            nl_max_its=50 if nonlinear else 10)  # fmt: skip
+    if contact:
+        ex.set(line_search="none")
 
 
 def _solid(inp: Input, project, comp, step, features, mesh, names, order,
@@ -214,6 +241,8 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
         inp["Variables"].block(f"disp_{a}", order=order, family="LAGRANGE")
         inp["AuxVariables"].block(f"force_{a}", order=order, family="LAGRANGE")
     quasi = inp["Physics"].section("SolidMechanics").section("QuasiStatic").section("all")
+    # on the bodies alone: contact adds lower-dimensional blocks with no material
+    quasi.set(block=[names[a.selection] for a in comp.materials])
     quasi.set(strain="FINITE" if large else "SMALL", add_variables=False,
               save_in="'force_x force_y force_z'",
               generate_output="'" + " ".join(f"stress_{c}" for c in STRESS) + "'",
@@ -267,6 +296,43 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
                       use_displaced_mesh=large)  # fmt: skip
         bcs.close()
     return large
+
+
+def _touching(comp) -> list:
+    """The frictionless and frictional contacts MOOSE writes (bonded ones are meshed
+    conformally: shared nodes, nothing to write)."""
+    return [c for c in comp.contacts if c.type in ("frictionless", "frictional")
+            and c.thread is None]  # fmt: skip
+
+
+def _contacts(inp: Input, project, comp, touching, mesh, names) -> None:
+    """Mortar contact (ADR 0111 step 4) on first-order meshes, a dual basis for the
+    multipliers (MOOSE's advice for 3D): the source face secondary, the target primary;
+    the normal Lagrange multiplier is the contact pressure at the source's nodes, read
+    back as `contact_pressure`. The complementarity's scale c_normal turns a gap into a
+    pressure: E over the source face's element size, so both terms are alike."""
+    if not touching:
+        return
+    if _order(mesh) == "SECOND":
+        raise InputError(
+            "MOOSE writes contact on first-order meshes (its 3D mortar contact chattered "
+            "without converging on six-node faces): set the mesh recipe's element order to "
+            "1, or run the contact on CalculiX or Code_Aster", code="unsupported")  # fmt: skip
+    from puzzle.contact_check import surface
+
+    stiffest = max(_properties(project.get(a.material, Material)).get("youngs_modulus", 0.0)
+                   for a in comp.materials)  # fmt: skip
+    block = inp["Contact"]
+    for i, c in enumerate(touching, start=1):
+        face = surface(mesh, c.source)
+        size = float(np.median(face.sizes)) if face is not None and len(face.sizes) else 1e-3
+        block.section(f"c{i}").set(
+            primary=names[c.target], secondary=names[c.source], formulation="mortar",
+            model="coulomb" if c.type == "frictional" else "frictionless",
+            c_normal=stiffest / size, use_dual=True)  # fmt: skip
+        if c.type == "frictional":
+            block.set(friction_coefficient=float(c.friction), c_tangential=stiffest / size)
+        block.close()
 
 
 def _heat(inp: Input, project, comp, step, features, names, order) -> None:
