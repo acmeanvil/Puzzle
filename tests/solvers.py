@@ -19,6 +19,8 @@ EXECUTABLES = {
     "opencourant": "starter",  # ADR 0085: its image (or a native build on the path)
     "moose": "combined-opt",  # ADR 0111: its image (or PUZZLE_MOOSE_PATH)
     "palace": "palace",
+    "openmc": "openmc",  # ADR 0112: the openmc pixi environment, else its image
+    "cardinal": "cardinal-opt",  # ADR 0112: its image (or PUZZLE_CARDINAL_PATH)
 }
 
 

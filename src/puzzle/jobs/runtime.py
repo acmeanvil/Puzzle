@@ -47,6 +47,8 @@ DEFAULT_IMAGES = {
     # ADR 0112: a thin image over the official openmc/openmc (pinned by digest there), adding
     # openmc-plasma-source and pymoab; the native route is the `openmc` pixi environment
     "openmc": "ghcr.io/acmeanvil/puzzle-openmc:0.15.3",
+    # ADR 0112 decision 8: Cardinal (OpenMC inside MOOSE) built from source at v0.1
+    "cardinal": "ghcr.io/acmeanvil/puzzle-cardinal:0.1",
 }
 
 # Named volumes mounted into a solver's container, kept between runs: FEniCSx's
@@ -67,9 +69,9 @@ CONTAINER_CACHES = {"fenicsx": ("puzzle-fenicsx-cache", "/cache")}
 # MOOSE and Palace (ADR 0111) have no native build of Puzzle's: their images first
 # everywhere, a user's own install (PUZZLE_MOOSE_PATH, PUZZLE_PALACE_PATH) otherwise.
 CONTAINER_FIRST = {
-    "win32": ("fenicsx", "elmer", "code_aster", "opencourant", "moose", "palace"),
-    "darwin": ("opencourant", "moose", "palace"),
-    "linux": ("opencourant", "moose", "palace"),
+    "win32": ("fenicsx", "elmer", "code_aster", "opencourant", "moose", "palace", "cardinal"),
+    "darwin": ("opencourant", "moose", "palace", "cardinal"),
+    "linux": ("opencourant", "moose", "palace", "cardinal"),
 }
 
 # Solvers whose image is published (pulled on first use): with an engine here, "auto"
@@ -88,6 +90,7 @@ EXECUTABLES = {
     "moose": "combined-opt",
     "palace": "palace",
     "openmc": "openmc",
+    "cardinal": "cardinal-opt",
 }
 
 CONTAINER_WORKDIR = "/work"

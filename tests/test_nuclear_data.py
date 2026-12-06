@@ -9,6 +9,7 @@ import dataclasses
 import http.server
 import io
 import json
+import os
 import tarfile
 import threading
 import zipfile
@@ -330,6 +331,25 @@ def test_openmc_runs_from_its_environment_or_puzzles_image(monkeypatch):
     assert process._image("docker") == process.OPENMC_IMAGE  # else the official, pulled
     monkeypatch.setenv("PUZZLE_OPENMC_IMAGE", "local/openmc:dev")
     assert process._image("docker") == "local/openmc:dev"
+
+
+def test_native_runs_see_the_environments_programs(tmp_path, monkeypatch):
+    """NJOY is found on PATH: a native run puts the environment's program folders first (its
+    interpreter alone doesn't activate it, and the native Linux run found no `njoy`)."""
+    from puzzle.jobs import runtime
+
+    prefix = tmp_path / "envs" / "openmc"
+    (prefix / "conda-meta").mkdir(parents=True)
+    for d in runtime.env_bin_dirs(prefix):
+        d.mkdir(parents=True, exist_ok=True)
+    python = prefix / ("python.exe" if os.name == "nt" else "bin/python")
+    python.parent.mkdir(parents=True, exist_ok=True)
+    python.write_bytes(b"")
+    monkeypatch.setattr(runtime, "activation_variables", lambda prefix, env: {})
+    env = process.native_environment(str(python))
+    first = env["PATH"].split(os.pathsep)[0]
+    assert Path(first).resolve().is_relative_to(prefix.resolve())
+    assert env["CONDA_PREFIX"] == str(prefix.resolve())
 
 
 def test_puzzles_openmc_image_is_the_official_one_njoy_falls_back_to():

@@ -44,8 +44,8 @@ class Runner:
 
         return f"{CONTAINER_WORKDIR}/{p.resolve().relative_to(workdir.resolve()).as_posix()}"
 
-    def argv(self, args: list[str], workdir: Path) -> list[str]:
-        script = workdir / "_staging" / JOB
+    def argv(self, args: list[str], workdir: Path, script: Path | None = None) -> list[str]:
+        script = script or workdir / "_staging" / JOB
         command = [self.python, self.path(script, workdir), *args]
         if self.kind == "native":
             return command
@@ -102,6 +102,23 @@ def _image(engine: str) -> str:
     return ours if ContainerRuntime(image=ours, engine=engine).available("") else OPENMC_IMAGE
 
 
+def native_environment(python: str) -> dict[str, str]:
+    """The variables an activated environment would have: its program folders first on PATH,
+    where NJOY is (openmc.data runs `njoy` from PATH; started by its interpreter alone, the
+    environment isn't activated and NJOY isn't found, as the native Linux run showed), and on
+    Windows what its activation scripts set."""
+    from puzzle.jobs.runtime import activation_variables, conda_prefix, env_bin_dirs
+
+    env = dict(os.environ)
+    prefix = conda_prefix(Path(python))
+    if prefix is not None:
+        bins = [str(d) for d in env_bin_dirs(prefix) if d.is_dir()]
+        env["PATH"] = os.pathsep.join([*bins, env.get("PATH", "")])
+        env["CONDA_PREFIX"] = str(prefix)
+        env.update(activation_variables(prefix, env))
+    return env
+
+
 def stage_job(workdir: Path) -> None:
     staging = workdir / "_staging"
     staging.mkdir(parents=True, exist_ok=True)
@@ -110,17 +127,24 @@ def stage_job(workdir: Path) -> None:
 
 def run_job(run: Runner, args: list[str], workdir: Path, say=None) -> dict:
     """Run the NJOY job; relays its progress lines, returns its RESULT summary."""
+    stage_job(workdir)
+    return run_script(run, workdir / "_staging" / JOB, args, workdir, say)
+
+
+def run_script(run: Runner, script: Path, args: list[str], workdir: Path, say=None) -> dict:
+    """Run `script` (inside `workdir`) in OpenMC's Python: lines starting "PROGRESS " are
+    relayed, one starting "RESULT " (JSON) is returned."""
     import json
 
-    stage_job(workdir)
-    argv = run.argv(args, workdir)
-    env = None
-    if run.kind != "native":
+    argv = run.argv(args, workdir, script)
+    if run.kind == "native":
+        env = native_environment(run.python)
+    else:
         from puzzle.jobs.runtime import ContainerRuntime
 
         env = ContainerRuntime(image=run.image, engine=run.kind).environment(argv)
     if say:
-        say(f"processing with NJOY ({run.describe()})")
+        say(f"running {script.name} ({run.describe()})")
     result: dict = {}
     tail: list[str] = []
     proc = subprocess.Popen(
@@ -151,7 +175,7 @@ def run_job(run: Runner, args: list[str], workdir: Path, say=None) -> dict:
 
         _forget(workdir)
     if code != 0 and not result:
-        raise NuclearDataError("NJOY processing failed:\n  " + "\n  ".join(tail))
+        raise NuclearDataError(f"{script.name} failed:\n  " + "\n  ".join(tail))
     return result
 
 
