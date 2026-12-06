@@ -12,8 +12,8 @@ stress is a pure number; a pressure plus a length is refused, with the reason): 
 arithmetic (Divide, Subtract, Multiply, Add) and the intent-level Utilisation, Safety
 factor and Margin of safety; Normalise; Curve formula; At step and Compare with step;
 Envelope, Match x values, Area under curve and Slope; and for plots Limit line and
-Annotate. Two numbers into the arithmetic give a number, so the same nodes serve a
-single check.
+Annotate. S-parameters (ADR 0111) gives a port sweep's S as curves against frequency.
+Two numbers into the arithmetic give a number, so the same nodes serve a single check.
 """
 
 from __future__ import annotations
@@ -612,6 +612,101 @@ def over_steps(ctx, op) -> dict[str, Any]:
     return {"out": s}
 
 
+S_SHOWN = {"magnitude_db": "|S| (dB)", "magnitude": "|S|", "phase": "Phase (degrees)",
+           "vswr": "VSWR", "impedance": "Input impedance (ohm)"}  # fmt: skip
+
+
+def _s_pairs(op, text: str, ports: bool) -> list[tuple[int, int]]:
+    """'21, 11', 'S21', '2-1' as (answering, excited) pairs; with `ports` (the VSWR and
+    the impedance) a port '1' as (1, 1) too."""
+    import re
+
+    out = []
+    for token in re.split(r"[,;\s]+", text.strip()):
+        t = token.strip().lstrip("Ss")
+        if not t:
+            continue
+        if re.fullmatch(r"\d+-\d+", t):
+            i, j = (int(k) for k in t.split("-"))
+        elif re.fullmatch(r"\d\d", t):
+            i, j = int(t[0]), int(t[1])
+        elif ports and re.fullmatch(r"\d+", t):
+            i = j = int(t)
+        else:
+            raise PuzzleError(f"'{op.name}': '{token}' isn't a pair: write S21 as 21 or "
+                              "2-1 (port answering, port excited)"
+                              + (", or a port by its number" if ports else ""),
+                              code="invalid")  # fmt: skip
+        out.append((i, j))
+    return out
+
+
+def s_parameter_curves(ctx, op) -> dict[str, Any]:
+    """A sweep's S-parameters (ADR 0111 step 5) against frequency: a curve per pair
+    (`pairs`, every one by default), as `show` says; the VSWR and impedance at a port
+    (its own reflection, S_jj, and the input impedance Palace's reader worked out)."""
+    from puzzle.operators.evaluate import ResultValue, _input
+
+    got = _input(ctx, op, "result")
+    if not isinstance(got, ResultValue):
+        raise PuzzleError(f"'{op.name}': wire a study's result into it", code="missing_input")
+    steps = [s for s in got.results.steps if "s_parameters" in s.fields]
+    if not steps:
+        raise PuzzleError(f"'{op.name}': {got.label} has no S-parameters (a frequency-domain "
+                          "study through ports, on Palace)", code="not_found")  # fmt: skip
+    f = np.array([s.value for s in steps], float)
+    names = list(steps[0].fields["s_parameters"].components)
+    have = [tuple(int(k) for k in n.split("-")) for n in names]
+    show = op.show
+    ports = show in ("vswr", "impedance")
+    wanted = _s_pairs(op, op.pairs, ports) if op.pairs.strip() else None
+    origin = f"S-parameters of {got.label}"
+    curves = []
+    if show == "impedance":
+        if "input_resistance" not in steps[0].fields:
+            raise PuzzleError(f"'{op.name}': {got.label} has no input impedance (a wave port "
+                              "without a direction has no reference)",
+                              code="not_found")  # fmt: skip
+        excited = [int(c) for c in steps[0].fields["input_resistance"].components]
+        chosen = excited if wanted is None else [j for _, j in wanted]
+        for j in chosen:
+            if j not in excited:
+                raise PuzzleError(f"'{op.name}': port {j} wasn't excited, so it has no input "
+                                  f"impedance (excited: {', '.join(map(str, excited))})",
+                                  code="not_found")  # fmt: skip
+            k = excited.index(j)
+            r = np.array([s.fields["input_resistance"].values[0, k] for s in steps], float)
+            x = np.array([s.fields["input_reactance"].values[0, k] for s in steps], float)
+            curves += [Curve(f, r, f"R at port {j}"), Curve(f, x, f"X at port {j}")]
+        return {"out": Series(curves, None, None, "Frequency", S_SHOWN[show], origin,
+                              "steps", "Frequency")}  # fmt: skip
+    chosen = wanted or ([p for p in have if p[0] == p[1]] if show == "vswr" else have)
+    for i, j in chosen:
+        if (i, j) not in have:
+            raise PuzzleError(f"'{op.name}': {got.label} has no S{i}{j} (it has "
+                              f"{', '.join(f'S{a}{b}' for a, b in have)}; each excited port "
+                              "gives a column)", code="not_found")  # fmt: skip
+        if show == "vswr" and i != j:
+            raise PuzzleError(f"'{op.name}': the VSWR is a port's own (S{j}{j}), not "
+                              f"S{i}{j}", code="invalid")  # fmt: skip
+        k = have.index((i, j))
+        mag = np.array([s.fields["s_parameters"].values[0, k] for s in steps], float)
+        if show == "magnitude_db":
+            with np.errstate(divide="ignore"):
+                y = 20 * np.log10(mag)
+        elif show == "magnitude":
+            y = mag
+        elif show == "phase":
+            y = np.array([s.fields["s_phase"].values[0, k] for s in steps], float)
+        else:  # vswr
+            with np.errstate(divide="ignore"):
+                y = np.where(mag < 1, (1 + mag) / (1 - mag), np.inf)
+        name = f"S{i}{j}" if i < 10 and j < 10 else f"S{i},{j}"
+        curves.append(Curve(f, y, f"VSWR at port {j}" if show == "vswr" else name))
+    return {"out": Series(curves, None, None, "Frequency", S_SHOWN[show], origin, "steps",
+                          "Frequency")}  # fmt: skip
+
+
 def _index(op, count: int) -> int:
     i = op.step if op.step >= 0 else count + op.step
     if not 0 <= i < count:
@@ -799,4 +894,5 @@ def evaluators() -> dict:
                   "curve_from_table": curve_from_table, "over_steps": over_steps,
                   "at_step": at_step, "compare_steps": compare_steps, "envelope": envelope,
                   "match_x": match_x, "area_under": area_under, "slope": slope,
-                  "limit_line": limit_line, "annotate": annotate}  # fmt: skip
+                  "limit_line": limit_line, "annotate": annotate,
+                  "s_parameters": s_parameter_curves}  # fmt: skip

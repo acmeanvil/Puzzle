@@ -474,6 +474,53 @@ def test_stream_tracer_and_glyph_on_a_vector_field(setup):
     ev._READ.clear()
 
 
+def test_s_parameters_as_curves_against_frequency(setup):
+    """ADR 0111: a port sweep's S as curves, one per pair, in dB, ratio, phase, VSWR, or
+    the input impedance; pairs named as 21 or 2-1; ones the run lacks refused."""
+    from puzzle.results.model import Field, Results, StepResult
+
+    p, study, steel, path, store = setup
+    ev._READ.clear()
+
+    def g(name, comps, values):
+        return Field(name, "global", comps, np.array([0]), np.array([values], float))
+
+    freqs = [8e9, 10e9, 12e9]
+    s11 = [0.5, 0.2, 0.1]  # one port excited: S11 and S21
+    store.results["run"] = Results("palace", [StepResult(1, "frequency_domain", f, fields={
+        "s_parameters": g("s_parameters", ["1-1", "2-1"], [m, 0.9]),
+        "s_phase": g("s_phase", ["1-1", "2-1"], [10.0 * k, -30.0 * k]),
+        "input_resistance": g("input_resistance", ["1"], [75.0 + k]),
+        "input_reactance": g("input_reactance", ["1"], [-5.0 * k]),
+    }) for k, (f, m) in enumerate(zip(freqs, s11, strict=True))])  # fmt: skip
+
+    def curves(**fields):
+        o = p.add(Operator(name=f"S{len(p.objects)}", type="s_parameters",
+                           inputs={"result": wire(study, "result")}, **fields))  # fmt: skip
+        return value(p, store, o)
+
+    got = curves()
+    assert isinstance(got, Series) and [c.label for c in got.curves] == ["S11", "S21"]
+    assert got.x_label == "Frequency" and got.along == "steps"
+    assert got.curves[0].x == pytest.approx(freqs)
+    assert got.curves[0].y == pytest.approx(20 * np.log10(s11))
+    assert curves(pairs="S21", show="magnitude").curves[0].y == pytest.approx([0.9] * 3)
+    assert curves(pairs="2-1", show="phase").curves[0].y == pytest.approx([0, -30, -60])
+    vswr = curves(show="vswr")  # every port's own reflection: S11 here
+    assert [c.label for c in vswr.curves] == ["VSWR at port 1"]
+    assert vswr.curves[0].y == pytest.approx([(1 + m) / (1 - m) for m in s11])
+    z = curves(show="impedance", pairs="1")
+    assert [c.label for c in z.curves] == ["R at port 1", "X at port 1"]
+    assert z.curves[1].y == pytest.approx([0, -5, -10])
+    with pytest.raises(PuzzleError, match="has no S12"):
+        curves(pairs="12")
+    with pytest.raises(PuzzleError, match="VSWR is a port's own"):
+        curves(pairs="21", show="vswr")
+    with pytest.raises(PuzzleError, match="isn't a pair"):
+        curves(pairs="2")
+    ev._READ.clear()
+
+
 def test_a_study_wires_straight_into_field_ports(setup):
     """A study's result where a field is wanted (Field formula's f and g, Slice, the
     arithmetic): read as the operator's quantity at its step, as a Filter would, so no

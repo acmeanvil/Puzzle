@@ -87,7 +87,11 @@ other feeds and loads the structure: its resistance R (Ω, 50 when made; set it 
 line's impedance for a matched end), Excited (1 = driven with 1 W incident, 0 = only a
 load) and the direction across the face, from conductor to conductor (x, y, z; z when
 made). Each excited port is solved on its own, so exciting every port gives the whole
-S-matrix; exciting one gives its column (S11, S21...).
+S-matrix; exciting one gives its column (S11, S21...). To plot them, or check them
+against a limit, add an **S-parameters** operator in the schematic and wire the study
+into it: it gives a curve per pair against frequency, |S| in dB (or as a ratio, the
+phase, the VSWR at a port, or the input impedance), which a Plot draws beside a Limit
+line.
 
 A **Wave port** is where a guide leaves the model: a waveguide's open end, a coax's or a
 microstrip's cross-section, flat and on the model's outer boundary, with conducting

@@ -695,5 +695,15 @@ tint, red when excited and a darker purple when not. Labels go through the view'
 marks (`Viewport._symbol_marks`), so they follow the Supports and loads toggle and are
 dropped with the scene. `tests/test_gui_symbols.py`.
 
-Not yet: S-parameters as operator series, a wave port's
+S-parameters as curves (2026-12-06, ADR 0071's series): the operator `s_parameters`
+(S-parameters, group Curves) takes a study's `result` and gives a series against
+frequency, a curve per pair ("S21"), `show` |S| in dB (the default), as a ratio, the
+phase in degrees, the VSWR at a port from its S_jj, or the input impedance (R and X
+curves per excited port); `pairs` names them ("21, 11", "2-1", "S21"; ports for VSWR and
+impedance), empty for all, and a pair the run lacks is refused naming those it has. Its
+x is the steps (`along = "steps"`), so At step refuses it as for any history; Plot,
+Limit line, Envelope, Annotate and the arithmetic take it as any curve.
+`tests/test_series.py`.
+
+Not yet: a wave port's
 `Target` (modes far from the default ranking) and the adaptive (reduced-order) sweep.

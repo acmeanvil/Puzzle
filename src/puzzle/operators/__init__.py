@@ -329,6 +329,17 @@ SERIES_TYPES = (
         ("against",),
     ),
     OperatorType(
+        "s_parameters",
+        "S-parameters",
+        "Curves",
+        "A frequency sweep's S-parameters through ports (ADR 0111) as curves against "
+        "frequency, one per pair (S21: port 2 answering port 1): |S| in dB or as a ratio, "
+        "the phase, the VSWR at a port, or the input impedance it sees.",
+        (PortSpec("result", "Result", ("result",)),),
+        _CURVE_OUT,
+        ("show", "pairs"),
+    ),
+    OperatorType(
         "at_step",
         "At step",
         "Curves",
@@ -1128,6 +1139,9 @@ ALIASES = {
     "curve_from_table": ("table to curve", "xy data", "columns to curve"),
     "over_steps": ("history", "time history", "against time", "against frequency",
                    "over time"),
+    "s_parameters": ("s11", "s21", "return loss", "insertion loss", "transmission",
+                     "reflection", "vswr", "smith", "scattering parameters", "touchstone",
+                     "input impedance"),
     "at_step": ("pick step", "time slice", "one step"),
     "compare_steps": ("baseline", "relative to step", "against a step", "step difference"),
     "envelope": ("worst case", "max over steps", "upper bound", "lower bound", "combine"),
@@ -1224,6 +1238,8 @@ EXAMPLES = {
     "field_formula": "Von Mises at the last step minus the first (f - g), or f / 250 MPa: "
     "the change, or the utilisation, shown on the model.",
     "over_steps": "A result tool's displacement in a transient run → displacement against time.",
+    "s_parameters": "A filter's sweep from 8 to 12 GHz → S21 in dB against frequency; "
+    "a Limit line at −3 dB on the same Plot shows its passband.",
     "at_step": "A path in a 20-step transient → the curve at step 20.",
     "compare_steps": "Each step's path against step 1, as a ratio: how the load spreads.",
     "envelope": "A path at every step → the largest stress at each point over all steps.",

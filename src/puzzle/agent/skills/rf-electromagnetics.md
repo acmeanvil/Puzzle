@@ -143,6 +143,16 @@ magnitude and angle) through `export(format="touchstone")`; every port must have
 excited. Wave ports are written with a nominal 50 Ω reference, a comment saying S is
 normalised to each port's mode, and each frequency's port impedances as comment lines.
 
+As curves, to plot, check or compute with: `operator_add(type="s_parameters",
+inputs={"result": {"source": "<study>", "port": "result"}}, settings={"show":
+"magnitude_db", "pairs": "21"})` gives S21 in dB against frequency (Hz); `show` also
+`magnitude` (ratio), `phase` (degrees, as Palace gives them, −180 to 180), `vswr` (a
+port's (1 + |S_jj|)/(1 − |S_jj|); `pairs` then names ports, "1, 2") and `impedance` (R
+and X at each excited port, ohm); empty `pairs` = every one. Wire it into a Plot with a
+`limit_line` (−3 dB, −10 dB return loss), or `annotate` it to mark the worst S11 over
+the band. It is already one value per frequency: no Over the steps. A pair the run lacks (S12 when only port 1 was excited) is refused with
+the pairs it has.
+
 ## Mistakes
 
 - Leaving the outer walls without a condition (they become magnetic walls: the wrong

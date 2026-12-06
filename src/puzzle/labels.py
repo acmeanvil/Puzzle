@@ -66,6 +66,9 @@ VALUES = {
     # ADR 0085: the explicit step and its precision
     "explicit": "Explicit dynamics",
     "non_isothermal_flow": "Non-isothermal flow",  # ADR 0111: a coupling
+    # ADR 0111: what an S-parameters operator shows
+    "magnitude_db": "Magnitude (dB)",
+    "vswr": "VSWR",
 }
 
 

@@ -49,6 +49,7 @@ type (the type never changes, so old projects keep working):
 | Utilisation, Safety factor, Margin of safety | utilisation, safety_factor, margin |
 | Curve formula, Curve from table, Over the steps, At step, Compare with step | curve_formula, curve_from_table, over_steps, at_step, compare_steps |
 | Envelope, Match x values, Area under curve, Slope, Limit line, Annotate | envelope, match_x, area_under, slope, limit_line, annotate |
+| S-parameters | s_parameters |
 
 ## Model value: the model's own values (ADR 0071)
 
@@ -74,6 +75,10 @@ A curve (port type `series`) is x and y with their units: one curve, or one per 
   increment);
 - `over_steps` (Over the steps): any number (a Result summary) at every step, or with
   `against="sweep"` at every sweep point;
+- `s_parameters` (ADR 0111): a port sweep's study wired into `result` → S against
+  frequency, a curve per pair; settings `show` (magnitude_db, magnitude, phase, vswr,
+  impedance) and `pairs` ("21, 11" or "2-1"; ports "1, 2" for vswr and impedance; empty
+  = all). The rf-electromagnetics skill says more.
 - `curve_from_table`, or a table wired straight into a curve input: its first two
   number columns (or `by` = [x column], `column` = y column); a Model value against
   temperature is such a table.

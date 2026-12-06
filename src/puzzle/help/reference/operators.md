@@ -739,6 +739,19 @@ Example: A result tool's displacement in a transient run → displacement agains
 - Out: Curve: gives a curve
 - Also found as: history, time history, against time, against frequency, over time
 
+<!-- key: operator:s_parameters -->
+### S-parameters
+
+![The S-parameters node](image:operator/s_parameters.png)
+
+A frequency sweep's S-parameters through ports (ADR 0111) as curves against frequency, one per pair (S21: port 2 answering port 1): |S| in dB or as a ratio, the phase, the VSWR at a port, or the input impedance it sees.
+
+Example: A filter's sweep from 8 to 12 GHz → S21 in dB against frequency; a Limit line at −3 dB on the same Plot shows its passband.
+
+- In: Result: takes a result (needed)
+- Out: Curve: gives a curve
+- Also found as: s11, s21, return loss, insertion loss, transmission, reflection, vswr, smith, scattering parameters, touchstone, input impedance
+
 <!-- key: operator:slope -->
 ### Slope
 

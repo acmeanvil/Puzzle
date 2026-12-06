@@ -2812,7 +2812,8 @@ class Operator(ProjectObject):
     factor and margin on curves or numbers, `normalise`, `curve_formula`,
     `curve_from_table`, `over_steps`, `at_step` and `compare_steps` (`step`,
     `comparison`), `envelope`, `match_x`, `area_under`, `slope`, `limit_line`,
-    `annotate` (`reduction`, `note`).
+    `annotate` (`reduction`, `note`); `s_parameters` (ADR 0111: a sweep's S against
+    frequency, `show`, `pairs`).
 
     Which inputs and settings each type takes is `puzzle.operators.TYPES`.
     """
@@ -2838,8 +2839,16 @@ class Operator(ProjectObject):
                   "contour",
                   "curve_from_table", "over_steps", "at_step", "compare_steps",
                   "envelope", "match_x", "area_under", "slope", "limit_line",
-                  "annotate"]  # fmt: skip
+                  "annotate", "s_parameters"]  # fmt: skip
     inputs: dict[str, OperatorInput] = Field(default_factory=dict)
+    # ADR 0111: S-parameters as curves (operators.series.s_parameter_curves)
+    show: Literal["magnitude_db", "magnitude", "phase", "vswr", "impedance"] = Field(
+        default="magnitude_db", description="s_parameters: |S| in dB or as a ratio, the "
+        "phase (degrees), the VSWR at a port (its S_jj), or the input impedance an excited "
+        "port sees (resistance and reactance, ohm)")  # fmt: skip
+    pairs: str = Field(default="", description="s_parameters: which, as \"21, 11\" or "
+                       "\"2-1\" (port answering, port excited), or ports \"1, 2\" for the "
+                       "VSWR and impedance; none: every one")  # fmt: skip
     comparison: Literal["difference", "ratio"] = Field(
         default="difference", description="compare with step: each step less the "
         "reference step's, or divided by it")  # fmt: skip
