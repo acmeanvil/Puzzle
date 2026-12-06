@@ -1,0 +1,1 @@
+{"physics": ["heat_transfer", "solid_mechanics"], "step": "stationary", "scale": {"length": 1000.0, "stress": 1e-06}, "contacts": [{"name": "c1", "friction": 0.3, "source": "G9"}]}

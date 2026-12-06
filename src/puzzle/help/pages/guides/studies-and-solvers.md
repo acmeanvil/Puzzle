@@ -78,7 +78,9 @@ advice, such as too-large steps, chattering contact or a body held by nothing.
 
 A result tool whose Follow option is on is plotted while the solve runs. CalculiX tracks
 all of them; Code_Aster up to four columns; FEniCSx and Elmer displacements and
-temperatures.
+temperatures. MOOSE shows its time steps, Newton iterations and cut-backs, but its
+results are read when the solve ends, so its result tools aren't plotted while it
+runs.
 
 The solver's own logs: right-click a run, Solver output…, or Results → View → Solver
 output…. Errors and warnings are coloured, and Next problem jumps between them.

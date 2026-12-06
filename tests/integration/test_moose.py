@@ -132,6 +132,35 @@ def test_transient_conduction_matches_the_series_solution(tmp_path, solver, sche
 
 
 @moose
+def test_progress_follows_the_solve(tmp_path, solver):
+    """ADR 0054 on MOOSE: test_progress_live_fe.py's transient bar (20 steps of 20 s) as
+    it solves, each step an increment and a converged event with Newton's relative
+    residual under its criterion, kept with the run; the tracker is noted as not
+    followed (MOOSE's results are read at the end)."""
+    from test_progress_live_fe import DT, END, _project
+
+    from puzzle import progress
+    from puzzle.results.store import ResultStore
+
+    project, study = _project(tmp_path, solver)
+    seen = []
+    store = ResultStore(tmp_path / "results")
+    run = run_study(project, study.id, tmp_path, tmp_path / "run", store=store,
+                    on_event=seen.append, timeout_s=1200)  # fmt: skip
+    steps = round(END / DT)
+    increments = [e for e in seen if isinstance(e, progress.Increment)]
+    assert [round(e.time, 6) for e in increments] == [round(DT * k, 6) for k in range(1, steps + 1)]
+    assert len([e for e in seen if isinstance(e, progress.Converged)]) == steps
+    last = [e for e in seen if isinstance(e, progress.Iteration)][-1]
+    assert last.residuals["relative"] <= last.criteria["relative"]
+    s = progress.state(seen)
+    assert s.fraction() == pytest.approx(1.0) and not s.failed and s.equations
+    notes = [e.text for e in seen if isinstance(e, progress.Message)]
+    assert any(n.startswith("Not tracked: Far end") for n in notes)
+    assert store.read_progress(run.run_id)
+
+
+@moose
 def test_heat_and_structure_solved_together_bend_the_bar(tmp_path, solver):
     """Step 4 (thermal expansion): test_transfers.py's thermal bending, the bar held at
     120 C below and 20 C above, solved in one MOOSE run instead of a study and a

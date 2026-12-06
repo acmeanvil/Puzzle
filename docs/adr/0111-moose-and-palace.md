@@ -155,7 +155,17 @@ No new study kind. The model already says what is coupled:
   new features up from the catalog and both adapters must pass it.
 - Progress (ADR 0054): MOOSE's nonlinear and linear residuals per time step, Palace's
   frequency or mode count and solver residuals; `solver_logs.classify` markers for
-  each; `progress.diagnose` for a diverged coupled solve.
+  each; `progress.diagnose` for a diverged coupled solve. MOOSE's built 2026-12-06
+  (`adapters/moose/progress.py`): time steps, a cut-back as the same step again,
+  Newton's |R|/|R0| against max(nl_rel_tol, nl_abs_tol/|R0|) (it stops on either),
+  PETSc's divergence reason in words, `*** Warning ***`/`*** ERROR ***` blocks (Info
+  left out; a set-up warning runs into the header with no blank line), equations from
+  the nonlinear system; "Aborting as solve did not converge" follows every failed
+  attempt, so the run gives up only at its end. No trackers (the Exodus file is read
+  whole) and no linear residuals (written with `print_linear_residuals = false`). The
+  existing markers class its lines already. Tests: `tests/test_progress_moose.py` on
+  recorded runs (static, transient, a cut-back run), `test_moose.py`
+  `test_progress_follows_the_solve` live.
 - The element library (ADR 0082): a module each.
 - Exports (ADR 0043): Touchstone (`.sNp`) for S-parameters.
 - Operators (ADR 0062, 0071): S-parameters and modes arrive as `series` and tables with

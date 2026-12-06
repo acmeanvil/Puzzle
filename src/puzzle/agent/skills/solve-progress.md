@@ -79,9 +79,14 @@ submit(command={"command": "create", "kind": "probe", "data": {"name": "Tip defl
   displacement and temperature (point and selection probes, not reactions) at every
   time step. Others are noted as not tracked and still work on the finished result
   (`probes`).
-- Progress comes from CalculiX, Code_Aster, FEniCSx and Elmer: time steps (or harmonic
-  frequencies, counted k of n) and nonlinear iterations (Picard or Newton on FEniCSx,
-  `ComputeChange` on Elmer, as a relative change against the tolerance).
+- Progress comes from CalculiX, Code_Aster, FEniCSx, Elmer and MOOSE: time steps (or
+  harmonic frequencies, counted k of n) and nonlinear iterations (Picard or Newton on
+  FEniCSx, `ComputeChange` on Elmer, as a relative change against the tolerance; on
+  MOOSE Newton's residual over its first, `relative`, against the looser of nl_rel_tol
+  and nl_abs_tol over the first). MOOSE's cut-backs show as attempts of one time step
+  (a frictional static step's pseudo-step too); it prints "Aborting as solve did not
+  converge" after every failed attempt, so read `final` for whether it gave up. Its
+  probes aren't followed while solving.
 - A linear solve has one increment: nothing to follow while solving.
 
 ## The solver's own words
@@ -91,7 +96,8 @@ said), read the logs with `run_log`:
 
 - `run_log(study=..., problems=true)`: the error and warning lines of the newest
   attempt, by each solver's markers (CalculiX `*ERROR`/`*WARNING`, Code_Aster's message
-  codes `<F>`, `<E>`, `<S>` and alarms `<A>`, Elmer `ERROR::`, OpenFOAM `FOAM FATAL`),
+  codes `<F>`, `<E>`, `<S>` and alarms `<A>`, Elmer `ERROR::`, OpenFOAM `FOAM FATAL`,
+  MOOSE `*** ERROR ***` and `*** Warning ***`),
   with `counts` over all of them.
 - `pattern` (a regular expression, any case) with `context` lines around, e.g.
   `pattern="MODELISA8_14", context=8` for a Code_Aster message's whole box.

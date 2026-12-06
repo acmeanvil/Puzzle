@@ -61,3 +61,9 @@ class MooseAdapter(SolverAdapter):
 
     def read_results(self, input_file: Path):
         return output.read(input_file.parent)
+
+    def progress(self, input_file: Path, step: int = 1, of: int = 1):
+        """Time steps, Newton's residuals, cut-backs and messages from its output (ADR 0054)."""
+        from puzzle.adapters.moose.progress import MooseProgress
+
+        return MooseProgress(input_file, step, of)
