@@ -13,7 +13,9 @@ frequencies (GHz), a `transient` one `Transient` with the pulse from the step's
 `excitation` settings (ns, GHz). A `wave_port` (frequency domain only) is a `WavePort`:
 Palace solves its face's 2D mode problem and matches the port to that mode; a direction
 given becomes its `VoltagePath` (`voltage_path`), which fixes the mode's sign and gives
-its impedance Z_PV. Lumped and wave ports share one numbering.
+its impedance Z_PV. Lumped and wave ports share one numbering. In a `modal` step a
+lumped port is a resistor loading the modes, never excited: each mode's Q then holds
+its loss, and Palace gives each port's own external Q (`port-Q.csv`).
 """
 
 from __future__ import annotations
@@ -388,9 +390,14 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     solver: dict = {"Order": int(settings["order"])}
     case: dict = {"step": step.type, "problem": problem}
     if ports and problem == "Eigenmode":
-        raise InputError("ports in an eigenmode study aren't written for Palace yet "
-                         "(a frequency-domain or transient step drives them)",
-                         code="unsupported")  # fmt: skip
+        if any(p["kind"] == "wave" for p in ports):
+            raise InputError("wave ports in an eigenmode study aren't written for Palace "
+                             "(a matched port takes every wave: use a lumped port, or a "
+                             "frequency-domain step)", code="unsupported")  # fmt: skip
+        for p in ports:  # a load on the modes, never driven: each its own external Q
+            p["entry"].pop("Excitation", None)
+        case["ports"] = [{"selection": p["selection"], "kind": p["kind"], "R": p["R"]}
+                         for p in ports]  # fmt: skip
     if problem in ("Driven", "Transient"):
         solver.update(_ports_solve(problem, step, ports, case))
     elif problem == "Eigenmode":

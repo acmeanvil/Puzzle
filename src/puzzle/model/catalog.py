@@ -310,6 +310,7 @@ OUTPUTS = {
         "electric_field",
         "magnetic_flux_density",
         "quality_factor",
+        "port_quality_factor",
         "s_parameters",
         "port_voltage",
         "port_impedance",

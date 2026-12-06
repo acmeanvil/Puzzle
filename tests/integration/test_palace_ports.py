@@ -12,14 +12,19 @@ A lumped port across each open end, from plate to plate (along z), closed by R:
 - matched (R = Z0 at both ends): S11 = 0 and S21 = exp(-j beta l), the input impedance Z0;
 - shorted (a perfect conductor at the far end): S11 = -exp(-2j beta l), |S11| = 1;
 - a pulse in time on the matched line: the far port's voltage is the near one's l/v
-  later, v = c / sqrt(eps_r).
+  later, v = c / sqrt(eps_r);
+- eigenmodes of the line shorted at the far end, the near port a resistor R: the round
+  trip Gamma (-1) exp(-2j k l) = 1, Gamma = (R - Z0)/(R + Z0), has exact roots, quarter
+  waves f_n = (2n - 1) v / 4l with Q = pi (n - 1/2) / ln(1/Gamma) when R > Z0, half waves
+  f_n = n v / 2l with Q = pi n / ln(1/|Gamma|) when R < Z0.
 
 Measured 2026-12-06 (Puzzle's image of Palace v0.20.0, Docker on Windows; 1 mm tets,
 order 2, about 2 s a solve): matched |S11| -129 to -164 dB, |S21| 0 dB within 7e-8 dB,
 its phase within 1.3e-6 degrees of -beta l at 2, 5 and 8 GHz, the input impedance within
 7e-7 of Z0; shorted |S11| 0 dB within 4e-8 dB, its phase within 8.5e-6 degrees; the
 pulse at the far port equal to the near one's delayed by l/v within 1.5e-3 of its peak
-(2 ps steps).
+(2 ps steps); the loaded line's first three modes at R = 5000 and 1 ohm, f within 2.3e-7,
+Q within 4.6e-5, the port's external Q within 2.8e-6 of the closed form.
 """
 
 import cmath
@@ -63,7 +68,7 @@ def _beta(f: float) -> float:
     return 2 * math.pi * f * math.sqrt(EPS_R) / C0
 
 
-def _line(tmp_path, solver, end: str, step: SolveStep):
+def _line(tmp_path, solver, end: str, step: SolveStep, r: float = Z0):
     path = tmp_path / "line.step"
     with gmsh_session("line"):
         gmsh.model.occ.addBox(0, 0, 0, LENGTH, WIDTH, GAP)
@@ -83,7 +88,7 @@ def _line(tmp_path, solver, end: str, step: SolveStep):
     mesh = p.add(MeshRecipe(name="Tets", global_size=Quantity(value=1.0, unit="mm")))
 
     def port(selection: str, excited: bool) -> Feature:
-        values = {"R": Quantity(value=Z0, unit="ohm"), "excited": Quantity(value=float(excited))}
+        values = {"R": Quantity(value=r, unit="ohm"), "excited": Quantity(value=float(excited))}
         values |= {axis: Quantity(value=1.0 if axis == "z" else 0.0) for axis in "xyz"}
         return Feature(type="lumped_port", selection=f"Line/{selection}", values=values)
 
@@ -186,3 +191,34 @@ def test_a_pulse_arrives_a_line_length_later(tmp_path, solver):
     assert peak > 1.0  # the pulse was sent and passed within the end time
     assert np.abs(v[:, 1] - later).max() < 2e-3 * peak
     assert sum("electric_field" in s.fields for s in steps) >= 4
+
+
+def _loaded(r: float, n: int) -> tuple[float, float]:
+    """The exact n-th mode (Hz) and Q of the line shorted at x = l and closed by R at
+    x = 0: the round trip Gamma (-1) exp(-2j k l) = 1, Gamma = (R - Z0) / (R + Z0)."""
+    gamma = (r - Z0) / (r + Z0)
+    v = C0 / math.sqrt(EPS_R)
+    if gamma > 0:  # nearly open: quarter waves
+        return (2 * n - 1) * v / (4 * LENGTH), math.pi * (n - 0.5) / math.log(1 / gamma)
+    return n * v / (2 * LENGTH), math.pi * n / math.log(1 / abs(gamma))  # nearly shorted
+
+
+@palace
+@pytest.mark.parametrize("r", [5000.0, 1.0], ids=["nearly-open", "nearly-shorted"])
+def test_a_port_loads_the_modes_of_a_resonant_line(tmp_path, solver, r):
+    # the near port is a resistor in an eigenmode study (its excited flag is let be);
+    # the walls are perfect, so the port's external Q is the whole Q
+    step = SolveStep(type="modal", settings={"modes": 3, "lowest_frequency": 1e9})
+    run = _line(tmp_path, solver, "short", step, r=r)
+    steps = run.results.steps
+    assert len(steps) == 3
+    for n, s in enumerate(steps, start=1):
+        f, q = _loaded(r, n)
+        got_q = s.fields["quality_factor"].values[0, 0]
+        port_q = s.fields["port_quality_factor"]
+        print(f"palace R {r:g}, mode {n}: f {s.value / f - 1:.2e}, Q {got_q / q - 1:.2e}, "
+              f"port Q {port_q.values[0, 0] / q - 1:.2e} from the closed form")  # fmt: skip
+        assert s.value == pytest.approx(f, rel=5e-7)
+        assert got_q == pytest.approx(q, rel=1e-4)
+        assert port_q.components == ["1"]
+        assert port_q.values[0, 0] == pytest.approx(q, rel=5e-6)

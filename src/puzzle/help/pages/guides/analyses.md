@@ -57,7 +57,9 @@ Window → Modes and matrices lists each mode's frequency and quality factor (a
 structural run's frequencies too) and exports them.
 The modes are sought above the step's `lowest_frequency` (Hz); without one, above
 c / (2 D √(εr μr)), D the model's diagonal, which is below any closed cavity's first
-mode.
+mode. A **Lumped port** in an eigenmode study is a resistor loading the modes (nothing is
+driven): each mode's quality factor takes in its loss, and Modes and matrices adds each
+port's own external Q (how strongly the resonator couples to its feed).
 
 ### Buckling
 

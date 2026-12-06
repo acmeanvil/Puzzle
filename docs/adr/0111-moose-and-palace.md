@@ -673,5 +673,17 @@ refused), a warning `wavelength` at a solve's start from the median edge meshed,
 logs none at 10 per wavelength, and an order-1 run at 4.9 per wavelength is warned, its
 S21 0.18 off.
 
-Not yet: ports in an eigenmode study (refused), S-parameters as operator series, port symbols in the view, a wave port's
+Ports in an eigenmode study (2026-12-06): a lumped port in a `modal` step is a resistor
+loading the modes, written without an `Excitation` (its `excited` flag let be); each
+mode's Q then holds its loss, and Palace's `port-Q.csv` gives each port's external Q,
+stored as the global field `port_quality_factor` (components the port numbers; the
+Modes and matrices panel's Port k Q columns, `em_results`' `port_q`). Wave ports are
+refused there: a port matched to its mode takes every wave, and nothing was benchmarked.
+Benchmark (`tests/integration/test_palace_ports.py`): the parallel-plate line shorted at
+x = l and closed by R at x = 0, whose round trip Γ(−1)e^(−2jkl) = 1 has exact roots,
+quarter waves f_n = (2n−1)v/4l with Q = π(n−½)/ln(1/Γ) for R > Z0, half waves f_n = nv/2l
+with Q = πn/ln(1/|Γ|) for R < Z0. Measured at R = 5000 and 1 Ω, three modes each (1 mm
+tets, order 2): f within 2.3e-7, Q within 4.6e-5, Q_ext within 2.8e-6.
+
+Not yet: S-parameters as operator series, port symbols in the view, a wave port's
 `Target` (modes far from the default ranking) and the adaptive (reduced-order) sweep.

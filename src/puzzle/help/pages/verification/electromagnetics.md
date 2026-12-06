@@ -293,6 +293,16 @@ A lumped port across each end, plate to plate, closed by R = Z0 (75.32 Ω):
 - A modulated Gaussian pulse (5 GHz, 0.1 ns) on the matched line, 2 ps steps to 1 ns:
   the far port's voltage equals the near one's delayed by l√εr/c within 1.5e-3 of its
   peak (held to 2e-3).
+- Eigenmodes with the far end shorted and the near port a resistor R (ports in an
+  eigenmode study load the modes, nothing driven). The round trip Γ(−1)exp(−2jkl) = 1,
+  Γ = (R − Z0)/(R + Z0), has exact complex roots, with v = c/√εr:
+
+$$R > Z_0: \quad f_n = \frac{(2n-1) v}{4 l}, \quad Q_n = \frac{\pi (n - 1/2)}{\ln(1/\Gamma)}; \qquad R < Z_0: \quad f_n = \frac{n v}{2 l}, \quad Q_n = \frac{\pi n}{\ln(1/|\Gamma|)}$$
+
+  Measured at R = 5000 Ω (quarter waves, Q 52 to 261) and 1 Ω (half waves, Q 118 to
+  355), three modes each: f within 2.3e-7 (held to 5e-7), Q within 4.6e-5 (held to
+  1e-4) and the port's external Q within 2.8e-6 (held to 5e-6). The walls are perfect,
+  so the port's Q is the whole Q.
 
 ## A rectangular waveguide through wave ports
 

@@ -119,12 +119,17 @@ class ModesPanel(QWidget):
             except Exception as exc:
                 self.note.setText(f"This run's modes can't be read: {exc}")
         rows = self.found["modes"]
+        ports = list(dict.fromkeys(p for m in rows for p in m.get("port_q", {})))
+        self.modes.setColumnCount(len(MODES) + len(ports))
+        self.modes.setHorizontalHeaderLabels([*MODES, *(f"Port {p} Q" for p in ports)])
         self.modes.setVisible(bool(rows))
         self.modes.setRowCount(len(rows))
         for r, m in enumerate(rows):
             q = m["quality_factor"]
+            own = m.get("port_q", {})
             cells = [str(m["mode"]), frequency_text(m["frequency_hz"]),
-                     "" if q is None else f"{q:.6g}"]  # fmt: skip
+                     "" if q is None else f"{q:.6g}",
+                     *(f"{own[p]:.6g}" if p in own else "" for p in ports)]  # fmt: skip
             for c, text in enumerate(cells):
                 self.modes.setItem(r, c, QTableWidgetItem(text))
         self.modes.resizeColumnsToContents()
@@ -198,9 +203,14 @@ class ModesPanel(QWidget):
             return None
         with open(path, "w", newline="", encoding="utf-8") as f:
             out = csv.writer(f)
-            out.writerow(["Mode", "Frequency (Hz)", "Quality factor"])
-            for m in self.found["modes"]:
-                out.writerow([m["mode"], m["frequency_hz"], m["quality_factor"]])
+            rows = self.found["modes"]
+            ports = list(dict.fromkeys(p for m in rows for p in m.get("port_q", {})))
+            out.writerow(["Mode", "Frequency (Hz)", "Quality factor",
+                          *(f"Port {p} external Q" for p in ports)])  # fmt: skip
+            for m in rows:
+                own = m.get("port_q", {})
+                out.writerow([m["mode"], m["frequency_hz"], m["quality_factor"],
+                              *(own.get(p, "") for p in ports)])  # fmt: skip
             for name, matrix in self.found["matrices"].items():
                 out.writerow([])
                 out.writerow([f"{NAMES.get(name, name)} ({matrix['unit']})"])

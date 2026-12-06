@@ -41,8 +41,14 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
   (default z; global, or a Cartesian system's axes). Palace makes it a sheet of
   resistance R w / l. Each excited port is solved on its own: excite every port for the
   whole S matrix (needed for a Touchstone file); excite one for S11, S21... A port with
-  R = 0 is refused: a short is a `perfect_conductor`. Ports are refused in a `modal`
-  step for now.
+  R = 0 is refused: a short is a `perfect_conductor`.
+  - A `modal` step: a lumped port is a resistor loading the modes (`excited` is let
+    be: nothing is driven). Each mode's `quality_factor` then holds the port's loss,
+    and `port_quality_factor` gives each port's own external Q (components the port
+    numbers): the coupling of a resonator to its feed, Q_ext, beside the whole Q.
+    Benchmark: a line shorted at one end and closed by R at the other, its quarter- or
+    half-wave modes and Q against the exact round-trip roots (f within 2.3e-7, Q within
+    5e-5; `test_palace_ports.py`). Wave ports are refused in a `modal` step.
   - A `frequency_domain` step: a sweep, `frequencies` ("2e9, 5e9") or
     `start_frequency`/`end_frequency`/`points`/`spacing`, all Hz; `frames` (default
     20; 0 none) is how many frequencies keep their fields.
@@ -103,7 +109,8 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
 
 - One step per mode, its value the frequency (Hz); the global field `quality_factor`
   (10^9 and up for lossless walls); `electric_field` and `magnetic_flux_density` at the
-  nodes (each mode's shape: E at its peak, B a quarter period later).
+  nodes (each mode's shape: E at its peak, B a quarter period later); with lumped
+  ports, `port_quality_factor` per port (1/Q = 1/Q_walls + Σ 1/Q_ext).
 - Check: a closed rectangular box's modes f = c/2 √((m/a)² + (n/b)² + (p/d)²) came within
   0.014 %, copper walls' Q within 0.02 % of Pozar's formula
   (`tests/integration/test_palace.py`).
@@ -125,7 +132,8 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
 
 ## Reading them back
 
-`em_results` with the study's name: each mode's frequency (Hz) and quality factor, and
+`em_results` with the study's name: each mode's frequency (Hz) and quality factor
+(and `port_q`, each loading port's external Q), and
 matrices (the capacitance matrix in F, rows and columns by terminal in the order of the
 electric potential features; the inductance matrix in H by surface current in their
 order), and `s_parameters` for a sweep (`pairs`, `port_resistance`, per frequency `db`,

@@ -1,7 +1,9 @@
 """Palace's output as Puzzle's results (ADR 0111 step 3).
 
 `postpro/eig.csv` gives each mode's frequency and quality factor: a step per mode, its
-value the frequency (Hz), `quality_factor` a global field. The fields come from
+value the frequency (Hz), `quality_factor` a global field (all losses, a port's
+resistor's too), and with lumped ports `port_quality_factor` each port's external Q
+from `port-Q.csv` (components the port numbers). The fields come from
 `postpro/paraview/eigenmode/Cycle<k>/data.pvtu` (mode k): high-order Lagrange cells,
 each with its own copy of its points (Nédélec fields are discontinuous across
 materials), so every output point at a Puzzle node is matched by position and the
@@ -378,11 +380,22 @@ def _eigenmodes(workdir: Path, case: dict) -> Results:
         raise FileNotFoundError(f"no postpro/eig.csv in {workdir} (see solver.log)")
     known = np.load(workdir / "nodes.npz")
     rows = _table(table)[: case["modes"]]
+    external = {}  # mode -> [Q_ext of each lumped port], from port-Q.csv
+    ports = [str(k + 1) for k in range(len(case.get("ports", [])))]
+    if ports and (out / "port-Q.csv").exists():
+        names, q_rows = _columns(out / "port-Q.csv")
+        cols = _indexed(names, r"Q_extIDX")  # the kappa column's header isn't plain text
+        order = [cols[(int(i), None)] for i in ports if (int(i), None) in cols]
+        if len(order) == len(ports):
+            external = {int(r[0]): [r[k] for k in order] for r in q_rows}
     steps = []
     for row in rows:
         mode, f_ghz, q = int(row[0]), row[1], row[3]
         fields = {"quality_factor": Field("quality_factor", "global", [""], np.array([0]),
                                           np.array([[q]]))}  # fmt: skip
+        if mode in external:
+            fields["port_quality_factor"] = _global("port_quality_factor", ports,
+                                                    external[mode])  # fmt: skip
         grid_path = out / "paraview" / "eigenmode" / f"Cycle{mode:06d}" / "data.pvtu"
         if grid_path.exists():
             grid = pv.read(grid_path)

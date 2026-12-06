@@ -45,6 +45,17 @@ def test_modes_give_frequency_and_quality_factor(tmp_path):
     ]
 
 
+def test_a_port_loading_the_modes_gives_its_own_q(tmp_path):
+    fields = {
+        "quality_factor": _global("quality_factor", [""], [52.1]),
+        "port_quality_factor": _global("port_quality_factor", ["1", "2"], [80.0, 150.0]),
+    }
+    got = modes(_stored(tmp_path, Results("palace", [StepResult(1, "modal", 2.5e9, mode=1,
+                                                                fields=fields)])))  # fmt: skip
+    assert got == [{"mode": 1, "frequency_hz": 2.5e9, "quality_factor": 52.1,
+                    "port_q": {"1": 80.0, "2": 150.0}}]  # fmt: skip
+
+
 def test_a_structural_mode_has_no_quality_factor():
     results = Results("calculix", [StepResult(1, "modal", 123.4, mode=1)])
     assert modes(results) == [{"mode": 1, "frequency_hz": 123.4, "quality_factor": None}]

@@ -2,7 +2,8 @@
 `em_results` show.
 
 Modes are the run's modal steps: each one's frequency, and its quality factor where the
-solver gives one (Palace's eigenmodes; a structural mode has none). Matrices are global
+solver gives one (Palace's eigenmodes; a structural mode has none), and the external Q
+of each lumped port loading them. Matrices are global
 fields holding a square matrix row by row, components named `<row>-<column>` from 1:
 Palace's Maxwell capacitance matrix (F) between its terminals and its inductance
 matrix (H) between its surface currents. S-parameters are a frequency-domain run's
@@ -18,15 +19,20 @@ MATRICES = {"capacitance": "F", "inductance": "H"}  # field -> SI unit
 
 
 def modes(results) -> list[dict]:
-    """One row per modal step: its mode number, frequency (Hz) and quality factor."""
+    """One row per modal step: its mode number, frequency (Hz) and quality factor, and
+    with lumped ports loading the modes each port's external Q (`port_q`, by port)."""
     rows = []
     for k, step in enumerate((s for s in results.steps if s.kind == "modal"), start=1):
         q = step.fields.get("quality_factor")
+        ports = step.fields.get("port_quality_factor")
         rows.append({
             "mode": step.mode or k,
             "frequency_hz": float(step.value),
             "quality_factor": float(q.values[0, 0]) if q is not None else None,
         })  # fmt: skip
+        if ports is not None:
+            rows[-1]["port_q"] = {c: float(v) for c, v in
+                                  zip(ports.components, ports.values[0], strict=True)}  # fmt: skip
     return rows
 
 
