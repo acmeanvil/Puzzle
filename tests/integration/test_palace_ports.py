@@ -24,7 +24,13 @@ its phase within 1.3e-6 degrees of -beta l at 2, 5 and 8 GHz, the input impedanc
 7e-7 of Z0; shorted |S11| 0 dB within 4e-8 dB, its phase within 8.5e-6 degrees; the
 pulse at the far port equal to the near one's delayed by l/v within 1.5e-3 of its peak
 (2 ps steps); the loaded line's first three modes at R = 5000 and 1 ohm, f within 2.3e-7,
-Q within 4.6e-5, the port's external Q within 2.8e-6 of the closed form.
+Q within 4.6e-5, the port's external Q within 2.8e-6 of the closed form. The equivalent
+circuit from an adaptive sweep (tolerance 1e-6, 1 to 8 GHz), reduced onto its ports:
+shorted, 15 nodes, within 3.9e-7 of j Z0 tan(beta l); both ends to ports, 24 nodes,
+the Y matrix within 3.7e-7 (away from the half and quarter waves, where Y or Z passes
+through zero); its SPICE netlist read back within 1.5e-12. Run once in ngspice 41
+(2026-12-06, an AC analysis driving port 1 with 1 A): Z11 and Z21 within 1e-9 to 6e-7 of
+the line's from 1.5 to 8.5 GHz.
 """
 
 import cmath
@@ -68,7 +74,7 @@ def _beta(f: float) -> float:
     return 2 * math.pi * f * math.sqrt(EPS_R) / C0
 
 
-def _line(tmp_path, solver, end: str, step: SolveStep, r: float = Z0):
+def _line(tmp_path, solver, end: str, step: SolveStep, r: float = Z0, settings=None):
     path = tmp_path / "line.step"
     with gmsh_session("line"):
         gmsh.model.occ.addBox(0, 0, 0, LENGTH, WIDTH, GAP)
@@ -103,7 +109,8 @@ def _line(tmp_path, solver, end: str, step: SolveStep, r: float = Z0):
         materials=[MaterialAssignment(material=air.id, selection="Line/Air")],
         physics=[Physics(type="electromagnetic_waves", features=features)],
     ))  # fmt: skip
-    study = p.add(Study(name="Ports", component=comp.id, solver=solver, steps=[step]))
+    study = p.add(Study(name="Ports", component=comp.id, solver=solver, steps=[step],
+                        solver_settings={solver: settings} if settings else {}))  # fmt: skip
     return run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=1800)
 
 
@@ -222,3 +229,68 @@ def test_a_port_loads_the_modes_of_a_resonant_line(tmp_path, solver, r):
         assert got_q == pytest.approx(q, rel=1e-4)
         assert port_q.components == ["1"]
         assert port_q.values[0, 0] == pytest.approx(q, rel=5e-6)
+
+
+BAND = [1e9 + k * 0.25e9 for k in range(29)]  # 1 to 8 GHz
+
+
+def _from_netlist(text: str, nodes: list[str]) -> dict:
+    """The nodal matrices a SPICE netlist's C, R and L branches make (a reader for the
+    writer's own output: two nodes and a value per line)."""
+    n = len(nodes)
+    index = {v: k for k, v in enumerate(nodes)}
+    mats = {"C": np.zeros((n, n)), "G": np.zeros((n, n)), "Linv": np.zeros((n, n))}
+    for line in text.splitlines():
+        if not line or line[0] not in "CRL":
+            continue
+        name, a, b, value = line.split()
+        key, y = {"C": ("C", float(value)), "R": ("G", 1 / float(value)),
+                  "L": ("Linv", 1 / float(value))}[name[0]]  # fmt: skip
+        i, j = index[a], index.get(b)
+        mats[key][i, i] += y
+        if j is not None:
+            mats[key][j, j] += y
+            mats[key][i, j] -= y
+            mats[key][j, i] -= y
+    return mats | {"ports": [int(v[1:]) for v in nodes if v.startswith("p")]}
+
+
+@palace
+@pytest.mark.parametrize("end", ["short", "both"])
+def test_an_equivalent_circuit_has_the_lines_admittance(tmp_path, solver, end):
+    """Palace's circuit from the adaptive sweep's reduced model, its port loads taken
+    out: eliminating the internal nodes gives the structure's admittance between its
+    ports, which for the line is exact. Shorted at the far end, Z_in = j Z0 tan(beta l);
+    open at both ends to their ports, Y11 = Y22 = -j cot(beta l) / Z0 and
+    Y12 = Y21 = j csc(beta l) / Z0. The SPICE netlist read back gives the same."""
+    from puzzle.post.em_results import circuit, circuit_admittance, spice
+
+    step = SolveStep(type="frequency_domain", settings={
+        "frequencies": ", ".join(f"{f:g}" for f in BAND), "frames": 0})  # fmt: skip
+    run = _line(tmp_path, solver, end, step,
+                settings={"adaptive_tolerance": 1e-6, "circuit_synthesis": True})  # fmt: skip
+    circ = circuit(run.results)
+    assert circ["ports"] == ([1] if end == "short" else [1, 2]) and circ["growing"] == 0
+    count, text = spice(circ)
+    back = _from_netlist(text, circ["nodes"])
+    worst = worst_netlist = 0.0
+    for f in BAND:
+        t = _beta(f) * LENGTH
+        if abs(math.sin(t)) < 0.05 or abs(math.cos(t)) < 0.05:
+            continue  # by a half or quarter wave Y or Z passes through zero
+        if end == "short":
+            want = np.array([[1 / (1j * Z0 * math.tan(t))]])
+        else:
+            y11, y12 = -1j / (Z0 * math.tan(t)), 1j / (Z0 * math.sin(t))
+            want = np.array([[y11, y12], [y12, y11]])
+        got = circuit_admittance(circ, f)
+        worst = max(worst, float(np.max(np.abs(got - want)) / np.max(np.abs(want))))
+        netlist = circuit_admittance(back, f)
+        worst_netlist = max(worst_netlist,
+                            float(np.max(np.abs(netlist - got)) / np.max(np.abs(got))))  # fmt: skip
+    print(
+        f"palace circuit, {end}: {len(circ['nodes'])} nodes, {count} elements; admittance "
+        f"within {worst:.2e} of the line's, the netlist within {worst_netlist:.2e}"
+    )
+    assert worst < 1e-6
+    assert worst_netlist < 5e-12

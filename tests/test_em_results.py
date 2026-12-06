@@ -151,6 +151,47 @@ def test_wave_ports_are_written_against_their_own_modes():
     assert "! Port impedance (ohm) 1: 584 2: 584" in text
 
 
+def _series_lc(l_h: float, c_f: float) -> Results:
+    """A one-port circuit as Palace's reader stores it: an inductor from the port p1 to
+    an internal node n1, a capacitor from n1 to ground."""
+    nodes = ["p1", "n1"]
+    comps = [f"{a}-{b}" for a in nodes for b in nodes]
+    fields = {
+        "circuit_capacitance": _global("circuit_capacitance", comps, [0, 0, 0, c_f]),
+        "circuit_inverse_inductance": _global(
+            "circuit_inverse_inductance", comps, [1 / l_h, -1 / l_h, -1 / l_h, 1 / l_h]),
+        "circuit_conductance": _global("circuit_conductance", comps, [0, 0, 0, 0]),
+        "circuit_growing": _global("circuit_growing", [""], [0]),
+    }  # fmt: skip
+    return Results("palace", [StepResult(1, "frequency_domain", 1e9, fields=fields)])
+
+
+def test_an_equivalent_circuit_is_reduced_onto_its_ports(tmp_path):
+    from puzzle.post.em_results import circuit, circuit_admittance
+
+    l_h, c_f = 2e-9, 3e-12
+    circ = circuit(_stored(tmp_path, _series_lc(l_h, c_f)))
+    assert circ["nodes"] == ["p1", "n1"] and circ["ports"] == [1] and circ["growing"] == 0
+    for f in (1e9, 2.05e9, 5e9):
+        w = 2 * np.pi * f
+        want = 1 / (1j * w * l_h + 1 / (1j * w * c_f))
+        assert circuit_admittance(circ, f)[0, 0] == pytest.approx(want, rel=1e-12)
+    assert summary(_series_lc(l_h, c_f))["circuit"] == {
+        "ports": [1], "nodes": 2, "elements": 2, "growing_roots": 0,
+        "export": "export(format='spice')"}  # fmt: skip
+
+
+def test_an_equivalent_circuit_is_written_as_a_spice_subcircuit():
+    from puzzle.post.em_results import circuit, spice
+
+    count, text = spice(circuit(_series_lc(2e-9, 3e-12)))
+    lines = text.splitlines()
+    assert count == 2 and ".SUBCKT puzzle_circuit p1" in lines
+    assert lines[-1] == ".ENDS puzzle_circuit"
+    assert "C1 n1 0 3e-12" in lines  # the diagonal's row sum: to ground
+    assert "L2 p1 n1 2e-09" in lines  # -(-1/L) between the nodes, as L
+
+
 def test_a_lumped_and_a_wave_port_take_version_2():
     s = {8e9: {"1-1": 0.1 + 0j, "2-1": 0.5j, "1-2": 0.5j, "2-2": 0.2 + 0j}}
     _, text = touchstone(_sweep(s, [75.0], {"2": 400.0}))

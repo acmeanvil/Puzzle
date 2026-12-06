@@ -1049,6 +1049,70 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
             "analyses": completeness(found),
         }
 
+    @tool(
+        description="Nuclear data libraries for radiation transport (ADR 0112): each one's role, "
+        "whether it is installed here (size, entries, where), how to install it (the IAEA's "
+        "FENDL-3.2c and IRDFF-II only as files the user downloads in a browser), its terms and "
+        "what to cite. With `library`, whether `nuclides` (Fe56, U235) and elements (Fe: its "
+        "nuclides there, or C0 for natural carbon) are in it, or a `material`'s whole "
+        "composition (a project material's name or a library key). The libraries are the "
+        "user's: agents read them, never install or remove them."
+    )
+    @guarded
+    def nuclear_data(
+        library: str = "", nuclides: list[str] | None = None, material: str = ""
+    ) -> dict[str, Any]:
+        from puzzle import nuclear_data as nd
+        from puzzle.materials import library_keys, library_material
+        from puzzle.model.schema import Material
+
+        def describe(lib):
+            e = nd.get(lib.id)
+            command = f"puzzle nuclear-data install {lib.id}"
+            how = {
+                "download": command,
+                "files": f"download from {lib.page}: {'; '.join(lib.files)}; then "
+                f"{command} --from FILE...",
+                "per_nuclide": f"{command} --nuclides Fe56,...",
+            }
+            return {"id": lib.id, "title": lib.title, "role": lib.role,
+                    "installed": e is not None, "install": how[lib.source],
+                    "gigabytes": round(e.bytes / 1e9, 2) if e else None,
+                    "entries": e.counts if e else None, "nuclides": e.nuclides if e else None,
+                    "temperatures_K": list(lib.temperatures), "terms": lib.terms,
+                    "acknowledge": lib.acknowledge, "cite": lib.cite}  # fmt: skip
+
+        try:
+            if not library:
+                return {"root": str(nd.root()),
+                        "libraries": [describe(lib) for lib in nd.LIBRARIES.values()]}  # fmt: skip
+            lib = nd.library(library)
+            names = list(nuclides or [])
+            if material:
+                s = session()
+                found = next((m for m in s.project.of_type(Material) if m.name == material), None)
+                if found is None and material in library_keys():
+                    found = library_material(material)
+                if found is None:
+                    raise PuzzleError(f"no material '{material}' in the project or library",
+                                      code="not_found")  # fmt: skip
+                if found.composition is None:
+                    raise PuzzleError(f"{found.name} has no composition (its builder's "
+                                      f"Composition tab)", code="incomplete_material")  # fmt: skip
+                names += list(found.composition.fractions)
+            out = describe(lib)  # an unknown library raised NuclearDataError above
+            if names:
+                if nd.get(lib.id) is None:
+                    raise PuzzleError(f"{lib.id} isn't installed here: {out['install']}",
+                                      code="nuclear_data_missing")  # fmt: skip
+                out["coverage"] = nd.coverage(lib.id, names)
+            return out
+        except nd.NuclearDataError as exc:
+            known = str(exc).startswith("no nuclear data library")
+            raise PuzzleError(str(exc), code="not_found" if known else "nuclear_data_missing") from None
+        except ValueError as exc:  # a name that is neither an element nor a nuclide
+            raise PuzzleError(str(exc), code="invalid") from None
+
     @tool(description="Consistency problems of the project, each with a code.")
     @guarded
     def problems() -> list[dict[str, Any]]:
@@ -2566,7 +2630,9 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         "the order of the electric potential features); for a frequency sweep through "
         "lumped or wave ports, `s_parameters`: pairs 'i-j' (port i answering, j excited), "
         "each frequency's |S| in dB, phase in degrees, input impedance [R, X] per excited "
-        "port and wave ports' impedance Z_PV."
+        "port and wave ports' impedance Z_PV; with Palace's equivalent circuit, `circuit`: "
+        "its ports, nodes, elements and growing_roots (0 = stable), written by "
+        "export(format='spice')."
     )
     @guarded
     def em_results(study: str) -> dict[str, Any]:

@@ -220,7 +220,7 @@ how far a run is from the exact answer, per element (Zienkiewicz–Zhu; ADR 0066
 
 results for other software: ParaView, point clouds, CAD.
 
-`puzzle export [-h] (--study STUDY | --run RUN) [--format {abaqus_displacement,abaqus_inp,cgns,deformed_step,deformed_stl,ensight,exodus,gltf,lorentz_cloud,morphed_step,nastran,paraview,point_cloud,tecplot,touchstone,unv,vtkhdf,wall_cloud}] [--step STEP] [--quantity QUANTITY] [--selection SELECTION] [--scale SCALE] [--compensate] [--units {si,display}] [--axes AXES] project output`
+`puzzle export [-h] (--study STUDY | --run RUN) [--format {abaqus_displacement,abaqus_inp,cgns,deformed_step,deformed_stl,ensight,exodus,gltf,lorentz_cloud,morphed_step,nastran,paraview,point_cloud,spice,tecplot,touchstone,unv,vtkhdf,wall_cloud}] [--step STEP] [--quantity QUANTITY] [--selection SELECTION] [--scale SCALE] [--compensate] [--units {si,display}] [--axes AXES] project output`
 
 | Argument | What |
 | --- | --- |
@@ -228,7 +228,7 @@ results for other software: ParaView, point clouds, CAD.
 | `--study` | the study's latest run |
 | `--run` | a run id (from `puzzle runs`) |
 | `output` | the file to write (its suffix is set) |
-| `--format` | paraview: ParaView (.pvd + .vtu); point_cloud: Point cloud (.csv: x, y, z, values); deformed_stl: Deformed shape (.stl); deformed_step: Deformed shape (.step, AP242 tessellated); exodus: Exodus II (.exo); vtkhdf: VTKHDF (.vtkhdf); unv: I-DEAS universal file (.unv); ensight: EnSight Gold (.case); cgns: CGNS (.cgns, HDF5); tecplot: Tecplot ASCII (.dat); wall_cloud: Wall quantities (.csv: x, y, z, values); nastran: Nastran bulk data and punch results (.bdf + .pch); abaqus_inp: Abaqus/CalculiX mesh and temperatures (.inp); abaqus_displacement: Abaqus/CalculiX mesh and displacements as *BOUNDARY (.inp); gltf: glTF 3D picture (.glb); lorentz_cloud: Lorentz force density J × B (.csv point cloud); touchstone: Touchstone S-parameters (.sNp); morphed_step: Deformed shape (.step, morphed CAD) |
+| `--format` | paraview: ParaView (.pvd + .vtu); point_cloud: Point cloud (.csv: x, y, z, values); deformed_stl: Deformed shape (.stl); deformed_step: Deformed shape (.step, AP242 tessellated); exodus: Exodus II (.exo); vtkhdf: VTKHDF (.vtkhdf); unv: I-DEAS universal file (.unv); ensight: EnSight Gold (.case); cgns: CGNS (.cgns, HDF5); tecplot: Tecplot ASCII (.dat); wall_cloud: Wall quantities (.csv: x, y, z, values); nastran: Nastran bulk data and punch results (.bdf + .pch); abaqus_inp: Abaqus/CalculiX mesh and temperatures (.inp); abaqus_displacement: Abaqus/CalculiX mesh and displacements as *BOUNDARY (.inp); gltf: glTF 3D picture (.glb); lorentz_cloud: Lorentz force density J × B (.csv point cloud); touchstone: Touchstone S-parameters (.sNp); spice: Equivalent circuit (SPICE .cir); morphed_step: Deformed shape (.step, morphed CAD) |
 | `--step` | which step (0 first, -1 last) |
 | `--quantity` | point cloud: a result key, e.g. stress:von_mises |
 | `--selection` | point cloud: only this selection's nodes |

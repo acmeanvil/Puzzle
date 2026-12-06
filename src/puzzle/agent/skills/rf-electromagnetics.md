@@ -62,6 +62,21 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
     `adaptive_sweep`: raise the samples or loosen the tolerance. Benchmark: the
     WR-90 slab at 41 frequencies, 13 + 6 full solves instead of 82, within 7e-9 of full
     solves between its samples, 45 s against 143 s (`test_palace_wave_ports.py`).
+  - An equivalent circuit for a circuit simulator: with the adaptive sweep on, the
+    Palace setting `circuit_synthesis` true (Equivalent circuit) has Palace turn the
+    reduced model into nodal C, L⁻¹ and R⁻¹ matrices whose first nodes are the ports'
+    voltages (`p1`, `p2`, ...; `n<k>` internal), stored with each port's own resistor
+    taken out, so the circuit is the structure alone and the simulator closes the
+    ports. Lumped ports only (wave ports refused: Palace adds states for their
+    frequency dependence, not benchmarked). `em_results` gives its size, ports and
+    `growing_roots` (0 = stable; above 0 the run warns `circuit_unstable`: right in an
+    AC analysis, runs away in a transient one); `export(format="spice")` writes a
+    `.SUBCKT puzzle_circuit p1 p2 ...` of C, R and L branches, values possibly negative,
+    every digit kept (the elimination of internal nodes magnifies rounding). Use it in
+    an AC analysis; a DC operating point may warn about a missing pivot. Benchmark: the
+    parallel-plate line shorted (Z_in = j Z0 tan βl) and open to two ports (its Y
+    matrix), the circuit reduced onto its ports within 3.9e-7, the netlist in ngspice
+    within 6e-7 (`test_palace_ports.py`).
   - A `transient` step: `time_step`, `end_time` (s); `excitation` the pulse's shape
     (`modulated_gaussian`, `gaussian`, `differentiated_gaussian`, `sinusoidal`, `ramp`,
     `smooth_step`), `excitation_frequency` (Hz: modulated and sinusoidal) and

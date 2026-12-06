@@ -370,6 +370,13 @@ Above 0, a frequency sweep solves the full model at as few frequencies as it nee
 
 The most full solves the adaptive sweep takes per excited port if its tolerance isn't met first.
 
+<!-- key: setting:palace:circuit_synthesis -->
+### Equivalent circuit
+
+`circuit_synthesis`, the solver's `Solver.Driven.AdaptiveCircuitSynthesis`; a bool; default False; for frequency_domain.
+
+Turn the adaptive sweep's reduced model into a circuit of capacitances, inductances and resistances whose first nodes are the ports, for a circuit simulator. Needs the adaptive sweep.
+
 <!-- key: setting:pynite -->
 ## PyNite
 

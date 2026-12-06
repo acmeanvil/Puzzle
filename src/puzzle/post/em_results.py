@@ -8,7 +8,10 @@ fields holding a square matrix row by row, components named `<row>-<column>` fro
 Palace's Maxwell capacitance matrix (F) between its terminals and its inductance
 matrix (H) between its surface currents. S-parameters are a frequency-domain run's
 through lumped or wave ports (ADR 0111 step 5): |S| in dB and phase per pair and frequency, and a
-Touchstone file of them (the Touchstone export, the panel's Export Touchstone…).
+Touchstone file of them (the Touchstone export, the panel's Export Touchstone…). An
+equivalent circuit is Palace's circuit synthesis from an adaptive sweep (lumped ports):
+`circuit`, `circuit_admittance` between the ports at a frequency, and `spice` (the SPICE
+export).
 """
 
 from __future__ import annotations
@@ -145,9 +148,81 @@ def touchstone(results) -> tuple[int, str]:
     return n, "\n".join(lines) + "\n"
 
 
+def circuit(results) -> dict:
+    """A frequency-domain run's equivalent circuit (Palace's circuit synthesis): node
+    names (`p<k>` the ports, `n<k>` internal), the nodal matrices `C` (F), `Linv` (1/H)
+    and `G` (S) as numpy arrays, the port numbers, and `growing` (Palace's count of the
+    circuit's own roots that grow in time; 0 is stable). Empty when the run has none."""
+    import numpy as np
+
+    step = next((s for s in results.steps if "circuit_capacitance" in s.fields), None)
+    if step is None:
+        return {}
+    comps = step.fields["circuit_capacitance"].components
+    n = isqrt(len(comps))
+    nodes = [c.split("-")[1] for c in comps[:n]]
+    out = {"nodes": nodes, "ports": [int(v[1:]) for v in nodes if v.startswith("p")]}
+    for key, short in (("circuit_capacitance", "C"), ("circuit_inverse_inductance", "Linv"),
+                       ("circuit_conductance", "G")):  # fmt: skip
+        out[short] = np.asarray(step.fields[key].values[0], float).reshape(n, n)
+    g = step.fields.get("circuit_growing")
+    out["growing"] = int(g.values[0, 0]) if g is not None else 0
+    return out
+
+
+def circuit_admittance(circ: dict, frequency: float):
+    """The circuit's admittance matrix between its ports at a frequency (Hz): the
+    internal nodes eliminated (a Schur complement), ports open. Rows and columns follow
+    `circ["ports"]`."""
+    import numpy as np
+
+    w = 2 * np.pi * frequency
+    y = 1j * w * circ["C"] + circ["Linv"] / (1j * w) + circ["G"]
+    p = len(circ["ports"])
+    a, b, c, d = y[:p, :p], y[:p, p:], y[p:, :p], y[p:, p:]
+    return a - b @ np.linalg.solve(d, c) if len(d) else a
+
+
+def spice(circ: dict, name: str = "puzzle_circuit") -> tuple[int, str]:
+    """The circuit as a SPICE subcircuit: (elements, text). A nodal matrix M is
+    branches: -M_ij between nodes i and j, the row's sum from node i to ground. So C
+    gives capacitors, R⁻¹ resistors (R = 1/value) and L⁻¹ inductors (L = 1/value).
+    Values may be negative, as a reduced model's are: fine in an AC (small-signal)
+    analysis, which is what it is for. Values are written in full (the shortest text
+    that reads back as the same double) and only exact zeros left out: eliminating the
+    internal nodes magnifies rounding (12 digits put the line's port admittance 7e-9
+    off)."""
+    nodes = circ["nodes"]
+    lines = ["* Equivalent circuit written by Puzzle from Palace's reduced model",
+             f"* ports {' '.join(v for v in nodes if v.startswith('p'))}: each port's "
+             "voltage to ground (0); n<k> are internal nodes",
+             "* AC analysis: element values may be negative",
+             f".SUBCKT {name} " + " ".join(v for v in nodes if v.startswith("p"))]  # fmt: skip
+    count = 0
+    for letter, key, invert in (("C", "C", False), ("R", "G", True), ("L", "Linv", True)):
+        m = circ[key]
+        branches = [(i, j, -float(m[i, j])) for i in range(len(nodes))
+                    for j in range(i + 1, len(nodes))]  # fmt: skip
+        branches += [(i, None, float(m[i].sum())) for i in range(len(nodes))]
+        for i, j, value in branches:
+            if value == 0.0:
+                continue
+            count += 1
+            to = "0" if j is None else nodes[j]
+            v = 1.0 / value if invert else value
+            lines.append(f"{letter}{count} {nodes[i]} {to} {v!r}")  # reads back exactly
+    lines.append(f".ENDS {name}")
+    return count, "\n".join(lines) + "\n"
+
+
 def summary(results) -> dict:
     out = {"modes": modes(results), "matrices": matrices(results)}
     table = s_parameters(results)
     if table:
         out["s_parameters"] = table
+    circ = circuit(results)
+    if circ:
+        out["circuit"] = {"ports": circ["ports"], "nodes": len(circ["nodes"]),
+                          "elements": spice(circ)[0], "growing_roots": circ["growing"],
+                          "export": "export(format='spice')"}  # fmt: skip
     return out

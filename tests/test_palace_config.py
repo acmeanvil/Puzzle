@@ -95,6 +95,58 @@ def test_an_adaptive_sweep_is_written_only_when_asked():
         adaptive({"adaptive_tolerance": 1e-6}, 1)
 
 
+def test_an_equivalent_circuit_needs_the_adaptive_sweep():
+    from puzzle.adapters.palace.config import adaptive
+
+    on = {"adaptive_tolerance": 1e-6, "adaptive_samples": 20, "circuit_synthesis": True}
+    assert adaptive(on, 41)["AdaptiveCircuitSynthesis"] is True
+    with pytest.raises(InputError, match="adaptive sweep tolerance above 0"):
+        adaptive(on | {"adaptive_tolerance": 0.0}, 41)
+
+
+def _rom(path, names, matrix):
+    rows = [",".join(f"{n:>20}" for n in names)]
+    rows += [",".join(f"{v:+.17e}" for v in row) for row in matrix]
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def test_the_circuit_is_read_with_its_ports_first_and_their_loads_out(tmp_path):
+    """Palace's R⁻¹ holds each port's resistor (its `rom-portload-*`); the circuit kept
+    is the structure alone, ports first in their numbering, `p<k>` and `n<k>`."""
+    from puzzle.adapters.palace.output import circuit_fields
+
+    names = ["port_2_re", "sample_e1_s0_re", "port_1_re"]
+    c = np.diag([1.0, 2.0, 3.0])
+    _rom(tmp_path / "rom-C-re.csv", names, c)
+    _rom(tmp_path / "rom-Linv-re.csv", names, np.diag([4.0, 5.0, 6.0]))
+    _rom(tmp_path / "rom-Rinv-re.csv", names, np.diag([0.02, 0.0, 0.01]))
+    _rom(tmp_path / "rom-portload-port_1_re-Rinv-re.csv", names, np.diag([0.0, 0.0, 0.01]))
+    _rom(tmp_path / "rom-portload-port_2_re-Rinv-re.csv", names, np.diag([0.02, 0.0, 0.0]))
+    log = "Warning!\n3 of 9 synthesized-system eigenvalue estimates have Im{f} < 0, down to"
+    fields = circuit_fields(tmp_path, log)
+    cap = fields["circuit_capacitance"]
+    assert cap.components[:3] == ["p1-p1", "p1-p2", "p1-n1"]
+    assert list(cap.values[0]) == [3, 0, 0, 0, 1, 0, 0, 0, 2]  # port 1, port 2, internal
+    assert not fields["circuit_conductance"].values.any()  # the loads taken out
+    assert fields["circuit_growing"].values[0, 0] == 3
+
+
+def test_an_equivalent_circuit_with_wave_ports_is_refused():
+    from puzzle.adapters.palace.config import _ports_solve
+    from puzzle.model.schema import SolveStep
+
+    step = SolveStep(type="frequency_domain", settings={"frequencies": "8e9, 9e9"})
+    port = {"selection": "Port", "kind": "wave", "R": None, "excited": True,
+            "entry": {"Index": 1, "Attributes": [3], "Excitation": 1}}  # fmt: skip
+    on = {"adaptive_tolerance": 1e-6, "adaptive_samples": 20, "circuit_synthesis": True}
+    with pytest.raises(InputError, match="lumped ports only"):
+        _ports_solve("Driven", step, [port], {}, on)
+    assert (
+        "AdaptiveCircuitSynthesis"
+        not in _ports_solve("Driven", step, [port], {}, on | {"circuit_synthesis": False})["Driven"]
+    )
+
+
 def test_an_adaptive_sweeps_samples_are_read_from_the_log():
     from puzzle.adapters.palace.output import adaptive_summary
 

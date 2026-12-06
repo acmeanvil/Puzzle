@@ -162,6 +162,50 @@ def adaptive_summary(log: str) -> tuple[list[int], list[bool]]:
     return counts, met
 
 
+def _rom_matrix(path: Path) -> tuple[list[str], np.ndarray]:
+    """One of Palace's reduced-model matrices: its basis names and its rows."""
+    with path.open(encoding="utf-8") as f:
+        rows = [row for row in csv.reader(f) if row]
+    names = [n.strip() for n in rows[0] if n.strip()]
+    data = np.array([[float(x) for x in row if x.strip()] for row in rows[1:]], float)
+    return names, data.reshape(len(names), len(names))
+
+
+def circuit_fields(out: Path, log: str) -> dict:
+    """The circuit Palace synthesised from the adaptive sweep's reduced model (ADR 0111):
+    nodal matrices C (F), L⁻¹ (1/H) and R⁻¹ (S) whose first nodes are the ports' voltages
+    and the rest internal, Y(ω) = jωC + L⁻¹/(jω) + R⁻¹. Palace's R⁻¹ holds each port's
+    own resistor (`rom-portload-*`), taken out here so the circuit is the structure
+    alone and a circuit simulator closes the ports as it likes. Nodes are named `p<k>`
+    (port k) and `n<k>`; each matrix is a global field, components "<row>-<column>".
+    `circuit_growing`: how many of Palace's estimates of the circuit's own roots grow in
+    time (0: stable)."""
+    import re
+
+    if not (out / "rom-C-re.csv").exists():
+        return {}
+    names, c = _rom_matrix(out / "rom-C-re.csv")
+    _, linv = _rom_matrix(out / "rom-Linv-re.csv")
+    _, rinv = _rom_matrix(out / "rom-Rinv-re.csv")
+    for load in out.glob("rom-portload-*-Rinv-re.csv"):
+        rinv = rinv - _rom_matrix(load)[1]
+    ports = {k: int(m.group(1)) for k, n in enumerate(names)
+             if (m := re.fullmatch(r"port_(\d+)_re", n))}  # fmt: skip
+    order = sorted(ports, key=ports.get) + [k for k in range(len(names)) if k not in ports]
+    labels = [f"p{ports[k]}" for k in sorted(ports, key=ports.get)]
+    labels += [f"n{i}" for i in range(1, len(order) - len(labels) + 1)]
+    comps = [f"{a}-{b}" for a in labels for b in labels]
+    fields = {}
+    for key, m in (("circuit_capacitance", c), ("circuit_inverse_inductance", linv),
+                   ("circuit_conductance", rinv)):  # fmt: skip
+        fields[key] = _global(key, comps, m[np.ix_(order, order)].reshape(-1))
+    growing = re.search(r"(\d+) of \d+ synthesized-system eigenvalue estimates have Im\{f\} < 0",
+                        log)  # fmt: skip
+    fields["circuit_growing"] = _global("circuit_growing", [""],
+                                        [int(growing.group(1)) if growing else 0])  # fmt: skip
+    return fields
+
+
 def _driven(workdir: Path, case: dict) -> Results:
     """A step per frequency (Hz). `s_parameters` |S_ij| and `s_phase` (degrees), i the
     port answering and j the one excited (components "i-j"), from `port-S.csv`; the
@@ -207,8 +251,10 @@ def _driven(workdir: Path, case: dict) -> Results:
     shots = _snapshots(first if first.is_dir() else folder)
     sweep = {}  # an adaptive sweep's full solves per excited port and whether it converged
     log = workdir / "solver.log"
+    text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+    circuit = circuit_fields(out, text) if case.get("circuit") else {}
     if case.get("adaptive") and log.exists():
-        counts, met = adaptive_summary(log.read_text(encoding="utf-8", errors="replace"))
+        counts, met = adaptive_summary(text)
         if len(counts) == len(excited):
             ports_ = [str(j) for j in excited]
             sweep = {"adaptive_samples": _global("adaptive_samples", ports_, counts),
@@ -245,6 +291,8 @@ def _driven(workdir: Path, case: dict) -> Results:
             fields[key] = _global(key, [f"{i}-{j}" for i, j in keys], peak)
         fields.update(_energies(out, r, excited[0] if len(excited) > 1 else None))
         fields.update(sweep)
+        if r == 0:  # the circuit holds for the whole band: kept once, on the first step
+            fields.update(circuit)
         shot = next((p for t, p in shots if abs(t * 1e9 - f_hz) <= 1e-6 * f_hz), None)
         if shot is not None:
             fields.update(_wave_fields(shot, known, complex_=True))

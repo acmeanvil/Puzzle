@@ -22,7 +22,7 @@ order 3 and up, and 40 at order 1 (extrapolated as h², the error falling from 4
   an eigenmode study's highest mode against the mesh, once it is known (after the
   solve); `sizes`/`size_commands`: a size control per body at λ / `PER_WAVELENGTH`;
   `sweep_warnings`: an adaptive sweep that stopped at its sample cap short of its
-  tolerance.
+  tolerance, and an equivalent circuit with roots growing in time.
 
 Warnings never refuse a run (as the skin depth's).
 """
@@ -180,7 +180,23 @@ def mode_warnings(project: Project, study: Study, mesh, results) -> list[Warning
 def sweep_warnings(study: Study, results) -> list[Warning_]:
     """After an adaptive sweep (Palace's `adaptive_tolerance`): each excited port whose
     reduced model stopped at its sample cap before meeting the tolerance, whose S
-    between the samples is then only as good as the model got."""
+    between the samples is then only as good as the model got; and an equivalent circuit
+    some of whose own roots grow in time (Palace's estimate), which holds on the band in
+    an AC analysis but not in a transient circuit simulation."""
+    found = []
+    for step in results.steps:
+        growing = step.fields.get("circuit_growing")
+        if growing is not None and growing.values[0, 0] > 0:
+            found.append(Warning_(
+                "circuit_unstable", str(study.id),
+                f"{int(growing.values[0, 0])} of the equivalent circuit's own roots grow in "
+                "time: it matches the reduced model on the band (an AC analysis) but would "
+                "run away in a transient circuit simulation"))  # fmt: skip
+            break
+    return found + _sweep_short(study, results)
+
+
+def _sweep_short(study: Study, results) -> list[Warning_]:
     for step in results.steps:
         met = step.fields.get("adaptive_converged")
         if met is None:

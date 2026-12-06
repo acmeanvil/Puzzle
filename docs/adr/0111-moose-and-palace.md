@@ -732,5 +732,27 @@ solves for its two excitations (the second reuses the first's basis), every freq
 close to the ABCD solution as the full sweep, the reduced model within 7.0e-9 of full
 solves between its samples, 45 s against 143 s.
 
-Step 5 is complete for what was planned; circuit synthesis from the reduced model
-(Palace's `AdaptiveCircuitSynthesis`) and Floquet ports are later work.
+Step 5 is complete for what was planned; Floquet ports are later work.
+
+Circuit synthesis (2026-12-06, the maintainer: circuit synthesis next): the Palace
+setting `circuit_synthesis` (`AdaptiveCircuitSynthesis`; needs the adaptive sweep, else
+refused) has Palace print its reduced model as nodal matrices C, L⁻¹ and R⁻¹
+(`rom-*-re.csv`), Y(ω) = jωC + L⁻¹/(jω) + R⁻¹, the ports' voltages the first
+coordinates and the rest internal. Measured first: Palace's R⁻¹ holds each port's own
+resistor (`rom-portload-<port>-Rinv-re.csv`, 1/Z0 at that port's diagonal exactly), so
+the reader takes the loads out and keeps the structure alone, which is what a circuit
+simulator closing the ports with its own terminations needs; with the loads left in
+the shorted line's impedance came out 59 to 95 % off, without them within 3.9e-7.
+Stored as global fields on the first step (`circuit_capacitance`,
+`circuit_inverse_inductance`, `circuit_conductance`, components `<row>-<column>` by node
+`p<k>`/`n<k>`; `circuit_growing` from Palace's count of roots with Im f < 0, warned as
+`circuit_unstable`). `em_results.circuit`/`circuit_admittance` (the Schur complement onto
+the ports), the export `spice` (a `.SUBCKT`, a nodal matrix's off-diagonal −M_ij as a
+branch and its row sum to ground; values in full, since 12 digits put the reduced
+admittance 7e-9 off), MCP `em_results`' `circuit`. Lumped ports only: with wave ports
+Palace adds 108 states per port for their frequency dependence, and on the WR-90 guide
+reported 9 of its 15 roots growing, so they are refused until a benchmark settles them.
+Benchmark (`test_palace_ports.py`): the parallel-plate line shorted (j Z0 tan βl) and
+open to two ports (its Y matrix), within 3.9e-7 and 3.7e-7 over 1 to 8 GHz away from
+Y's and Z's zeros; the netlist read back within 1.5e-12; once in ngspice 41 (fetched
+for the check, not a dependency), Z11 and Z21 within 6e-7 of the line's.

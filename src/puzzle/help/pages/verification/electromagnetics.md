@@ -303,6 +303,18 @@ $$R > Z_0: \quad f_n = \frac{(2n-1) v}{4 l}, \quad Q_n = \frac{\pi (n - 1/2)}{\l
   355), three modes each: f within 2.3e-7 (held to 5e-7), Q within 4.6e-5 (held to
   1e-4) and the port's external Q within 2.8e-6 (held to 5e-6). The walls are perfect,
   so the port's Q is the whole Q.
+- The equivalent circuit Palace synthesises from an adaptive sweep (tolerance 1e-6, 29
+  frequencies from 1 to 8 GHz), its ports' resistors taken out and its internal nodes
+  eliminated, against the line itself. Shorted at the far end, Z_in = jZ0 tan βl;
+  open at both ends to their ports,
+
+$$Y_{11} = Y_{22} = \frac{-j \cot \beta l}{Z_0}, \qquad Y_{12} = Y_{21} = \frac{j \csc \beta l}{Z_0}$$
+
+  Measured: 15 and 24 nodes; the admittance within 3.9e-7 and 3.7e-7 of the line's
+  (held to 1e-6), away from the half and quarter waves where Y or Z passes through
+  zero; the SPICE netlist read back within 1.5e-12 of the circuit (held to 5e-12). Run
+  once in ngspice 41 (an AC analysis, 1 A into port 1), the netlist's Z11 and Z21 came
+  within 1e-9 to 6e-7 of the line's from 1.5 to 8.5 GHz.
 
 ## A rectangular waveguide through wave ports
 

@@ -126,6 +126,17 @@ it at 0 for the usual first mode.
   dielectric slab, 41 frequencies took 13 and 6 full solves for its two ports instead of
   82, agreed with full solves to 7e-9 between them, and ran in a third of the time. A run
   whose model reached the sample cap before its tolerance is warned.
+  With the adaptive sweep on and the Palace setting **Equivalent circuit** ticked, Palace
+  turns its reduced model into a circuit: capacitances, inductances and resistances
+  between a node per lumped port and a few internal nodes, the ports' own resistors
+  taken out so the circuit simulator closes the ports as it likes. Results → Export →
+  Export…, format Equivalent circuit (SPICE), writes it as a subcircuit
+  (`.SUBCKT puzzle_circuit p1 p2 …`) for an AC analysis; its element values may be
+  negative, as a reduced model's are, and a simulator's DC operating point may warn.
+  When some of the circuit's own roots grow in time the run says so: it still matches
+  on the band in an AC analysis but would run away in a transient one. Lumped ports
+  only. On a parallel-plate line the circuit gives the line's exact impedance and
+  admittance within 4e-7, and the exported netlist in ngspice within 6e-7.
 - A **transient** step sends a pulse in from the excited port (one only): `excitation`
   its shape (modulated Gaussian when made; Gaussian, differentiated Gaussian,
   sinusoidal, ramp, smooth step), `excitation_frequency` (Hz) and `excitation_width`

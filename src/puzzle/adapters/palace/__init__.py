@@ -80,6 +80,13 @@ class PalaceAdapter(SolverAdapter):
                 "if its tolerance isn't met first.",
                 power=True,
             ),
+            SolverSetting(
+                "circuit_synthesis", "Equivalent circuit", "Solver.Driven.AdaptiveCircuitSynthesis",
+                "bool", False, steps=frozenset({"frequency_domain"}),
+                description="Turn the adaptive sweep's reduced model into a circuit of "
+                "capacitances, inductances and resistances whose first nodes are the "
+                "ports, for a circuit simulator. Needs the adaptive sweep.",
+            ),
         ]  # fmt: skip
 
     def write_input(self, project: Project, study: Study, mesh: Mesh, workdir: Path,

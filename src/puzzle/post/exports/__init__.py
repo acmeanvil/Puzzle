@@ -171,6 +171,14 @@ EXPORTS = {
         "touchstone:write", options=frozenset(),
         physics=frozenset({EM}), needs="s_parameters",
     ),
+    "spice": Export(
+        "Equivalent circuit (SPICE .cir)", ".cir",
+        "the circuit Palace synthesised from an adaptive sweep's reduced model: "
+        "capacitors, resistors and inductors between the ports, internal nodes and "
+        "ground, as a subcircuit for a circuit simulator's AC analysis",
+        "spice:write", options=frozenset(),
+        physics=frozenset({EM}), needs="circuit_capacitance",
+    ),
     "morphed_step": Export(
         "Deformed shape (.step, morphed CAD)", ".step",
         "each solid part's CAD faces moved by u: real surfaces CAD can edit, one body per "

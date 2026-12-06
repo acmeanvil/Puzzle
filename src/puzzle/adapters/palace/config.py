@@ -17,7 +17,9 @@ its impedance Z_PV. Lumped and wave ports share one numbering. In a `modal` step
 lumped port is a resistor loading the modes, never excited: each mode's Q then holds
 its loss, and Palace gives each port's own external Q (`port-Q.csv`). With the solver
 setting `adaptive_tolerance` above 0 a `Driven` sweep is Palace's adaptive fast sweep
-(`adaptive`): full solves where it samples, the rest from a reduced model.
+(`adaptive`): full solves where it samples, the rest from a reduced model;
+`circuit_synthesis` has Palace turn that model into an equivalent circuit (lumped ports
+only), read by `output.circuit_fields`.
 """
 
 from __future__ import annotations
@@ -268,6 +270,10 @@ def adaptive(settings: dict, points: int) -> dict:
     for. Nothing written at 0, so a plain sweep's input is unchanged."""
     tol = float(settings.get("adaptive_tolerance", 0.0) or 0.0)
     if tol <= 0:
+        if settings.get("circuit_synthesis"):
+            raise InputError("an equivalent circuit is built from the adaptive sweep's "
+                             "reduced model: set the adaptive sweep tolerance above 0",
+                             code="invalid")  # fmt: skip
         return {}
     if points < 2:
         raise InputError("an adaptive sweep needs two frequencies or more: set the "
@@ -275,7 +281,10 @@ def adaptive(settings: dict, points: int) -> dict:
     samples = int(settings.get("adaptive_samples", 20))
     if samples < 2:
         raise InputError("an adaptive sweep takes two samples or more", code="invalid")
-    return {"AdaptiveTol": tol, "AdaptiveMaxSamples": samples}
+    out = {"AdaptiveTol": tol, "AdaptiveMaxSamples": samples}
+    if settings.get("circuit_synthesis"):
+        out["AdaptiveCircuitSynthesis"] = True
+    return out
 
 
 def _ports_solve(problem: str, step, ports: list[dict], case: dict,
@@ -310,6 +319,11 @@ def _ports_solve(problem: str, step, ports: list[dict], case: dict,
                                "SaveStep": every}]}  # fmt: skip
         driven |= adaptive(settings or {}, len(freqs))
         case["adaptive"] = "AdaptiveTol" in driven
+        case["circuit"] = bool(driven.get("AdaptiveCircuitSynthesis"))
+        if case["circuit"] and any(p["kind"] == "wave" for p in ports):
+            raise InputError("an equivalent circuit is written for lumped ports only: Palace "
+                             "models a wave port's frequency dependence with extra states, "
+                             "which aren't benchmarked here", code="unsupported")  # fmt: skip
         return {"Driven": driven, "Linear": linear}
     if len(excited) > 1:
         raise InputError("a transient study on Palace drives one port: set excited = 1 on "
@@ -419,9 +433,11 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
                 wall["Thickness"] = thickness
             boundaries.setdefault("Conductivity", []).append(wall)
 
-    if problem != "Driven" and float(settings.get("adaptive_tolerance", 0.0) or 0.0) > 0:
-        raise InputError("the adaptive sweep is a frequency-domain study's: set its "
-                         "tolerance to 0 here", code="unsupported")  # fmt: skip
+    if problem != "Driven" and (float(settings.get("adaptive_tolerance", 0.0) or 0.0) > 0
+                                or settings.get("circuit_synthesis")):  # fmt: skip
+        raise InputError("the adaptive sweep and its equivalent circuit are a "
+                         "frequency-domain study's: turn them off here",
+                         code="unsupported")  # fmt: skip
     solver: dict = {"Order": int(settings["order"])}
     case: dict = {"step": step.type, "problem": problem}
     if ports and problem == "Eigenmode":
