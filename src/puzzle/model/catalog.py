@@ -221,6 +221,20 @@ CATALOG: dict[str, list[FeatureSpec]] = {
         FeatureSpec("coil_end", "Coil current leaves"),
         FeatureSpec("magnetic_insulation", "Magnetic insulation (flux tangential)"),
         FeatureSpec("magnetic_symmetry", "Magnetic symmetry (flux normal)"),
+        # ADR 0111, Palace: a sheet of current across a face, I in the direction given
+        # (x, y, z), closing a circuit of magnetic insulation walls (perfect conductors);
+        # gives the inductance matrix between such sources. Thin conductors: traces,
+        # foils, sheet busbars.
+        FeatureSpec(
+            "surface_current",
+            "Surface current (a sheet of current)",
+            values={
+                "I": (1.0, "A"),
+                "x": (1.0, "dimensionless"),
+                "y": (0.0, "dimensionless"),
+                "z": (0.0, "dimensionless"),
+            },
+        ),
     ],
     # ADR 0111 step 4: direct currents in conductors (MOOSE), heating them through the
     # joule_heating coupling. A face left alone is insulated (no current across it).

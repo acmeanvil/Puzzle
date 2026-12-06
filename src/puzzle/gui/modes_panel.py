@@ -1,7 +1,7 @@
 """The Modes and matrices panel (ADR 0111, Window → Modes and matrices): for a run with
 modes, one row per mode with its frequency and quality factor (Palace's eigenmodes;
 structural modes have no Q); for a run with matrices, each matrix by terminal (Palace's
-capacitance). Read from the stored run (`post.em_results`), as MCP `em_results`."""
+capacitance and inductance). Read from the stored run (`post.em_results`), as MCP `em_results`."""
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from puzzle.gui.choices import run_label
 from puzzle.gui.theme import role
 
 MODES = ["Mode", "Frequency", "Quality factor"]
-WANTED = {"quality_factor", "capacitance"}
-NAMES = {"capacitance": "Capacitance"}
+WANTED = {"quality_factor", "capacitance", "inductance"}
+NAMES = {"capacitance": "Capacitance", "inductance": "Inductance"}
 
 
 def _table(headers) -> QTableWidget:

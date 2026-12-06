@@ -31,6 +31,7 @@ checked at the far end too.
 | Planar wire, winding, two-wire line | closed forms per metre | Elmer, FEniCSx | 1 % to 2 % | see the section |
 | TEAM Problem 7 | measured Bz | Elmer, FEniCSx | RMS 3.5 % of the largest | 2.6 % and 2.3 % RMS |
 | Rectangular cavity: modes, copper walls' Q | closed form; Pozar Eq. 6.46 | Palace | 2e-4; 1e-3 | +0.013 %; +0.017 % |
+| Shorted parallel-plate lines: inductance matrix | μ0 h l / w, no mutual | Palace | 1e-8; mutual 1e-9 of L | −1.3e-10; 0 |
 
 Each test runs on each solver installed (`tests/solvers.py` `over`) and skips the
 rest; a shoot-out skips unless both are there. FEniCSx tests marked `needs_petsc` skip
@@ -248,6 +249,25 @@ Eq. 6.46,
 $$Q_c = \frac{(k a d)^3 b \eta}{2 \pi^2 R_s} \frac{1}{2 a^3 b + 2 b d^3 + a^3 d + a d^3}$$
 
 with R_s = √(ωμ0/2σ): 17208.3 against 17205.3 (+0.017 %), held to 1e-3.
+
+## Shorted parallel-plate lines: inductance from surface currents
+
+Palace's magnetostatics (ADR 0111) is driven by sheets of current, not coil bodies:
+`tests/integration/test_palace_inductance.py` takes two parallel-plate lines, plates
+h = 1 mm apart and w = 5 mm wide, 20 and 30 mm long, 10 mm apart, the field between
+the plates the only region (the generic air, μr = 1), meshed at 1 mm with Palace's
+elements of order 2. Plates and the far ends are magnetic insulation (Palace's perfect
+conductor), the sides are left to the natural boundary, and each open end carries a
+surface current from one plate to the other: 3 A and 2 A. The field is then exactly
+uniform, B = μ0 I / w, and
+
+$$L = \frac{\mu_0 h l}{w}, \qquad W = \frac{1}{2} I^T M I$$
+
+with no mutual inductance between lines that share no field. Measured (2026-12-05):
+both inductances −1.3e-10 from the closed form (5.026548 and 7.539822 nH; held to
+1e-8), the mutual 0 (held below 1e-9 of L), the energy and B_y's median equal to the
+closed form's to seven digits. A shorted coax driven by Palace's radial sheet diverged,
+so a radial direction isn't written.
 
 ## See also
 

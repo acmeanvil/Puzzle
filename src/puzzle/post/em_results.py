@@ -4,14 +4,15 @@
 Modes are the run's modal steps: each one's frequency, and its quality factor where the
 solver gives one (Palace's eigenmodes; a structural mode has none). Matrices are global
 fields holding a square matrix row by row, components named `<row>-<column>` from 1:
-Palace's Maxwell capacitance matrix (F) between its terminals.
+Palace's Maxwell capacitance matrix (F) between its terminals and its inductance
+matrix (H) between its surface currents.
 """
 
 from __future__ import annotations
 
 from math import isqrt
 
-MATRICES = {"capacitance": "F"}  # field -> SI unit
+MATRICES = {"capacitance": "F", "inductance": "H"}  # field -> SI unit
 
 
 def modes(results) -> list[dict]:

@@ -62,7 +62,7 @@ jobs:
              {"solver": "opencourant", "envs": "dev calculix",
               "needs": "opencourant calculix", "select": "tests/integration/test_explicit.py"},
              {"solver": "palace", "envs": "dev", "image": "palace",
-              "needs": "palace", "select": "tests/integration/test_palace.py"},
+              "needs": "palace", "select": "tests/integration/test_palace.py tests/integration/test_palace_inductance.py"},
              {"solver": "moose", "envs": "dev calculix",
               "needs": "moose calculix", "select": "tests/integration/test_moose.py tests/integration/test_joule_heating.py tests/integration/test_press_fit.py tests/integration/test_hertz.py tests/integration/test_contact_results.py tests/integration/test_gap_conductance.py -k moose"},
              {"solver": "calculix_heavy", "envs": "dev calculix calculix-pardiso",

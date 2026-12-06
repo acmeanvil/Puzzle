@@ -4,9 +4,10 @@ A new physics, `electromagnetic_waves`, claimed only where benchmarked
 (`tests/integration/test_palace.py`): eigenmodes (`modal` steps, Palace's `Eigenmode`)
 of a cavity with perfectly conducting walls, conducting walls of finite conductivity
 (a quality factor from their surface impedance) and absorbing boundaries; materials by
-relative permittivity and permeability, loss tangent and conductivity. Driven and
-transient ports, electrostatic and magnetostatic matrices come with ADR 0111 steps 3
-and 5.
+relative permittivity and permeability, loss tangent and conductivity. Electrostatics
+(the capacitance matrix) and magnetostatics driven by sheets of current
+(`surface_current`, the inductance matrix; `tests/integration/test_palace_inductance.py`).
+Driven and transient ports come with ADR 0111 step 5.
 
 It runs from Puzzle's image (`containers/palace`, built from a pinned release) or a
 user's own install (`PUZZLE_PALACE_PATH`): `run.sh` runs `palace -np P config.json`,
@@ -33,6 +34,8 @@ class PalaceAdapter(SolverAdapter):
         physics={
             "electromagnetic_waves": frozenset({"modal"}),
             "electrostatics": frozenset({"stationary"}),
+            # ADR 0111: sheets of current (surface_current) and the inductance matrix
+            "magnetic_fields": frozenset({"stationary"}),
         },
         planned_physics={"electromagnetic_waves": frozenset({"frequency_domain", "transient"})},
         features=config.FEATURES,

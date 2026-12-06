@@ -104,7 +104,10 @@ bends.
 - **Magnetics and eddy currents**: static coils, time-harmonic and transient eddy
   currents, losses, coil resistance and inductance, on Elmer and FEniCSx. Check the
   mesh against the skin depth (Results → Optimise and check the mesh → Add a skin-depth
-  refinement).
+  refinement). On Palace instead: the inductance matrix between sheets of current
+  (Surface current on a face, its current and the direction it flows across), closing
+  circuits of Magnetic insulation faces (perfect conductors), for thin conductors such
+  as traces, foils and sheet busbars. Coils as bodies stay on Elmer and FEniCSx.
 - **Electric currents**: direct current in conductors (potential and ground on faces),
   on MOOSE, Elmer and FEniCSx, usually with heat transfer and the Joule heating
   coupling. Puzzle works out the current density J = −σ∇V from the potential, and the

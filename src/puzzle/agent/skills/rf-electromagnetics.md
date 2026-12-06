@@ -1,6 +1,6 @@
 ---
 name: rf-electromagnetics
-description: Palace: a cavity's eigenmodes, frequencies and Q, conducting and absorbing walls; electrostatic capacitance matrices; em_results (ADR 0111)
+description: Palace: a cavity's eigenmodes, frequencies and Q, conducting and absorbing walls; electrostatic capacitance matrices; inductance matrices from surface currents; em_results (ADR 0111)
 adr: 0111
 ---
 Read this before setting up a resonator, a cavity filter or anything at radio or
@@ -20,9 +20,23 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
   solutions at the potentials given, so `electric_potential`, `electric_field` and
   `electric_energy` match Elmer's and FEniCSx's (the capacitor benchmark: C within
   1e-9). No `surface_charge` on Palace (refused): use Elmer or FEniCSx for that.
-- Driven sweeps (S-parameters), ports, transients and magnetostatics on Palace are not
-  built yet: refused with code `unsupported`. (Palace's magnetostatics takes surface
-  currents only, not Puzzle's coil bodies.)
+- Magnetostatics on Palace (physics `magnetic_fields`, a `stationary` step, solver
+  `palace`): inductance between sheets of current, for thin conductors (traces, foils,
+  sheet busbars) where a coil body would be too thin to mesh. Model the space the field
+  fills (air between and around the conductors) as the body; the conductors' faces are
+  `magnetic_insulation` (Palace's perfect conductor: the flux stays tangential); each
+  source is a `surface_current` on a face closing the circuit, values `I` (A) and the
+  direction it flows across the face, `x`, `y`, `z` (global axes; dimensionless). The
+  face must let a uniform current flow straight across it, from one conductor to the
+  other (a rectangle); a radial sheet (a coax's end) isn't written. A face left alone
+  is magnetic symmetry (the flux crosses it normally). Results: `inductance` (the
+  matrix, H, by source in the order of the surface current features),
+  `magnetic_energy` (½ Iᵀ M I at the currents given) and `magnetic_flux_density`.
+  Benchmark: shorted parallel-plate lines, L = μ0 h l / w to 1.3e-10, no mutual
+  (`tests/integration/test_palace_inductance.py`). Coils as bodies (`coil_current`,
+  `stranded_coil`) are Elmer's and FEniCSx's: Palace refuses them.
+- Driven sweeps (S-parameters), ports and transients on Palace are not built yet:
+  refused with code `unsupported`.
 
 ## Model
 
@@ -55,7 +69,8 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
 
 `em_results` with the study's name: each mode's frequency (Hz) and quality factor, and
 matrices (the capacitance matrix in F, rows and columns by terminal in the order of the
-electric potential features). In the GUI: Window → Modes and matrices.
+electric potential features; the inductance matrix in H by surface current in their
+order). In the GUI: Window → Modes and matrices.
 
 ## Mistakes
 

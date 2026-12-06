@@ -219,10 +219,11 @@ Solve steps per job: 1.
 | --- | --- |
 | Electromagnetic waves | modal |
 | Electrostatics | stationary |
+| Magnetic fields | stationary |
 
 | Capability | Written |
 | --- | --- |
-| features | absorbing_boundary, electric_potential, ground, perfect_conductor, surface_impedance |
+| features | absorbing_boundary, electric_potential, ground, magnetic_insulation, magnetic_symmetry, perfect_conductor, surface_current, surface_impedance |
 | planned physics | electromagnetic_waves: frequency_domain, transient |
 | contacts | bonded_conformal |
 | dimensions | 3d |

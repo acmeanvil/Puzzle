@@ -397,12 +397,24 @@ Type `coil_end`, on a face selection. Written by Elmer, FEniCSx.
 <!-- key: feature:magnetic_insulation, feature:magnetic_fields:magnetic_insulation -->
 ### Magnetic insulation (flux tangential)
 
-Type `magnetic_insulation`, on a face selection. Written by Elmer, FEniCSx.
+Type `magnetic_insulation`, on a face selection. Written by Elmer, FEniCSx, Palace.
 
 <!-- key: feature:magnetic_symmetry, feature:magnetic_fields:magnetic_symmetry -->
 ### Magnetic symmetry (flux normal)
 
-Type `magnetic_symmetry`, on a face selection. Written by Elmer, FEniCSx.
+Type `magnetic_symmetry`, on a face selection. Written by Elmer, FEniCSx, Palace.
+
+<!-- key: feature:surface_current, feature:magnetic_fields:surface_current -->
+### Surface current (a sheet of current)
+
+Type `surface_current`, on a face selection. Written by Palace.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `I` | 1.0 | A |
+| `x` | 1.0 | dimensionless |
+| `y` | 0.0 | dimensionless |
+| `z` | 0.0 | dimensionless |
 
 <!-- key: physics:electric_currents -->
 ## Electric currents

@@ -369,6 +369,23 @@ matrices, Results → Result tools; F1 to the analyses guide) and MCP `em_result
 (`post/em_results.py`) list each mode's frequency and Q (any modal run) and the
 capacitance matrix, exported to CSV.
 
+**Step 3 continued (2026-12-05, the maintainer's choice of the two ways offered)**:
+magnetostatics on Palace as its own sources, a sheet of current, not Puzzle's coils. A
+`surface_current` feature (magnetic fields; `I` in A and the direction it flows across
+the face, `x`/`y`/`z`, global or a Cartesian system) is taken by Palace alone and
+refused elsewhere; `magnetic_insulation` faces are Palace's perfect conductors, faces
+left alone magnetic symmetry. Palace solves each source at its own unit current
+(`terminal-I.csv`) and writes the inductance matrix (`terminal-M.csv`); the reader sums
+B scaled by I_k / I_unit,k, the energy from ½ Iᵀ M I, and stores the matrix as the
+global field `inductance`. The linear solve is AMS + CG at 1e-8 (1e-12 diverged), and a
+log saying "did not converge" is refused (`solver_failed`). Palace's radial "+R"
+direction on a coax's end diverged at both tolerances (a uniform |K| on an annulus isn't
+divergence-free), so it isn't written; coils as bodies stay on Elmer and FEniCSx.
+Benchmark `tests/integration/test_palace_inductance.py`: two shorted parallel-plate
+lines in one run, L = μ0 h l / w on the diagonal to −1.3e-10, the mutual 0, energy and
+B_y to seven digits. The Modes and matrices panel and `em_results` list the inductance
+matrix too.
+
 **Step 4 begun (2026-12-04)**: heat and structure in one MOOSE solve through the
 `thermal_expansion` coupling (`Capabilities.couplings`): the input is built as one
 `Input` whose top-level blocks both physics add to (HIT refuses a block given twice),

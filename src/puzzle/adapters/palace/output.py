@@ -56,6 +56,8 @@ def read(workdir: Path) -> Results:
     case = json.loads((workdir / "palace-case.json").read_text(encoding="utf-8"))
     if case.get("problem") == "Electrostatic":
         return _electrostatic(workdir, case)
+    if case.get("problem") == "Magnetostatic":
+        return _magnetostatic(workdir, case)
     return _eigenmodes(workdir, case)
 
 
@@ -96,6 +98,67 @@ def _electrostatic(workdir: Path, case: dict) -> Results:
             capacitance.reshape(1, -1),
         ),  # fmt: skip
     }
+    return Results("palace", [StepResult(1, "stationary", 1.0, fields=fields)])
+
+
+def _magnetostatic(workdir: Path, case: dict) -> Results:
+    """Palace drives surface current k at its own unit current (`terminal-I.csv`, in
+    amperes; `surface-I.csv` in some versions) with the rest open; the field at the
+    currents given is the sum of those solutions, each scaled by I_k / I_unit,k. The
+    inductance matrix comes from the field energy (`terminal-M.csv`, henries), and the
+    energy from it, W = I M I / 2."""
+    import pyvista as pv
+
+    out = workdir / "postpro"
+    if not (out / "terminal-M.csv").exists():
+        raise FileNotFoundError(f"no postpro/terminal-M.csv in {workdir} (see solver.log)")
+    log = workdir / "solver.log"
+    if log.exists() and "did not converge" in log.read_text(encoding="utf-8", errors="replace"):
+        from puzzle.errors import PuzzleError
+
+        raise PuzzleError(
+            "Palace's magnetostatic solve did not converge (see solver.log): "
+            "its fields and inductances would be wrong",
+            code="solver_failed",
+        )
+    known = np.load(workdir / "nodes.npz")
+    amps = np.asarray(case["currents"], float)
+    table = next((out / n for n in ("terminal-I.csv", "surface-I.csv") if (out / n).exists()),
+                 None)  # fmt: skip
+    unit = (np.array([row[1] for row in _table(table)]) if table is not None
+            else np.ones(len(amps)))  # fmt: skip
+    inductance = np.array([row[1:] for row in _table(out / "terminal-M.csv")])
+    total, points = None, None
+    for k, (i, u) in enumerate(zip(amps, unit, strict=True), start=1):
+        path = out / "paraview" / "magnetostatic" / f"Cycle{k:06d}" / "data.pvtu"
+        if not path.exists():
+            continue
+        grid = pv.read(path)
+        values = np.asarray(grid.point_data["B"], float) * (i / u)
+        total = values if total is None else total + values
+        points = np.asarray(grid.points, float)
+    n = len(amps)
+    fields = {
+        "magnetic_energy": Field(
+            "magnetic_energy",
+            "global",
+            [""],
+            np.array([0]),
+            np.array([[0.5 * float(amps @ inductance @ amps)]]),
+        ),  # fmt: skip
+        # the inductance matrix between the surface currents, row by row (em_results)
+        "inductance": Field(
+            "inductance",
+            "global",
+            [f"{a}-{b}" for a in range(1, n + 1) for b in range(1, n + 1)],
+            np.array([0]),
+            inductance.reshape(1, -1),
+        ),  # fmt: skip
+    }
+    if total is not None:
+        ids, values = _nodal(points, known["coords"], known["ids"], total)
+        fields["magnetic_flux_density"] = Field("magnetic_flux_density", "node", VECTOR, ids,
+                                                values)  # fmt: skip
     return Results("palace", [StepResult(1, "stationary", 1.0, fields=fields)])
 
 
