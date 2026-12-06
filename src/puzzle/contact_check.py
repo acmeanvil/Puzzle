@@ -614,8 +614,9 @@ def _slave_clashes(project, component, contact, mesh: Mesh, solver) -> list[Prob
             "contact_slave_held", contact.name,
             f"contact '{contact.name}': nodes of its source face ({contact.source}) are also "
             f"{'held' if held else 'the source of another contact'} ({what}). A node held "
-            "twice makes Code_Aster's contact multipliers singular and floods CalculiX's log; "
-            "hold the part away from the interface, or swap the contact's sides",
+            "twice makes Code_Aster's contact multipliers singular (and MOOSE's under "
+            "friction: both refuse it) and floods CalculiX's log; hold the part away from "
+            "the interface, or swap the contact's sides",
             {"component": component.name, "with": held + others},
         ))  # fmt: skip
     if spiders and solver in (None, "code_aster"):  # CalculiX takes them as they are
