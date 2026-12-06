@@ -319,6 +319,29 @@ def test_container_paths_are_under_work(tmp_path):
     assert process.Runner("native", "py").path(tmp_path / "x", tmp_path) == str(tmp_path / "x")
 
 
+def test_openmc_runs_from_its_environment_or_puzzles_image(monkeypatch):
+    from puzzle.jobs import runtime
+
+    assert runtime.DEFAULT_IMAGES["openmc"].startswith("ghcr.io/acmeanvil/puzzle-openmc:")
+    assert runtime.EXECUTABLES["openmc"] == "openmc" and "openmc" in runtime.PIXI_SOLVER_ENVS
+    monkeypatch.setattr(runtime.ContainerRuntime, "available", lambda self, exe: True)
+    assert process._image("docker") == runtime.DEFAULT_IMAGES["openmc"]  # built here: ours
+    monkeypatch.setattr(runtime.ContainerRuntime, "available", lambda self, exe: False)
+    assert process._image("docker") == process.OPENMC_IMAGE  # else the official, pulled
+    monkeypatch.setenv("PUZZLE_OPENMC_IMAGE", "local/openmc:dev")
+    assert process._image("docker") == "local/openmc:dev"
+
+
+def test_puzzles_openmc_image_is_the_official_one_njoy_falls_back_to():
+    dockerfile = Path(__file__).parents[1] / "containers" / "openmc" / "Dockerfile"
+    base = next(
+        line.split()[1]
+        for line in dockerfile.read_text(encoding="utf-8").splitlines()
+        if line.startswith("FROM ")
+    )
+    assert base.split("@")[1] == process.OPENMC_IMAGE.split("@")[1]
+
+
 # --- the command line -------------------------------------------------------------------
 
 

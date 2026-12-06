@@ -21,7 +21,7 @@ from pathlib import Path
 # The conda package that holds each solver, for a native run's version.
 PACKAGES = {"calculix": "calculix", "code_aster": "code-aster", "elmer": "elmerfem",
             "fenicsx": "fenics-dolfinx", "openfoam": "openfoam",
-            "code_saturne": "code_saturne"}  # fmt: skip
+            "code_saturne": "code_saturne", "openmc": "openmc"}  # fmt: skip
 _SEEN: dict[str, tuple[str | None, str | None]] = {}
 
 

@@ -172,6 +172,20 @@ prettytable = "*"  # ships them; PyNite itself is Puzzle's package (packaging/re
 [feature.pynite.pypi-dependencies]
 PyNiteFEA = ">=3.2"
 
+# OpenMC (MIT), radiation transport (ADR 0112 decision 9): its own environment, run as a
+# solver. conda-forge's DAGMC build without MPI (OpenMP threads); Linux and macOS only, as
+# conda-forge has none for Windows (the image there, containers/openmc). No conda-forge build
+# has libMesh, so tallies on Puzzle's mesh go through MOAB here (ADR 0112 decision 4).
+[feature.openmc]
+platforms = ["linux-64", "osx-64-macos14", "osx-arm64-macos14"]
+
+[feature.openmc.dependencies]
+python = "3.12.*"
+openmc = { version = "==0.16.0", build = "dagmc_nompi*" }
+
+[feature.openmc.pypi-dependencies]
+openmc-plasma-source = "==0.9.1"  # PyPI only (ADR 0112 decision 5)
+
 # ADR 0062 phase 4: the Python environment script operators run in, apart from Puzzle's
 # own (a package a script needs can't break Puzzle); `puzzle scripts add PACKAGE` adds to it.
 [feature.scripts.dependencies]
@@ -224,5 +238,6 @@ netgen = { features = ["netgen"], no-default-feature = true }
 scripts = { features = ["scripts"], no-default-feature = true }
 mmg = { features = ["mmg"], no-default-feature = true }
 pynite = { features = ["pynite"], no-default-feature = true }
+openmc = { features = ["openmc"], no-default-feature = true }
 runner = { features = ["runner"], no-default-feature = true }
 packaging = { features = ["packaging"], no-default-feature = true }

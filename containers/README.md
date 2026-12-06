@@ -11,6 +11,7 @@ One image per solver and version (ADR 0007). Puzzle mounts each job's directory 
 | OpenFOAM | [openfoam/](openfoam/Dockerfile) | `ghcr.io/acmeanvil/puzzle-openfoam:2412` (OpenCFD's Ubuntu packages; conda-forge has linux-64 only) |
 | MOOSE | [moose/](moose/Dockerfile) | `ghcr.io/acmeanvil/puzzle-moose:2026.08.15` (ADR 0111: a thin layer over the official `idaholab/moose`, pinned by digest, 8.0 GB; its entrypoint runs the command through a login shell) |
 | Palace | [palace/](palace/Dockerfile) | `ghcr.io/acmeanvil/puzzle-palace:0.20.0` (ADR 0111: built from source with Palace's superbuild, about 25 min, 1.1 GB) |
+| OpenMC | [openmc/](openmc/Dockerfile) | `ghcr.io/acmeanvil/puzzle-openmc:0.15.3` (ADR 0112: a thin layer over the official `openmc/openmc`, pinned by digest, adding openmc-plasma-source 0.9.1 and pymoab; 8.4 GB; Windows' route, as conda-forge has no Windows OpenMC; also where nuclear data is processed with NJOY when no native OpenMC is here) |
 | Cardinal | [cardinal/](cardinal/Dockerfile) | `ghcr.io/acmeanvil/puzzle-cardinal:0.1` (ADR 0112: OpenMC inside MOOSE, built from source at v0.1 with OpenMC and DAGMC on, NekRS off; about 20 min after PETSc, 13.9 GB; no nuclear data inside, a library is mounted and named by `OPENMC_CROSS_SECTIONS`) |
 | FEniCSx | [fenicsx/](fenicsx/Dockerfile) | `ghcr.io/acmeanvil/puzzle-fenicsx:0.11` (the locked linux-64 `fenicsx` pixi environment: PETSc with MUMPS and SLEPc, which conda-forge has no Windows build of) |
 
@@ -24,6 +25,7 @@ docker build -t ghcr.io/acmeanvil/puzzle-code-saturne:9.2 containers/code_saturn
 docker build -t ghcr.io/acmeanvil/puzzle-openfoam:2412 containers/openfoam
 docker build -t ghcr.io/acmeanvil/puzzle-moose:2026.08.15 containers/moose     # pulls the 8 GB official image
 docker build -t ghcr.io/acmeanvil/puzzle-palace:0.20.0 containers/palace     # ~25 min
+docker build -t ghcr.io/acmeanvil/puzzle-openmc:0.15.3 containers/openmc     # pulls the 8.4 GB official image
 docker build -t ghcr.io/acmeanvil/puzzle-cardinal:0.1 containers/cardinal   # PETSc, libMesh, then Cardinal; 14 jobs
 docker build -f containers/fenicsx/Dockerfile -t ghcr.io/acmeanvil/puzzle-fenicsx:0.11 .   # from the repo root: it reads pixi.lock
 ```

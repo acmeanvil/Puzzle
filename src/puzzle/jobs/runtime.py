@@ -44,6 +44,9 @@ DEFAULT_IMAGES = {
     # and Palace built from its release
     "moose": "ghcr.io/acmeanvil/puzzle-moose:2026.08.15",
     "palace": "ghcr.io/acmeanvil/puzzle-palace:0.20.0",
+    # ADR 0112: a thin image over the official openmc/openmc (pinned by digest there), adding
+    # openmc-plasma-source and pymoab; the native route is the `openmc` pixi environment
+    "openmc": "ghcr.io/acmeanvil/puzzle-openmc:0.15.3",
 }
 
 # Named volumes mounted into a solver's container, kept between runs: FEniCSx's
@@ -84,6 +87,7 @@ EXECUTABLES = {
     "opencourant": "starter",
     "moose": "combined-opt",
     "palace": "palace",
+    "openmc": "openmc",
 }
 
 CONTAINER_WORKDIR = "/work"
@@ -244,7 +248,7 @@ class NativeRuntime(Runtime):
 
 # The pixi solver environments (pixi.toml), and where each keeps its programs.
 # calculix-pardiso first: a CalculiX built with PARDISO, when one was built there.
-PIXI_SOLVER_ENVS = ("calculix-pardiso", "calculix", "fenicsx", "code-aster", "netgen")
+PIXI_SOLVER_ENVS = ("calculix-pardiso", "calculix", "fenicsx", "code-aster", "netgen", "openmc")
 
 
 def environment(name: str) -> Path | None:

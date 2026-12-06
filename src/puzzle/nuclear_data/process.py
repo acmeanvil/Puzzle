@@ -81,15 +81,25 @@ def runner() -> Runner:
             )
     from puzzle.jobs.runtime import ENGINES, ContainerRuntime, _engine_up, find_engine
 
-    image = os.environ.get("PUZZLE_OPENMC_IMAGE", OPENMC_IMAGE)
     engines = [want] if want in ENGINES else list(ENGINES)
     for engine in engines:
-        if find_engine(engine) and _engine_up(ContainerRuntime(image=image, engine=engine)):
-            return Runner(engine, IMAGE_PYTHON, image)
+        if find_engine(engine) and _engine_up(ContainerRuntime(image=OPENMC_IMAGE, engine=engine)):
+            return Runner(engine, IMAGE_PYTHON, _image(engine))
     raise NuclearDataError(
         "nowhere to run NJOY: no native OpenMC (Puzzle's openmc environment, Linux and macOS, "
         "or PUZZLE_OPENMC_PYTHON) and no running Docker or Podman for OpenMC's image"
     )
+
+
+def _image(engine: str) -> str:
+    """PUZZLE_OPENMC_IMAGE; else Puzzle's OpenMC image when built here (its Python is the same
+    venv); else the official image by digest, which the engine pulls."""
+    if os.environ.get("PUZZLE_OPENMC_IMAGE"):
+        return os.environ["PUZZLE_OPENMC_IMAGE"]
+    from puzzle.jobs.runtime import DEFAULT_IMAGES, ContainerRuntime
+
+    ours = DEFAULT_IMAGES["openmc"]
+    return ours if ContainerRuntime(image=ours, engine=engine).available("") else OPENMC_IMAGE
 
 
 def stage_job(workdir: Path) -> None:
