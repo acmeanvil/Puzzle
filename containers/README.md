@@ -11,6 +11,7 @@ One image per solver and version (ADR 0007). Puzzle mounts each job's directory 
 | OpenFOAM | [openfoam/](openfoam/Dockerfile) | `ghcr.io/acmeanvil/puzzle-openfoam:2412` (OpenCFD's Ubuntu packages; conda-forge has linux-64 only) |
 | MOOSE | [moose/](moose/Dockerfile) | `ghcr.io/acmeanvil/puzzle-moose:2026.08.15` (ADR 0111: a thin layer over the official `idaholab/moose`, pinned by digest, 8.0 GB; its entrypoint runs the command through a login shell) |
 | Palace | [palace/](palace/Dockerfile) | `ghcr.io/acmeanvil/puzzle-palace:0.20.0` (ADR 0111: built from source with Palace's superbuild, about 25 min, 1.1 GB) |
+| Cardinal | [cardinal/](cardinal/Dockerfile) | `ghcr.io/acmeanvil/puzzle-cardinal:0.1` (ADR 0112: OpenMC inside MOOSE, built from source at v0.1 with OpenMC and DAGMC on, NekRS off; about 20 min after PETSc, 13.9 GB; no nuclear data inside, a library is mounted and named by `OPENMC_CROSS_SECTIONS`) |
 | FEniCSx | [fenicsx/](fenicsx/Dockerfile) | `ghcr.io/acmeanvil/puzzle-fenicsx:0.11` (the locked linux-64 `fenicsx` pixi environment: PETSc with MUMPS and SLEPc, which conda-forge has no Windows build of) |
 
 Status: the CalculiX image builds and passes the integration smoke test (`PUZZLE_RUNTIME=docker pytest tests/integration`). The Elmer image builds and ElmerSolver 26.2 and ElmerGrid start; it has no solver test yet (that comes with the Elmer adapter), and it is built without MUMPS because Debian trixie doesn't package ParMETIS. No images are published yet, so build them locally:
@@ -23,6 +24,7 @@ docker build -t ghcr.io/acmeanvil/puzzle-code-saturne:9.2 containers/code_saturn
 docker build -t ghcr.io/acmeanvil/puzzle-openfoam:2412 containers/openfoam
 docker build -t ghcr.io/acmeanvil/puzzle-moose:2026.08.15 containers/moose     # pulls the 8 GB official image
 docker build -t ghcr.io/acmeanvil/puzzle-palace:0.20.0 containers/palace     # ~25 min
+docker build -t ghcr.io/acmeanvil/puzzle-cardinal:0.1 containers/cardinal   # PETSc, libMesh, then Cardinal; 14 jobs
 docker build -f containers/fenicsx/Dockerfile -t ghcr.io/acmeanvil/puzzle-fenicsx:0.11 .   # from the repo root: it reads pixi.lock
 ```
 

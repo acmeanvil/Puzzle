@@ -1,7 +1,8 @@
 # 0112. Add radiation transport on OpenMC, and neutronics coupled to heat and structure on Cardinal
 
 - Status: Proposed (number held, 2026-12-05); the maintainer's four answers of 2026-12-05
-  are folded into the decisions and listed at the end
+  are folded into the decisions and listed at the end; **step 0 measured 2026-12-05,
+  its figures in "Step 0 results" and its amendments marked "(step 0)" in the decisions**
 - Date: 2026-12-05
 
 ## Context
@@ -84,12 +85,59 @@ scripts that make and fetch OpenMC's HDF5 libraries, and `openmc-dev/data`):
 | ENDF/B-VIII.0 | Fission transport beside VII.1, for comparison | Ready HDF5 library (`urls_h5.py`, hosted by Argonne); depletion chains `chain_endf_b8.0_pwr.xml` and `_sfr.xml` |
 
 The IAEA's own pages answered only a browser check here, so release contents, sizes and
-licence terms of FENDL-3.2c and IRDFF-II are to be read in step 0.
+licence terms of FENDL-3.2c and IRDFF-II are to be read in step 0. (Read in step 0: "Step 0
+results" and decision 2.)
 
 Constraints, as for ADR 0111: installers do not grow (ADR 0068 decision 10, ADR 0111
 decision 2); neither program runs natively on Windows; an adapter claims a capability
 only when its benchmark passes (ADR 0006); results are tied to their inputs by hash
 (ADR 0090 package 1), so the nuclear data must be part of a run's key.
+
+## Step 0 results (2026-12-05)
+
+Measured here, Windows with Docker Desktop, 14 cores to Docker. Every chain step 0 names
+ran; the figures below replace "checked from its repository" where they differ.
+
+**Images**
+
+| | OpenMC (official, by digest `7dc2e350…`) | Cardinal (`containers/cardinal`, built here) |
+| --- | --- | --- |
+| OpenMC | 0.15.3 (27e38e8) | commit 66359e5 (reports "0.0.0": shallow clone, no tags) |
+| DAGMC / libMesh in OpenMC | yes / yes | yes / yes |
+| Python in the image | openmc, numpy, scipy, h5py, mpi4py; **no** pymoab module (MOAB built in `/root/MOAB`, not installed), **no** openmc-plasma-source, openmc_data, gmsh | openmc API (same commit), openmc-plasma-source 0.9.1 |
+| NJOY | `/usr/local/bin/njoy` | not needed |
+| Baked-in data | NNDC ENDF/B-VII.1 at **294 K only** (`/root/nndc_hdf5`) | none (mounted) |
+| Size on disk | 8.38 GB | 13.9 GB (4.06 GB compressed) |
+| MOOSE modules | — | fluid and solid properties, heat transfer, Navier–Stokes, ray tracing, reactor, **solid mechanics**, stochastic tools, subchannel, thermal hydraulics |
+| Build time | — | libMesh 325 s, WASP 15 s, Cardinal with OpenMC, DAGMC, MOAB and the modules 684 s (14 jobs), image export 154 s; PETSc not kept |
+
+**Libraries**
+
+| Library | Got by | Size | On disk | Contents | Temperatures | Terms |
+| --- | --- | --- | --- | --- | --- | --- |
+| ENDF/B-VII.1 | script (anl.box.com) | 1.58 GiB, 36 s | 5.81 GB, 65 s to unpack | 423 n, 21 thermal, 100 photon, 423 WMP | 250–2500 K (6) | US DOE evaluation, open |
+| ENDF/B-VIII.0 | script (anl.box.com) | 3.38 GB | 12.73 GB | 556 n, 34 thermal, 100 photon, no WMP | 250–2500 K (6) | open |
+| FENDL-3.2c | **browser only** (IAEA Cloudflare check) | n ENDF 265 MB, photo-atomic 4.3 MB | 2.21 GB HDF5 | 192 n, 61 photo-atomic (with ENDF/B-VIII.0 relaxation) | 250–2500 K (6) | IAEA terms of use |
+| TENDL-2025 | script (tendl.imperial.ac.uk) | 3.52 GB tarball; per-nuclide files too | — | ENDF, NJOY needed | as processed | CC-BY-4.0 |
+| IRDFF-II | **browser only** | 33.4 MB | one ENDF file | 70 materials (MF3 145, MF10 31, MF33 80) | 293.6 K | IAEA terms of use |
+
+NJOY on one TENDL-2025 nuclide (Fe-56, one core): 106 s at one temperature, 199 s at six.
+FENDL-3.2c, all 192 neutron files at six temperatures and 61 photon files on 6 workers:
+2 h 10 min wall, 12.8 CPU-hours (mean 241 s per nuclide; Gd-155 37 min, U-235 28 min),
+2.21 GB, none failed. The steel block on FENDL-3.2c against ENDF/B-VII.1: neutron heating
+equal to 0.1 %, total heating 3.9 % higher (gamma chain; FENDL's iron and photon data are
+ENDF/B-VIII.0's).
+
+**Chains**
+
+| Chain | Result |
+| --- | --- |
+| Steel block, Puzzle's side: B-rep → DAGMC | 6 surfaces, 540 triangles, watertight (`check_watertight` 0/144 unmatched edges), faceted volume error −1e−16 |
+| Steel block, OpenMC: heating on Puzzle's tet mesh (libMesh reading Puzzle's Exodus) | 4,950 elements, same order as the Exodus file, volumes equal to 5e−15; mesh tally = whole-block tally to 5e−13; 126,010 eV per source neutron = 2,019 W at 1e17 n/s; 15 s for 2e6 histories |
+| Plasma source (openmc-plasma-source 0.9.1, a DEMO-like parameter set) | births inside R0 ± a and \|Z\| < κa; plasma volume 3 % under the elliptic torus (triangularity); mean energy 14.03 MeV, σ 0.92 MeV; neutron rate × 17.59 MeV = 5,377 MW against the 5,340 MW reported |
+| IRDFF-II Ni-58(n,p) through the energy-function filter, Cf-252 spectrum | OpenMC 118.52 mb ± 0.09 %, direct fold 118.51 mb, IRDFF-II's own value 117.31 mb ± 1.89 % (a Maxwellian stood in for the evaluated spectrum) |
+| Cardinal tutorials `lwr_solid`, `dagmc` (regression settings) | both identical to their gold CSVs (MOOSE CSVDiff) |
+| Steel block through Cardinal, from Puzzle's files | 3 Picard iterations in 44 s; iteration 1 (294 K) 2,027.7 W, +0.44 % on route A (≈1σ); convective energy balance exact; per element 90 % within 2σ |
 
 ## Decision
 
@@ -123,11 +171,29 @@ project:
   TENDL through NJOY, in OpenMC's environment or container; resumable; checksums kept),
   and listed by `puzzle nuclear-data list`. Settings > Solvers gets a Nuclear data row
   (installed, size, where, Install…, Remove).
+
+  **(step 0)** The IAEA's site answers scripts with a Cloudflare browser check, so FENDL and
+  IRDFF-II cannot be downloaded by Puzzle (nor by `openmc_data`'s `generate_fendl.py`, which
+  fetches from it). For these two, `install` takes the files the user downloaded:
+  `puzzle nuclear-data install fendl-3.2c --from <neutron-endf.zip> <atom-endf.zip>` and
+  `install irdff-ii --from <IRDFF-II_ENDF.zip>`; Settings > Nuclear data opens the IAEA page,
+  names the files to fetch (FENDL: the ENDF column's Neutron and Photo-atomic zips only;
+  IRDFF-II: "dosimetry cross sections in pointwise ENDF-6 format") and accepts them by drop
+  or picker. The zips' checksums are recorded; the library's checksum in the run key is of
+  the processed HDF5. ENDF/B-VII.1, ENDF/B-VIII.0 and TENDL download by script as planned.
 - **A study names its library**, never a path: `Study.nuclear_data = {"library":
   "fendl-3.2c", "fill": "tendl-2025"}`. `fill` supplies only nuclides the primary lacks;
   every nuclide used, and from which library, is written to the run's record. The
   library's name, release and checksum are part of the run key, so changing library makes
   results stale (ADR 0033).
+
+  **(step 0)** The whole TENDL-2025 library is 3.52 GB of ENDF and, at NJOY's measured 241
+  s per nuclide at six temperatures (FENDL's mean), some 13 h on 14 cores; so a fill
+  library is processed **per nuclide, when a study first needs it**, from TENDL's
+  per-nuclide files
+  (`tendl_2025/neutron_files/<El>/<El><AAA>/lib/endf/n-<El><AAA>.tendl`), kept in the
+  library's folder and listed by `puzzle nuclear-data list`. `install tendl-2025 --all`
+  remains for those who want it, with its time stated before it starts.
 - **Defaults by use**: a fusion study (a D-T or D-D source) FENDL-3.2c with TENDL-2025
   fill; a fission study (an eigenvalue step, or fissile material) ENDF/B-VII.1. Mixing a
   fission study's primary library with a fill is refused unless asked for, since
@@ -140,6 +206,16 @@ project:
 - **Temperatures**: libraries are processed at a set of temperatures (ENDF/B-VII.1's
   HDF5 at 250–2500 K); a study's material temperatures outside the processed set are
   refused, or interpolated if the library allows, said in the run's messages.
+
+  **(step 0)** Both ENDF/B HDF5 downloads carry 250, 294, 600, 900, 1200 and 2500 K. The
+  OpenMC image's baked-in NNDC library has 294 K only and is never used. IRDFF-II is at
+  293.6 K only (fine for threshold reactions; capture reactions in hot fields are flagged).
+  FENDL ships no atomic relaxation data, and photon libraries built without it crash OpenMC
+  in photon transport (a segfault in the first batch, no message); its photo-atomic files are
+  ENDF/B-VIII.0's, so they are processed with ENDF/B-VIII.0's atomic-relaxation sub-library
+  (NNDC, 2.9 MB, by script), which `install fendl-3.2c` fetches. Elements are expanded
+  against the library in use (VII.1 has natural carbon, FENDL C-12 and C-13).
+  ENDF/B-VIII.0's download has no windowed-multipole data, VII.1's has.
 - **Depletion chains** go with their library: `chain_endfb71_pwr.xml` / `_sfr.xml` and
   `chain_endf_b8.0_pwr.xml` / `_sfr.xml` for fission, `chain_tendl_2025_endf80_fns.xml`
   for fusion activation.
@@ -147,9 +223,28 @@ project:
   `dosimetry_reaction` tally (a reaction such as `Ni-58(n,p)Co-58`, from a list read from
   the library) is the flux tallied with an energy-function filter built from IRDFF-II's
   cross section, giving reaction rates per atom and activities after an irradiation
-  history. Step 0 confirms the filter and reading IRDFF-II's ENDF files with
-  `openmc.data`; if either fails, Puzzle folds a fine-group flux spectrum with the cross
-  section itself (`post/dosimetry.py`).
+  history. **(step 0)** Both confirmed: Ni-58(n,p) through the filter matches a direct
+  fold to 0.01 % and IRDFF-II's own Cf-252 value within its uncertainty. Two workarounds
+  are kept in `post/dosimetry.py`: IRDFF-II's file is not valid UTF-8 (one Windows-1252
+  byte in a comment), so it is read from a copy with non-ASCII bytes replaced one for one;
+  and OpenMC's `EnergyFunctionFilter` crashes, without a message, on a table that repeats
+  an energy (ENDF steps do; Ni-58(n,p) has 7), so the second point of each repeated pair
+  is moved up by one part in 10⁹, keeping the step. The crash is reported to OpenMC. The
+  reaction list covers MF3 and MF10 (reactions to a product state). The fold-it-ourselves
+  fallback is not needed.
+- **Terms (step 0).** FENDL-3.2c and IRDFF-II come under the IAEA website's terms of use
+  (FENDL's repository says so; text kept with the installed library): download, copying
+  and use in research and in commercial and non-commercial products are allowed with the
+  IAEA acknowledged as the source and no endorsement implied; data in IAEA databases is
+  "provided free of charge for educational and informational use"; third-party data in
+  them is the user's concern; anything beyond the terms needs a signed waiver.
+  Redistribution is not clearly granted, so **Puzzle never redistributes IAEA libraries**:
+  not in images, installers or public caches; CI fetches like a user or uses a private
+  cache; a published processed FENDL waits for the NDS's signed word. TENDL is CC-BY-4.0
+  (attribution). `puzzle.licences`, each run's record and the Settings row name the
+  library, release and source ("IAEA Nuclear Data Section"), cite IRDFF-II's reference
+  (Trkov et al., Nucl. Data Sheets 163 (2020) 1–108), and show the as-is disclaimer;
+  nothing says or implies IAEA endorsement.
 
 ### 3. Materials: compositions
 
@@ -172,12 +267,17 @@ composition is refused with the material named.
   tolerance is a mesh setting, with the volume lost or gained reported against the B-rep.
   Units: Puzzle stores metres, OpenMC works in centimetres; the conversion is made in the
   writer and the reader alone.
+
+  **(step 0)** Facets are oriented by geometry, not by Gmsh's boundary signs (three of the
+  test box's six faces came out inward with them): a point just off each face's first
+  triangle along its normal must lie outside the volume.
 - **Surroundings**: a graveyard (vacuum boundary) is added round the model; the space
   between parts is a named void or filled with a chosen material (air, vacuum, water).
 - **Tally mesh**: Puzzle's own volume mesh, tetrahedra, as an unstructured mesh tally
-  (libMesh reading Puzzle's Exodus II, or MOAB reading a tetrahedral `.h5m`, whichever
-  step 0 proves), so results land on the elements every other study uses. A regular
-  Cartesian mesh tally is offered too for quick looks and plots.
+  (libMesh reading Puzzle's own Exodus II file: step 0 proved it, elements in the file's
+  order and volumes equal to 5e−15; collision estimator only, as libMesh tallies
+  require), so results land on the elements every other study uses. A regular Cartesian
+  mesh tally is offered too for quick looks and plots.
 - Constructive solid geometry is not exposed in the model (Puzzle is CAD-based); lattices
   from Clay (ADR 0100) are DAGMC like any other geometry.
 
@@ -194,6 +294,11 @@ composition is refused with the material named.
     temperature profiles and their pedestal values, fuel, angular extent), in Puzzle's
     units and converted by the writer; its ring and point sources too; the source drawn
     in the view from the same parameters; refused with the package missing;
+
+    **(step 0)** The official image does not carry it (nor pymoab's Python module); Puzzle's
+    thin layer adds openmc-plasma-source 0.9.1 and installs MOAB's built pymoab. Its source
+    was checked against its parameters: births inside the plasma, volume within 3 % of the
+    elliptic torus, the neutron rate consistent with the fusion power reported.
   - boundaries: `vacuum_boundary` (the default for outer faces), `reflective_boundary`,
     `periodic_boundary` (sector models; the angle given, matching a plasma source's
     angular extent);
@@ -235,10 +340,22 @@ relative error (`<name>_rel_error`), and global values with their standard devia
 - Heating normalisation: fixed source by the source strength, eigenvalue by the `power`
   setting through the total heating (as Cardinal does); the integral is checked against
   the source energy or the power and reported.
+
+  **(step 0)** With photon transport on, photons give their energy to electrons and
+  positrons, which deposit it: a heating tally filtered to neutrons and photons missed two
+  thirds of it in the steel block (photons scored 8 eV per source neutron of 126,010). Total
+  heating is tallied without a particle filter (or with all four), and the per-particle
+  split, when shown, includes electrons and positrons.
 - **Statistics are part of the result**: a field's relative error is shown beside it
   (probes, the range in Properties, ADR 0032); the Advisor (ADR 0040) flags elements in a
   selection whose relative error is above 10 % and suggests more particles or weight
   windows; convergence studies (ADR 0066) gain "particles" as a level besides mesh size.
+
+  **(step 0)** On the block's 10 mm tets, 2e6 histories left 4,742 of 4,950 elements above 10 %
+  (median 19 %) while the whole-block total was at 0.4 %. The Advisor's 10 % flag would fire
+  nearly everywhere on fine meshes; it therefore reports what fraction of the selection is
+  over, and the particles (or the weight windows) needed, from the run's own error scaling,
+  rather than flagging element by element.
 - Fluence, dpa, gas, activation and dose follow from the irradiation history; their
   storage is a step per time point (value = time), as transient results are.
 
@@ -271,13 +388,43 @@ relative error (`<name>_rel_error`), and global values with their standard devia
   applications: Cardinal is the one custom MOOSE application taken on, and MultiApps are
   written for it only.
 - **Runtime: Puzzle builds Cardinal's image, starting now** (the maintainer, 2026-12-05):
-  `containers/cardinal`, from a pinned Cardinal commit (v0.1 or later) with OpenMC and
-  DAGMC on and NekRS off, the same OpenMC version and openmc-plasma-source pin as route
-  A's image; built locally in step 0 and then by `solvers.yml`, cached by its folder's
-  hash; published to a registry later, on the maintainer's word, with Palace's and
-  MOOSE's; on Windows Puzzle's WSL machine; `PUZZLE_CARDINAL_PATH` stays for a user's
-  own build. Its MOOSE is Cardinal's submodule, not the `idaholab/moose` image: a
-  single-physics heat shoot-out between the two keeps them honest.
+  `containers/cardinal`, from Cardinal v0.1 with OpenMC and DAGMC on and NekRS off, and
+  openmc-plasma-source pinned as in route A's image; built locally in step 0 and then by
+  `solvers.yml`, cached by its folder's hash; published to a registry later, on the
+  maintainer's word, with Palace's and MOOSE's; on Windows Puzzle's WSL machine;
+  `PUZZLE_CARDINAL_PATH` stays for a user's own build. Its MOOSE is Cardinal's submodule,
+  not the `idaholab/moose` image: a single-physics heat shoot-out between the two keeps
+  them honest.
+
+  **(step 0)** Built here (figures in "Step 0 results"); the Dockerfile needed
+  `libtirpc-dev` (libMesh's XDR on Ubuntu 24.04), the `contrib/nuclear_data` submodule
+  (Cardinal's make stops without it when OpenMC is on) and
+  `CPLUS_INCLUDE_PATH=/usr/include/eigen3` (MOAB's installed headers include Eigen, which
+  DAGMC isn't given). **One OpenMC version for both routes is not what Cardinal v0.1
+  allows**: it builds its own submodule (commit 66359e5), the official image is 0.15.3.
+  Route A's image therefore stays the official one by digest, the two versions are
+  recorded in every run, and route B's verification includes route A's case on the same
+  model (step 0's block: 0.44 % apart, ≈1σ). The image's version line is fixed to name
+  OpenMC's version (tags fetched, or `SETUPTOOLS_SCM_PRETEND_VERSION`), not "0.0.0".
+  Before publishing: a multi-stage build keeping only what runs (13.9 GB now), and
+  Double-Down with Embree (Cardinal warns DAGMC without it is up to ~100× slower on mesh
+  geometry).
+- **What the writer does (step 0)**, from the steel block run from Puzzle's files:
+  - `scaling = 100` on `OpenMCCellAverageProblem`: Puzzle's metre mesh is used as is, the
+    heat source comes out in W/m³, the MOOSE solve stays SI.
+  - `allow_renumbering = true` (replicated mesh), results mapped back to Puzzle's ids by
+    centroid: Puzzle numbers boundary triangles before tetrahedra (tets 249–5198 in the
+    block), and Cardinal's `MeshTally` on the [Mesh] pairs bins with elements by index from
+    0, failing with a misleading "units" message otherwise.
+  - Exterior sidesets generated (`SideSetsAroundSubdomainGenerator`) where boundary
+    conditions need faces Puzzle's Exodus file doesn't name (it writes named face groups
+    only).
+  - `cell_level` set from where the DAGMC universe sits (1 inside the graveyard box).
+  - `.i` files written with LF line endings: MOOSE refuses CRLF.
+  - A wall-clock timeout on every run: after an error Cardinal can hang in
+    `malloc(): corrupted top size` instead of exiting.
+  - The energy check reads the convective boundary integral (exact in the block), not
+    k∇T·n from linear elements (9 % low on the block's 10 mm tets).
 - The `moose` adapter picks `cardinal-opt` for a study with `neutronics_feedback` and the
   stock image otherwise; Capabilities are claimed per executable.
 - NekRS (fluid flow in Cardinal) is not part of this ADR.
@@ -291,11 +438,19 @@ relative error (`<name>_rel_error`), and global values with their standard devia
   pinned by digest, in `jobs.runtime.PUBLISHED_IMAGES`, with a thin layer of Puzzle's
   adding openmc-plasma-source (and `openmc_data` for installing libraries) if the image
   lacks them; Puzzle's WSL machine without Docker.
+
+  **(step 0)** The image by digest `7dc2e35019dd…` is OpenMC 0.15.3 with DAGMC and libMesh,
+  8.38 GB; the 0.16.0 named in Context is not yet in an official image. Puzzle's layer adds
+  openmc-plasma-source, pymoab (built, not installed, in the image) and `openmc_data`.
 - Remote hosts and the job runner (ADR 0021, 0067): a native install or Apptainer;
   nuclear data is expected on the host at a configured path and checked by checksum
   before a run, never copied per run.
 - Parallel runs: MPI ranks and OpenMP threads from Settings (ADR 0053); OpenMC copies the
   geometry on every rank, so memory per rank is estimated before a run and warned about.
+- Long jobs started from Puzzle (library installs, image builds, Cardinal runs) are started
+  outside the calling process's job object on Windows: in step 0, children of an agent
+  session were cancelled when the session ended (a Cardinal build at 14 s, a download at
+  0.5 of 3.4 GB). Downloads resume (`curl -C -`).
 - Nothing is added to the installers.
 
 ### 10. Infrastructure every adapter brings
@@ -353,6 +508,13 @@ relative error (`<name>_rel_error`), and global values with their standard devia
      checked against its parameters;
    - an IRDFF-II reaction rate (Ni-58(n,p)) through the energy-function filter.
    If a chain fails, this ADR is amended before anything else is built.
+
+   Left open by step 0 (2026-12-05), done before step 1 builds on them: conda-forge's
+   OpenMC on Linux and macOS (DAGMC or not; no Linux or macOS machine was used); PETSc's
+   build time in Cardinal's image; the OpenMC `EnergyFunctionFilter` report upstream, with
+   a second for photon transport crashing silently on photon data without relaxation; the
+   block through Cardinal with more batches and Cardinal's tally standard deviations
+   output, to settle the per-element scatter (90 % within 2σ against 95 %).
 1. Nuclear data install and listing; compositions; the `openmc` environment and image,
    Cardinal's image in `solvers.yml`; Settings rows; CI jobs.
 2. Route A fixed source: the uncollided flux from a point source in a purely absorbing
@@ -401,6 +563,12 @@ later decision.
 - Monte Carlo runs are long; the job runner, remote hosts and warm containers (ADR 0067,
   0021, 0072) matter more, and budgets for agents must count particle histories as
   solver time.
+- **(step 0)** Two of the five libraries (FENDL-3.2c, IRDFF-II) can't be fetched by script:
+  users download them in a browser and hand them to Puzzle, and Puzzle may not pass them on.
+- **(step 0)** Images are large: OpenMC's 8.4 GB, Cardinal's 13.9 GB before trimming, plus
+  5.8–12.7 GB per processed library.
+- **(step 0)** Two OpenMC versions in use (route A 0.15.3, Cardinal's 66359e5), checked
+  against each other on the same model rather than assumed equal.
 
 ## Alternatives considered
 
@@ -436,3 +604,11 @@ later decision.
 3. **Cardinal**: Puzzle builds its image, starting now (decision 8, step 0 first);
    publishing waits for the maintainer's word.
 4. **Plasma source**: openmc-plasma-source (decision 5).
+5. **TENDL as a fill**: processed one nuclide at a time, when a study first needs it; the
+   full library is an explicit install with its time stated (decision 2).
+6. **The Advisor on noisy fields**: reports the fraction of a selection whose relative
+   error is over 10 %, with the particles or weight windows needed, not element by element
+   (decision 6).
+7. **OpenMC versions**: start with two, the official image's for route A and Cardinal's own
+   for route B, recorded in every run and checked against each other on the same model;
+   building route A from Cardinal's OpenMC commit is the fallback if they drift (decision 8).
