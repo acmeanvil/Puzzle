@@ -72,7 +72,7 @@ class ModesPanel(QWidget):
         layout.addWidget(self.matrix_title)
         self.matrix = _table([])
         layout.addWidget(self.matrix, 1)
-        # ADR 0111 step 5: a frequency sweep through lumped ports, |S| (dB) and phase
+        # ADR 0111 step 5: a frequency sweep through lumped or wave ports, |S| (dB) and phase
         self.sparams = _table([])
         layout.addWidget(self.sparams, 1)
 
@@ -110,7 +110,7 @@ class ModesPanel(QWidget):
         self.found = {"modes": [], "matrices": {}}
         if run_id is None:
             self.note.setText("Run a modal study, an electrostatic one on Palace, or a "
-                              "frequency sweep through lumped ports to see its modes, "
+                              "frequency sweep through ports to see its modes, "
                               "capacitance matrix or S-parameters here.")  # fmt: skip
         else:
             try:  # a run deleted since it was listed is said, never a raise (PANEL-10)

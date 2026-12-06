@@ -140,11 +140,13 @@ def _energies(out: Path, row: int, excitation: int | None) -> dict:
 def _driven(workdir: Path, case: dict) -> Results:
     """A step per frequency (Hz). `s_parameters` |S_ij| and `s_phase` (degrees), i the
     port answering and j the one excited (components "i-j"), from `port-S.csv`; the
-    input impedance R + jX each excited port sees, from S_jj and its resistance, as
-    `input_resistance` and `input_reactance` (components "j"); `port_voltage` and
-    `port_current` |V| and |I| (peak; Palace's port current is the current through
-    its resistance, V/R); energies; E and B (the first excited port's solve) where kept.
-    Palace's own tables stay in the run folder's `postpro/`."""
+    input impedance R + jX each excited port sees, from S_jj and its reference (a lumped
+    port's resistance, a wave port's Z_PV from `port-Z.csv` where it has a voltage
+    path), as `input_resistance` and `input_reactance` (components "j"); `port_impedance`
+    each such wave port's Z_PV; `port_voltage` and `port_current` |V| and |I| (peak;
+    Palace's lumped port current is the current through its resistance, V/R; a wave
+    port has a voltage along its path and no current); energies; E and B (the first
+    excited port's solve) where kept. Palace's own tables stay in `postpro/`."""
     out = workdir / "postpro"
     if not (out / "port-S.csv").exists():
         raise FileNotFoundError(f"no postpro/port-S.csv in {workdir} (see solver.log)")
@@ -155,15 +157,26 @@ def _driven(workdir: Path, case: dict) -> Results:
     db = _indexed(names, r"\|SIDX\| \(dB\)", single)
     arg = _indexed(names, r"arg\(SIDX\) \(deg\.\)", single)
     pairs = sorted(db, key=lambda p: (p[1], p[0]))
-    resistance = {k + 1: p["R"] for k, p in enumerate(case["ports"])}
+    kinds = {k + 1: p.get("kind", "lumped") for k, p in enumerate(case["ports"])}
+    resistance = {k + 1: p["R"] for k, p in enumerate(case["ports"]) if p["R"] is not None}
     tables = {}
     for key, file, letter in (("port_voltage", "port-V.csv", "V"),
                               ("port_current", "port-I.csv", "I")):  # fmt: skip
         if (out / file).exists():
             n, rows = _columns(out / file)
-            re_ = _indexed(n, rf"Re\{{{letter}IDX\}} \(\w+\)", single)
-            im_ = _indexed(n, rf"Im\{{{letter}IDX\}} \(\w+\)", single)
-            tables[key] = (rows, re_, im_)
+            # a wave port's voltage is V_wp (along its voltage path); it has no current
+            re_ = _indexed(n, rf"Re\{{{letter}(?:_wp)?IDX\}} \(\w+\)", single)
+            im_ = _indexed(n, rf"Im\{{{letter}(?:_wp)?IDX\}} \(\w+\)", single)
+            if re_:
+                tables[key] = (rows, re_, im_)
+    impedance = {}  # wave port -> Z_PV per frequency (complex), where it has a path
+    if (out / "port-Z.csv").exists():
+        n, rows = _columns(out / "port-Z.csv")
+        re_ = _indexed(n, r"Re\{Z_PVIDX\} \(Ohm\)")
+        im_ = _indexed(n, r"Im\{Z_PVIDX\} \(Ohm\)")
+        for (i, j), k in sorted(re_.items(), key=lambda kv: kv[0][1] or 0):
+            if kinds.get(i) == "wave" and i not in impedance:
+                impedance[i] = rows[:, k] + 1j * rows[:, im_[(i, j)]]
     folder = out / "paraview" / "driven"
     first = folder / f"excitation_{excited[0]}"
     shots = _snapshots(first if first.is_dir() else folder)
@@ -175,14 +188,23 @@ def _driven(workdir: Path, case: dict) -> Results:
         comps = [f"{i}-{j}" for i, j in pairs]
         fields = {"s_parameters": _global("s_parameters", comps, mag),
                   "s_phase": _global("s_phase", comps, phase)}  # fmt: skip
-        z = [resistance[j] * (1 + s[(j, j)]) / (1 - s[(j, j)]) if abs(1 - s[(j, j)]) > 1e-12
-             else complex(np.inf, 0) for j in excited if (j, j) in s]  # fmt: skip
-        own = [str(j) for j in excited if (j, j) in s]
-        # each port's resistance: what its S-parameters are normalised to (Touchstone)
-        fields["port_resistance"] = _global("port_resistance", [str(k) for k in resistance],
-                                            list(resistance.values()))  # fmt: skip
-        fields["input_resistance"] = _global("input_resistance", own, [v.real for v in z])
-        fields["input_reactance"] = _global("input_reactance", own, [v.imag for v in z])
+        # what each port's S is normalised to: a lumped port's R, a wave port's mode
+        # (its impedance Z_PV where it has a voltage path)
+        ref = dict(resistance) | {i: zpv[r] for i, zpv in impedance.items()}
+        own = [j for j in excited if (j, j) in s and j in ref]
+        z = [ref[j] * (1 + s[(j, j)]) / (1 - s[(j, j)]) if abs(1 - s[(j, j)]) > 1e-12
+             else complex(np.inf, 0) for j in own]  # fmt: skip
+        if resistance:  # Touchstone's reference
+            fields["port_resistance"] = _global("port_resistance", [str(k) for k in resistance],
+                                                list(resistance.values()))  # fmt: skip
+        if impedance:
+            fields["port_impedance"] = _global(
+                "port_impedance", [str(i) for i in impedance],
+                [zpv[r].real for zpv in impedance.values()])  # fmt: skip
+        if own:
+            names_ = [str(j) for j in own]
+            fields["input_resistance"] = _global("input_resistance", names_, [v.real for v in z])
+            fields["input_reactance"] = _global("input_reactance", names_, [v.imag for v in z])
         for key, (rows, re_, im_) in tables.items():
             keys = sorted(re_, key=lambda p: (p[1], p[0]))
             peak = [abs(complex(rows[r, re_[p]], rows[r, im_[p]])) for p in keys]

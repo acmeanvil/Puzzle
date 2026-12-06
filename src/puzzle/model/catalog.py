@@ -267,6 +267,23 @@ CATALOG: dict[str, list[FeatureSpec]] = {
                 "z": (1.0, "dimensionless"),
             },
         ),
+        # A wave port: a face on the model's outer boundary where a guide (waveguide,
+        # coax, microstrip) carries its own mode `mode` in or out, matched for that mode;
+        # `offset` moves the S-parameters' reference plane that far into the model; an
+        # optional direction (x, y, z) of the mode's E across the face, signal to ground,
+        # fixes the sign and gives its impedance (0, 0, 0: none).
+        FeatureSpec(
+            "wave_port",
+            "Wave port",
+            values={
+                "excited": (0.0, "dimensionless"),
+                "mode": (1.0, "dimensionless"),
+                "offset": (0.0, "mm"),
+                "x": (0.0, "dimensionless"),
+                "y": (0.0, "dimensionless"),
+                "z": (0.0, "dimensionless"),
+            },
+        ),
     ],
     "fluid_flow": [
         FeatureSpec("velocity_inlet", "Velocity inlet", values={"U": (1.0, "m/s")}),
@@ -295,6 +312,7 @@ OUTPUTS = {
         "quality_factor",
         "s_parameters",
         "port_voltage",
+        "port_impedance",
     ],  # fmt: skip
     "electric_currents": ["electric_potential", "current_density", "terminal_current"],
     "fluid_flow": ["velocity", "pressure"],

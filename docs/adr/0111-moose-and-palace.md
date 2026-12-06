@@ -633,6 +633,28 @@ ports excited, reciprocal to 1e-5 and written as a Touchstone file; a modulated 
 pulse (5 GHz, 0.1 ns, 2 ps steps) arrives at the far port l√εr/c later within 1.5e-3 of
 its peak.
 
-Not yet: `wave_port`, the elements-per-wavelength check before solving, ports in an
-eigenmode study (refused), S-parameters as operator series, port symbols in the view,
-and the adaptive (reduced-order) sweep.
+Wave ports (2026-12-06): the feature `wave_port` (`excited`, `mode`, `offset` in m, an
+optional direction `x`, `y`, `z`) written as Palace's `WavePort` (frequency domain only:
+Palace refuses them in `Transient`; Puzzle refuses first). Palace solves the face's 2D
+mode problem; its polarity is its own unless a `VoltagePath` pins it, and without one
+its schema warns that S between a lumped and a wave port may come out 180° off. So a
+direction given becomes a voltage path (`config.voltage_path`): the line through the
+face's centroid along it, turned into the face's plane, kept to the stretch on the face
+around the centroid, or, where the centroid is in a hole (a coax), the first stretch
+beyond it; the face must be flat and the direction not along its normal. The path also
+gives Palace's Z_PV (`port-Z.csv`), stored per frequency as `port_impedance` and used
+as the wave port's reference for its input impedance; with no direction only S comes
+back. Lumped and wave ports share one numbering. A wave port's S is normalised to its
+own mode, whose impedance changes with frequency, which Touchstone's one reference per
+port can't say: such a port is written at a nominal 50 Ω with a comment saying so, and
+each frequency's port impedances follow its data as comment lines (as commercial
+solvers write them). Measured (`tests/integration/test_palace_wave_ports.py`; WR-90,
+40 mm, 2.5 mm tets, order 2, 8-12 GHz): the empty guide's S21 within 2.5e-4 of
+exp(−jβL), |S11| at most 2.7e-5, Z_PV = 2 b Z_TE / a within 6.4e-7; 5 mm offsets at
+both ends move S21's phase by 2βo within 2.5e-4; a dielectric slab (εr 2.2, 10 mm)
+against the three-section line's ABCD solution, S11 within 2.3e-4 and S21 within 5.0e-4.
+The hand run without voltage paths gave the same S on this symmetric guide.
+
+Not yet: the elements-per-wavelength check before solving, ports in an eigenmode study
+(refused), S-parameters as operator series, port symbols in the view, a wave port's
+`Target` (modes far from the default ranking) and the adaptive (reduced-order) sweep.

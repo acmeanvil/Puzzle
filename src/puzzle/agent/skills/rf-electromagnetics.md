@@ -1,6 +1,6 @@
 ---
 name: rf-electromagnetics
-description: Palace: cavity eigenmodes and Q; lumped ports, S-parameters (Touchstone) and pulses in time; capacitance and inductance matrices; em_results (ADR 0111)
+description: Palace: cavity eigenmodes and Q; lumped and wave ports, S-parameters (Touchstone), pulses in time; capacitance and inductance matrices; em_results (ADR 0111)
 adr: 0111
 ---
 Read this before setting up a resonator, a cavity filter or anything at radio or
@@ -54,6 +54,24 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
     `time_scheme` is refused. Take dt ≤ 1/(20 f_max).
   - Benchmark: a parallel-plate line, matched and shorted, S-parameters to 1e-6 and a
     pulse's delay (`tests/integration/test_palace_ports.py`).
+- Wave ports: a `wave_port` on a face where a guide (a waveguide, a coax, a microstrip
+  in its box) leaves the model. Palace solves the face's own 2D mode problem and
+  matches the port to that mode, so nothing reflects there however far the mode is from
+  TEM. Values `excited` (1/0, as a lumped port), `mode` (1 = the guide's first mode),
+  `offset` (moves S's reference plane that far into the model: de-embedding a length of
+  feed line), and an optional direction `x`, `y`, `z` of the mode's E across the face,
+  signal to ground (a waveguide's TE10: across the short side; a coax: inner to outer,
+  e.g. x). With a direction Puzzle writes a voltage path along it through the face's
+  centre (from the inner conductor outward when the centre is in a hole), which fixes
+  the mode's sign and gives its impedance Z_PV; 0, 0, 0 leaves the sign to Palace and
+  gives no impedance. Rules: the face is flat, on the model's outer boundary (one
+  side only), its walls conductors (`perfect_conductor` or `surface_impedance`);
+  frequency-domain steps only (a `transient` refuses it); lumped and wave ports share one
+  numbering, in the order of the features. The face must be wide enough for the mode to
+  propagate: below cut-off (a TE10 guide below c/2a) there is nothing to match.
+  Benchmark: a WR-90 guide, empty (S21 within 2.5e-4 of exp(-jβL), Z_PV within 1e-6),
+  with offsets, and with a dielectric slab against the three-section line's S11 and S21
+  (within 5e-4; `tests/integration/test_palace_wave_ports.py`).
 
 ## Model
 
@@ -83,12 +101,16 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
   (`tests/integration/test_palace.py`).
 - A frequency sweep: one step per frequency (Hz). Global fields `s_parameters` (|S|,
   linear) and `s_phase` (degrees), components "i-j" = port i answering with port j
-  excited, ports numbered in the order of the lumped port features;
+  excited, ports numbered in the order of the port features (lumped and wave together);
   `input_resistance`/`input_reactance` (Ω, the impedance each excited port sees, from
-  S_jj); `port_resistance`; `port_voltage`/`port_current` (peak |V|, |I|; Palace's
-  port current is the current in its resistor, V/R, so don't divide them for an
-  impedance); `electric_energy`, `magnetic_energy`; E and B (real parts: the instant of
-  zero phase of the first excited port) at the frequencies kept.
+  S_jj and its reference: a lumped port's R, a wave port's Z_PV; none for a wave port
+  without a direction); `port_resistance` (lumped ports); `port_impedance` (wave ports
+  with a direction: Z_PV, which changes with frequency off TEM); `port_voltage`
+  (peak |V|; a wave port's along its path) and `port_current` (lumped ports only;
+  Palace's port current is the current in its resistor, V/R, so don't divide them for
+  an impedance); `electric_energy`, `magnetic_energy`; E and B (real parts: the instant
+  of zero phase of the first excited port) at the frequencies kept. A wave port's S is
+  normalised to its own mode (power waves).
 - A transient: one step per time step (s): `port_voltage`, `port_current` (components
   the ports), `incident_voltage` at the excited port, energies; E and B at about
   `frames` of them. Palace's own tables stay in the run folder's `postpro/`.
@@ -102,7 +124,8 @@ order), and `s_parameters` for a sweep (`pairs`, `port_resistance`, per frequenc
 `phase_deg` and `impedance_ohm` [R, X] per excited port). In the GUI: Window → Modes and
 matrices (its S-parameters table and Export Touchstone…). A Touchstone file (`.sNp`,
 magnitude and angle) through `export(format="touchstone")`; every port must have been
-excited.
+excited. Wave ports are written with a nominal 50 Ω reference, a comment saying S is
+normalised to each port's mode, and each frequency's port impedances as comment lines.
 
 ## Mistakes
 
@@ -114,4 +137,9 @@ excited.
 - A port's direction along the face's long side, or a port face that isn't from one
   conductor to the other: Palace then puts the resistance in the wrong place.
 - A port whose R isn't the line's impedance when you want a matched end: S11 then
-  measures that mismatch, not the structure.
+  measures that mismatch, not the structure. A wave port has no R: it is matched to its
+  mode, which is why it suits waveguides and other non-TEM lines.
+- A wave port inside the model (between two bodies) or on a face whose edges aren't
+  conductors: Palace refuses the first, and the second solves the wrong mode.
+- A waveguide's walls left without a condition: they become magnetic walls and the
+  mode is not TE10.

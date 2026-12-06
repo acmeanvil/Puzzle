@@ -9,7 +9,9 @@ relative permittivity and permeability, loss tangent and conductivity. Electrost
 (`surface_current`, the inductance matrix; `tests/integration/test_palace_inductance.py`).
 Lumped ports (ADR 0111 step 5) driven over a frequency sweep (`frequency_domain`,
 Palace's `Driven`: S-parameters) or by a pulse in time (`transient`, `Transient`),
-benchmarked on a parallel-plate line (`tests/integration/test_palace_ports.py`).
+benchmarked on a parallel-plate line (`tests/integration/test_palace_ports.py`); wave
+ports in the frequency domain, benchmarked on a rectangular waveguide, empty and with a
+dielectric slab (`tests/integration/test_palace_wave_ports.py`).
 
 It runs from Puzzle's image (`containers/palace`, built from a pinned release) or a
 user's own install (`PUZZLE_PALACE_PATH`): `run.sh` runs `palace -np P config.json`,

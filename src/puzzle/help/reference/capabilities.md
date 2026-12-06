@@ -223,7 +223,7 @@ Solve steps per job: 1.
 
 | Capability | Written |
 | --- | --- |
-| features | absorbing_boundary, electric_potential, ground, lumped_port, magnetic_insulation, magnetic_symmetry, perfect_conductor, surface_current, surface_impedance |
+| features | absorbing_boundary, electric_potential, ground, lumped_port, magnetic_insulation, magnetic_symmetry, perfect_conductor, surface_current, surface_impedance, wave_port |
 | contacts | bonded_conformal |
 | dimensions | 3d |
 | time schemes | backward_euler |

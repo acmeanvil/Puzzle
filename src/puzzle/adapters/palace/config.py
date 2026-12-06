@@ -10,7 +10,10 @@ Ports (ADR 0111 step 5): each `lumped_port` is a `LumpedPort` with its resistanc
 direction; an excited one carries its own excitation index, so Palace solves each in
 turn (a column of S each). A `frequency_domain` step is `Driven` at the step's
 frequencies (GHz), a `transient` one `Transient` with the pulse from the step's
-`excitation` settings (ns, GHz).
+`excitation` settings (ns, GHz). A `wave_port` (frequency domain only) is a `WavePort`:
+Palace solves its face's 2D mode problem and matches the port to that mode; a direction
+given becomes its `VoltagePath` (`voltage_path`), which fixes the mode's sign and gives
+its impedance Z_PV. Lumped and wave ports share one numbering.
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ from puzzle.model.schema import Component, Material, Project, Quantity, Study
 
 C0 = 299792458.0  # m/s
 WAVES = frozenset({"perfect_conductor", "surface_impedance", "absorbing_boundary",
-                   "lumped_port"})  # fmt: skip
+                   "lumped_port", "wave_port"})  # fmt: skip
 # Electrostatics: an electric potential is a terminal (Palace solves each at 1 V and
 # reports the capacitance matrix; the fields are their sum at the potentials given).
 # Palace takes no surface charge.
@@ -136,7 +139,112 @@ def lumped_port(project: Project, f, index: int, attributes: list[int]) -> dict:
     entry = {"Index": index, "Attributes": attributes, "R": r, **surface_direction(project, f)}
     if excited:
         entry["Excitation"] = index
-    return {"selection": f.selection, "R": r, "excited": excited, "entry": entry}
+    return {"selection": f.selection, "kind": "lumped", "R": r, "excited": excited,
+            "entry": entry}  # fmt: skip
+
+
+def _face_triangles(mesh: Mesh, group: str) -> np.ndarray:
+    """A face selection's corner triangles (n, 3, 3); quadrilaterals as two each."""
+    from puzzle.adapters.common import surface_blocks
+
+    tris = []
+    for b in surface_blocks(mesh.groups[group], mesh):
+        corners = 4 if b.element.startswith("quad") else 3
+        xyz = mesh.node_coords(b.connectivity[:, :corners].ravel()).reshape(-1, corners, 3)
+        tris.append(xyz[:, :3])
+        if corners == 4:
+            tris.append(xyz[:, [0, 2, 3]])
+    return np.concatenate(tris) if tris else np.zeros((0, 3, 3))
+
+
+def voltage_path(mesh: Mesh, group: str, direction: np.ndarray) -> list[list[float]]:
+    """A wave port's voltage path: the straight line through its face's centroid along
+    `direction` (turned into the face's plane), kept to the stretch that lies on the
+    face around the centroid, or, where the centroid lies in a hole (a coax's inner
+    conductor), the first stretch beyond it. Directed signal to ground, as Palace's
+    `VoltagePath`: the mode is turned so its E along the path is positive."""
+    tris = _face_triangles(mesh, group)
+    what = f"the wave port on {group}"
+    if not len(tris):
+        raise InputError(f"{what}: no faces in the mesh", code="invalid")
+    normals = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    areas = 0.5 * np.linalg.norm(normals, axis=1)
+    normal = normals.sum(axis=0)
+    if np.linalg.norm(normal) < 1e-12:
+        raise InputError(f"{what}: its face has no area", code="invalid")
+    normal /= np.linalg.norm(normal)
+    unit = normals / np.maximum(2 * areas, 1e-300)[:, None]
+    if np.any(np.abs(unit @ normal) < 1 - 1e-6):
+        raise InputError(f"{what}: a wave port's face must be flat", code="invalid")
+    along = direction - (direction @ normal) * normal
+    if np.linalg.norm(along) < 1e-3 * np.linalg.norm(direction):
+        raise InputError(f"{what}: its direction is along the face's normal; give the way "
+                         "the mode's electric field points across the face",
+                         code="invalid")  # fmt: skip
+    along /= np.linalg.norm(along)
+    across = np.cross(normal, along)
+    centre = (areas[:, None] * tris.mean(axis=1)).sum(axis=0) / areas.sum()
+    u, w = (tris - centre) @ along, (tris - centre) @ across  # (n, 3) each
+    span = float(np.ptp(u)) or 1.0
+    stretches = []
+    for uk, wk in zip(u, w, strict=True):
+        if wk.min() > 0 or wk.max() < 0:
+            continue  # the line misses this triangle
+        hits = [uk[a] + (uk[b] - uk[a]) * (-wk[a]) / (wk[b] - wk[a])
+                for a, b in ((0, 1), (1, 2), (2, 0)) if (wk[a] <= 0) != (wk[b] <= 0)]  # fmt: skip
+        hits += [uk[a] for a in range(3) if wk[a] == 0]
+        if hits:
+            stretches.append((min(hits), max(hits)))
+    merged: list[list[float]] = []
+    for lo, hi in sorted(stretches):
+        if merged and lo <= merged[-1][1] + 1e-9 * span:
+            merged[-1][1] = max(merged[-1][1], hi)
+        else:
+            merged.append([lo, hi])
+    tol = 1e-9 * span
+    chosen = next((s for s in merged if s[0] - tol <= 0 <= s[1] + tol), None)
+    chosen = chosen or next((s for s in merged if s[0] > 0), None) or (merged[-1] if merged
+                                                                       else None)  # fmt: skip
+    if chosen is None or chosen[1] - chosen[0] < 1e-6 * span:
+        raise InputError(f"{what}: no line across its face along the direction given",
+                         code="invalid")  # fmt: skip
+    return [[float(v) for v in centre + s * along] for s in chosen]
+
+
+def wave_port(project: Project, f, index: int, attributes: list[int], mesh: Mesh) -> dict:
+    """A wave port's entry: Palace solves the face's own 2D mode problem for mode `mode`
+    and makes the port matched for it; `offset` (m) de-embeds the S-parameters that far
+    in; a direction gives a voltage path across the face (the sign of the mode fixed, its
+    impedance Z_PV reported), else Palace picks the sign and no impedance comes back."""
+    from puzzle.adapters.common import local_axes
+
+    values = {k: _si(v) for k, v in f.values.items()}
+    mode = values.get("mode", 1.0)
+    if mode < 1 or mode != int(mode):
+        raise InputError(f"the wave port on {f.selection}: mode is 1, 2, ... (1 the guide's "
+                         "first)", code="invalid")  # fmt: skip
+    entry: dict = {"Index": index, "Attributes": attributes, "Mode": int(mode)}
+    if values.get("offset"):
+        if values["offset"] < 0:
+            raise InputError(f"the wave port on {f.selection}: its offset moves the reference "
+                             "plane into the model, so it is 0 or more",
+                             code="invalid")  # fmt: skip
+        entry["Offset"] = values["offset"]
+    local = np.array([values.get(a, 0.0) for a in "xyz"], float)
+    path = False
+    if np.any(local):
+        axes = local_axes(project, f)
+        if axes is not None and axes.type != "cartesian":
+            raise InputError(f"the wave port on {f.selection}: Palace takes a direction in "
+                             "Cartesian axes only", code="unsupported")  # fmt: skip
+        vector = local if axes is None else axes.rotation() @ local
+        entry["VoltagePath"] = voltage_path(mesh, f.selection, vector)
+        path = True
+    excited = bool(values.get("excited", 0.0))
+    if excited:
+        entry["Excitation"] = index
+    return {"selection": f.selection, "kind": "wave", "R": None, "path": path,
+            "excited": excited, "entry": entry}  # fmt: skip
 
 
 def _ports_solve(problem: str, step, ports: list[dict], case: dict) -> dict:
@@ -148,14 +256,19 @@ def _ports_solve(problem: str, step, ports: list[dict], case: dict) -> dict:
 
     excited = [p["entry"]["Index"] for p in ports if p["excited"]]
     if not excited:
-        raise InputError("a frequency-domain or transient study on Palace needs a lumped "
-                         "port with excited = 1", code="invalid")  # fmt: skip
+        raise InputError("a frequency-domain or transient study on Palace needs a port "
+                         "with excited = 1", code="invalid")  # fmt: skip
+    if problem == "Transient" and any(p["kind"] == "wave" for p in ports):
+        raise InputError("Palace solves wave ports in the frequency domain only: use a "
+                         "frequency-domain step, or lumped ports in time",
+                         code="unsupported")  # fmt: skip
     if "time_scheme" in step.settings:
         raise InputError("Palace steps Maxwell's equations by its own generalized-alpha "
                          "scheme: leave time_scheme unset", code="unsupported")  # fmt: skip
     frames = int(step.settings.get("frames", 20))
-    case.update(ports=[{"selection": p["selection"], "R": p["R"], "excited": p["excited"]}
-                       for p in ports], excited=excited)  # fmt: skip
+    case.update(ports=[{k: p[k] for k in ("selection", "kind", "R", "excited")}
+                       | {"path": p.get("path", False)} for p in ports],
+                excited=excited)  # fmt: skip
     linear = {"Type": "Default", "KSPType": "GMRES", "Tol": 1e-8, "MaxIts": 500}
     if problem == "Driven":
         freqs = frequency_list(step)
@@ -166,7 +279,7 @@ def _ports_solve(problem: str, step, ports: list[dict], case: dict) -> dict:
                 "Linear": linear}  # fmt: skip
     if len(excited) > 1:
         raise InputError("a transient study on Palace drives one port: set excited = 1 on "
-                         "one lumped port only", code="unsupported")  # fmt: skip
+                         "one port only", code="unsupported")  # fmt: skip
     dt, end, n = time_settings(step)
     shape = str(step.settings.get("excitation", "modulated_gaussian"))
     if shape not in EXCITATIONS:
@@ -210,7 +323,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         if f.type not in BY_PHYSICS[physics]:
             raise InputError(f"Palace doesn't write {f.type} yet", code="unsupported")
         if f.amplitude is not None or (
-            f.axes is not None and f.type not in ("surface_current", "lumped_port")
+            f.axes is not None and f.type not in ("surface_current", "lumped_port", "wave_port")
         ):  # fmt: skip
             raise InputError(f"{f.type} takes no amplitude or local axes", code="unsupported")
     bodies = list(dict.fromkeys(a.selection for a in comp.materials))
@@ -232,12 +345,15 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     boundaries: dict = {}
     terminals: list[float] = []  # each terminal's potential (V), in Palace's order
     currents: list[float] = []  # each surface current's current (A), in Palace's order
-    ports: list[dict] = []  # each lumped port: its selection, R, excited
+    ports: list[dict] = []  # each port, lumped or wave (one numbering): selection, excited
     for f in features:
         attr = [tags[f.selection]]
         if f.type == "lumped_port":
             ports.append(lumped_port(project, f, len(ports) + 1, attr))
             boundaries.setdefault("LumpedPort", []).append(ports[-1]["entry"])
+        elif f.type == "wave_port":
+            ports.append(wave_port(project, f, len(ports) + 1, attr, mesh))
+            boundaries.setdefault("WavePort", []).append(ports[-1]["entry"])
         elif f.type == "surface_current":
             currents.append(_si(f.values["I"]) if "I" in f.values else 1.0)
             boundaries.setdefault("SurfaceCurrent", []).append(
@@ -272,7 +388,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     solver: dict = {"Order": int(settings["order"])}
     case: dict = {"step": step.type, "problem": problem}
     if ports and problem == "Eigenmode":
-        raise InputError("lumped ports in an eigenmode study aren't written for Palace yet "
+        raise InputError("ports in an eigenmode study aren't written for Palace yet "
                          "(a frequency-domain or transient step drives them)",
                          code="unsupported")  # fmt: skip
     if problem in ("Driven", "Transient"):

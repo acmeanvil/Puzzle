@@ -294,6 +294,37 @@ A lumped port across each end, plate to plate, closed by R = Z0 (75.32 Ω):
   the far port's voltage equals the near one's delayed by l√εr/c within 1.5e-3 of its
   peak (held to 2e-3).
 
+## A rectangular waveguide through wave ports
+
+Wave ports (ADR 0111 step 5) are checked on a WR-90 guide,
+`tests/integration/test_palace_wave_ports.py`: a = 22.86 mm wide, b = 10.16 mm high,
+L = 40 mm long, perfectly conducting walls, the generic air inside (εr = 1.0006, so
+the TE10 mode cuts off at 6.56 GHz), a wave port on each end with its direction across
+the short side, meshed at 2.5 mm with elements of order 2, at 8, 10 and 12 GHz. The
+TE10 mode in a material of εr has
+
+$$\beta = \sqrt{k^2 - (\pi / a)^2}, \qquad k = \frac{2 \pi f \sqrt{\varepsilon_r}}{c}, \qquad Z_{TE} = \frac{\omega \mu_0}{\beta}, \qquad Z_{PV} = \frac{2 b}{a} Z_{TE}$$
+
+Z_PV being V²/2P with V the voltage across the middle of the guide.
+
+- Empty: S11 = 0, S21 = exp(−jβL). Measured (2026-12-06): |S11| at most 2.7e-5 (held
+  below 5e-5), S21 within 2.5e-4 of exp(−jβL) (5.9e-5 at 8 GHz, growing with the
+  frequency as the mesh gets coarser per wavelength; held to 3e-4), the port impedance
+  within 6.4e-7 of Z_PV at both ends (held to 1e-6) and the input impedance within
+  5.3e-5 of it (held to 1e-4).
+- Reference planes moved in by 5 mm at each end (Offset), no direction given: S21 =
+  exp(−jβ(L − 2 × 5 mm)) within 2.5e-4 (held to 3e-4), and no impedance reported.
+- A slab of εr = 2.2 across the guide from 15 to 25 mm, both ports excited: three
+  sections of line whose impedances are their Z_TE. With the slab's ABCD matrix
+  (θ = β₂d, d the slab's length, Z₁ the air's and Z₂ the slab's Z_TE)
+
+$$S_{11} = \frac{A + B / Z_1 - C Z_1 - D}{\Delta} e^{-2 j \beta_1 z_0}, \qquad S_{21} = \frac{2}{\Delta} e^{-j \beta_1 (L - d)}, \qquad \Delta = A + B / Z_1 + C Z_1 + D$$
+
+  with A = D = cos θ, B = j Z₂ sin θ, C = j sin θ / Z₂ and z₀ = 15 mm where the slab
+  starts. Measured: |S11| 0.5958, 0.2023 and 0.1644 against 0.5957, 0.2022 and
+  0.1642; S11 within 2.3e-4, S21 within 5.0e-4 and S22 within 3.5e-4 of the closed
+  form (held to 3e-4, 6e-4 and 4e-4), S12 = S21, and a Touchstone file of the matrix.
+
 ## See also
 
 - [Electromagnetics theory](help:theory/electromagnetics)
@@ -304,7 +335,9 @@ A lumped port across each end, plate to plate, closed by R = Z0 (75.32 Ω):
 ## Sources
 
 - D. M. Pozar, *Microwave Engineering*, 4th edition, Wiley, 2012, §6.3: the
-  rectangular cavity's resonant frequencies and its Q from conductor loss (Eq. 6.46).
+  rectangular cavity's resonant frequencies and its Q from conductor loss (Eq. 6.46);
+  §3.3 the rectangular waveguide's TE10 mode; §4.4 ABCD matrices and their
+  S-parameters.
 
 - K. Fujiwara and T. Nakata, "Results for benchmark problem 7 (asymmetrical conductor
   with a hole)", *COMPEL* 9 (1990) 137-154; the problem statement at

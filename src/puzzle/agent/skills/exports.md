@@ -50,7 +50,7 @@ notes (what it couldn't carry). Everything is SI unless the format says otherwis
 | `abaqus_displacement` | Abaqus/CalculiX mesh and displacements as *BOUNDARY (.inp) | the mesh deck, and a step's nodal displacements as *BOUNDARY data (a submodel's boundary) | selection, step |
 | `gltf` | glTF 3D picture (.glb) | each part's outer surface coloured by one result (the legend's colour map), deformed by the step's displacement times the scale | quantity, scale, step |
 | `lorentz_cloud` | Lorentz force density J × B (.csv point cloud) | x, y, z and the body force per volume J × B (N/m^3) per node, for a structural model elsewhere | selection, step |
-| `touchstone` | Touchstone S-parameters (.sNp) | every frequency's S-parameters through the lumped ports (magnitude and angle), normalised to each port's resistance | none (whole run) |
+| `touchstone` | Touchstone S-parameters (.sNp) | every frequency's S-parameters through the ports (magnitude and angle), normalised to each lumped port's resistance or each wave port's mode | none (whole run) |
 | `morphed_step` | Deformed shape (.step, morphed CAD) | each solid part's CAD faces moved by u: real surfaces CAD can edit, one body per part | compensate, scale, step |
 
 Options a format doesn't list are ignored by it; `step` is the step index (0 first, −1

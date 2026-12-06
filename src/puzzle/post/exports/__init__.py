@@ -166,8 +166,9 @@ EXPORTS = {
     ),
     "touchstone": Export(
         "Touchstone S-parameters (.sNp)", ".snp",
-        "every frequency's S-parameters through the lumped ports (magnitude and angle), "
-        "normalised to each port's resistance", "touchstone:write", options=frozenset(),
+        "every frequency's S-parameters through the ports (magnitude and angle), "
+        "normalised to each lumped port's resistance or each wave port's mode",
+        "touchstone:write", options=frozenset(),
         physics=frozenset({EM}), needs="s_parameters",
     ),
     "morphed_step": Export(

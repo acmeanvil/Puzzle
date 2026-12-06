@@ -76,7 +76,7 @@ frequencies. On solid mechanics it is harmonic response:
 amplitude, phase, and the shape at the peak instant. CalculiX solves it over modes;
 Code_Aster, Elmer and FEniCSx solve it directly. On magnetic fields it is time-harmonic
 eddy currents (Elmer, FEniCSx). On electromagnetic waves it is a driven sweep through
-lumped ports (Palace): S-parameters, below.
+lumped or wave ports (Palace): S-parameters, below.
 
 ### Ports and S-parameters
 
@@ -86,6 +86,19 @@ line's impedance for a matched end), Excited (1 = driven with 1 W incident, 0 = 
 load) and the direction across the face, from conductor to conductor (x, y, z; z when
 made). Each excited port is solved on its own, so exciting every port gives the whole
 S-matrix; exciting one gives its column (S11, S21...).
+
+A **Wave port** is where a guide leaves the model: a waveguide's open end, a coax's or a
+microstrip's cross-section, flat and on the model's outer boundary, with conducting
+walls around it. Palace works out the guide's own mode on the face and matches the port
+to it, so nothing reflects there, TEM or not. Its values: Excited (as above), Mode (1,
+the guide's first), Offset (moves the S-parameters' reference plane that far into the
+model, to leave out a length of feed line) and, optionally, the direction of the mode's
+electric field across the face, from signal to ground (x, y, z: across a waveguide's
+short side; a coax's inner conductor outward). With a direction, Puzzle draws a voltage
+path along it through the face's middle, which fixes the mode's sign and gives the
+port's impedance (Port impedance, Z_PV) and the input impedance; left at 0, 0, 0 you get
+S alone. Wave ports work in frequency-domain steps only; lumped and wave ports are
+numbered together, in the order they were added.
 
 - A **frequency-domain** step sweeps the frequencies (as above; 1 to 10 GHz, 10 points
   when made) and gives each frequency's S-parameters, the input impedance each excited
@@ -102,8 +115,10 @@ S-matrix; exciting one gives its column (S11, S21...).
   period or less.
 
 A matched parallel-plate line passed the wave on with |S21| 1 to 1e-7 and its phase
-within 1.3e-6° of −βl; a pulse arrived l/v later within 0.15 % (the verification page
-[Electromagnetics](help:verification/electromagnetics)).
+within 1.3e-6° of −βl; a pulse arrived l/v later within 0.15 %; a rectangular
+waveguide through wave ports passed its TE10 mode on within 2.5e-4 of e^(−jβL), and a
+dielectric slab in it reflected as a section of line to within 5e-4 (the verification
+page [Electromagnetics](help:verification/electromagnetics)).
 
 ### Explicit dynamics
 
@@ -142,8 +157,8 @@ bends.
   current through each potential and ground face (Terminal current, A: positive into
   the conductor), so the resistance is the voltage over that current.
 - **Electromagnetic waves**: resonant cavities and filters at radio and microwave
-  frequencies, on Palace (ADR 0111): eigenmodes, and lumped ports driven over a
-  frequency sweep (S-parameters) or by a pulse in time. Walls: Perfect electric
+  frequencies, on Palace (ADR 0111): eigenmodes, lumped ports driven over a
+  frequency sweep (S-parameters) or by a pulse in time, and wave ports over a sweep. Walls: Perfect electric
   conductor, Conducting wall (surface impedance: a metal's conductivity, and its
   thickness when it is thinner than a few skin depths; 0 means thick), which gives each
   mode's quality factor, and Absorbing boundary for open space. A face left without one

@@ -131,7 +131,7 @@ Arguments: `family`, `solver`, `study`, `written`.
 <!-- key: mcp:em_results -->
 ### em_results
 
-A study's latest run's modes and matrices (ADR 0111): each mode's frequency (Hz) and quality factor (Palace's eigenmodes; none for structural modes), and matrices such as Palace's Maxwell capacitance matrix (F, rows by terminal in the order of the electric potential features); for a frequency sweep through lumped ports, `s_parameters`: pairs 'i-j' (port i answering, j excited), each frequency's |S| in dB, phase in degrees and input impedance [R, X] per excited port.
+A study's latest run's modes and matrices (ADR 0111): each mode's frequency (Hz) and quality factor (Palace's eigenmodes; none for structural modes), and matrices such as Palace's Maxwell capacitance matrix (F, rows by terminal in the order of the electric potential features); for a frequency sweep through lumped or wave ports, `s_parameters`: pairs 'i-j' (port i answering, j excited), each frequency's |S| in dB, phase in degrees, input impedance [R, X] per excited port and wave ports' impedance Z_PV.
 
 Arguments: `study`.
 

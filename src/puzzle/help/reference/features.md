@@ -469,6 +469,20 @@ Type `lumped_port`, on a face selection. Written by Palace.
 | `y` | 0.0 | dimensionless |
 | `z` | 1.0 | dimensionless |
 
+<!-- key: feature:wave_port, feature:electromagnetic_waves:wave_port -->
+### Wave port
+
+Type `wave_port`, on a face selection. Written by Palace.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `excited` | 0.0 | dimensionless |
+| `mode` | 1.0 | dimensionless |
+| `offset` | 0.0 | mm |
+| `x` | 0.0 | dimensionless |
+| `y` | 0.0 | dimensionless |
+| `z` | 0.0 | dimensionless |
+
 <!-- key: physics:fluid_flow -->
 ## Fluid flow
 

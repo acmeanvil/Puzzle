@@ -6,7 +6,7 @@ solver gives one (Palace's eigenmodes; a structural mode has none). Matrices are
 fields holding a square matrix row by row, components named `<row>-<column>` from 1:
 Palace's Maxwell capacitance matrix (F) between its terminals and its inductance
 matrix (H) between its surface currents. S-parameters are a frequency-domain run's
-through lumped ports (ADR 0111 step 5): |S| in dB and phase per pair and frequency, and a
+through lumped or wave ports (ADR 0111 step 5): |S| in dB and phase per pair and frequency, and a
 Touchstone file of them (the Touchstone export, the panel's Export Touchstone…).
 """
 
@@ -70,31 +70,48 @@ def s_parameters(results) -> dict:
                 j: [float(a), float(b)] for j, a, b in zip(
                     f["input_resistance"].components, f["input_resistance"].values[0],
                     f["input_reactance"].values[0], strict=True)}  # fmt: skip
+        if "port_impedance" in f:
+            z = f["port_impedance"]
+            row["port_impedance_ohm"] = {
+                j: float(v) for j, v in zip(z.components, z.values[0], strict=True)
+            }
         rows.append(row)
-    return {"pairs": pairs, "port_resistance": ports, "rows": rows}
+    indices = {p for pair in pairs for p in pair.split("-")}
+    wave = sorted(indices - set(ports), key=int)  # no resistance: wave ports
+    return {"pairs": pairs, "port_resistance": ports, "wave_ports": wave, "rows": rows}
 
 
 def touchstone(results) -> tuple[int, str]:
     """The run's S-parameters as a Touchstone file (magnitude and angle, Hz): (ports,
     text). Version 1 when every port has the same resistance, else 2.0 with a
-    [Reference] line. Every port must have been excited, or the matrix has holes."""
+    [Reference] line. Every port must have been excited, or the matrix has holes.
+
+    A wave port's S is normalised to its own mode, whose impedance changes with
+    frequency, which Touchstone's single reference can't say: such a port is written
+    with a nominal 50 ohm, said in a comment, and each frequency's port impedances
+    follow its data as comment lines, as commercial solvers write them."""
     from puzzle.errors import PuzzleError
 
     table = s_parameters(results)
     if not table:
         raise PuzzleError("the run has no S-parameters (a frequency-domain study through "
-                          "lumped ports)", code="not_found")  # fmt: skip
-    ports = sorted(table["port_resistance"], key=int)
+                          "ports)", code="not_found")  # fmt: skip
+    wave = table["wave_ports"]
+    ports = sorted([*table["port_resistance"], *wave], key=int)
     n = len(ports)
     need = [f"{i}-{j}" for i in ports for j in ports]
     missing = [p for p in need if p not in table["pairs"]]
     if missing:
         raise PuzzleError(f"a Touchstone file needs the whole matrix: excite every port "
                           f"(missing S{', S'.join(missing)})", code="invalid")  # fmt: skip
-    resistances = [table["port_resistance"][p] for p in ports]
+    resistances = [table["port_resistance"].get(p, 50.0) for p in ports]
     same = max(resistances) - min(resistances) <= 1e-9 * max(resistances)
     order = [f"{i}-{j}" for j in ports for i in ports] if n == 2 else need  # 11 21 12 22
     lines = ["! Touchstone file written by Puzzle: S-parameters, magnitude and angle (deg)"]
+    if wave:
+        lines.append(f"! wave port{'s' * (len(wave) > 1)} {', '.join(wave)}: S normalised "
+                     "to each port's own mode (power waves); the 50 ohm reference is "
+                     "nominal")  # fmt: skip
     if same:
         lines.append(f"# HZ S MA R {resistances[0]:.10g}")
     else:
@@ -108,12 +125,15 @@ def touchstone(results) -> tuple[int, str]:
         freq = f"{row['frequency_hz']:.10e}"
         if n <= 2:  # one line per frequency
             lines.append(f"{freq} " + " ".join(cells[p] for p in order))
-            continue
-        for k, i in enumerate(ports):  # a row of the matrix per line, four pairs at most
-            row_cells = [cells[f"{i}-{j}"] for j in ports]
-            for c in range(0, n, 4):
-                lead = freq if k == 0 and c == 0 else " " * len(freq)
-                lines.append(f"{lead} " + " ".join(row_cells[c : c + 4]))
+        else:
+            for k, i in enumerate(ports):  # a row of the matrix per line, four pairs at most
+                row_cells = [cells[f"{i}-{j}"] for j in ports]
+                for c in range(0, n, 4):
+                    lead = freq if k == 0 and c == 0 else " " * len(freq)
+                    lines.append(f"{lead} " + " ".join(row_cells[c : c + 4]))
+        if row.get("port_impedance_ohm"):
+            lines.append("! Port impedance (ohm) " + " ".join(
+                f"{p}: {z:.10g}" for p, z in row["port_impedance_ohm"].items()))  # fmt: skip
     if not same:
         lines.append("[End]")
     return n, "\n".join(lines) + "\n"

@@ -59,17 +59,25 @@ def test_the_capacitance_matrix_comes_back_by_terminal(tmp_path):
     assert summary(results)["modes"] == []
 
 
-def _sweep(s_by_freq: dict, resistances: list[float]) -> Results:
-    """A frequency-domain run as Palace's reader stores it: |S| and phase per pair."""
+def _sweep(s_by_freq: dict, resistances: list[float], impedances: dict | None = None
+           ) -> Results:  # fmt: skip
+    """A frequency-domain run as Palace's reader stores it: |S| and phase per pair; the
+    lumped ports' resistances (ports 1, 2, ...), wave ports' impedances by port."""
     steps = []
     for f, s in s_by_freq.items():
         pairs = list(s)
-        steps.append(StepResult(1, "frequency_domain", f, fields={
+        fields = {
             "s_parameters": _global("s_parameters", pairs, [abs(v) for v in s.values()]),
             "s_phase": _global("s_phase", pairs, [np.degrees(np.angle(v)) for v in s.values()]),
-            "port_resistance": _global("port_resistance",
-                                       [str(k + 1) for k in range(len(resistances))],
-                                       resistances)}))  # fmt: skip
+        }
+        if resistances:
+            fields["port_resistance"] = _global(
+                "port_resistance", [str(k + 1) for k in range(len(resistances))], resistances
+            )
+        if impedances:
+            fields["port_impedance"] = _global("port_impedance", list(impedances),
+                                               list(impedances.values()))  # fmt: skip
+        steps.append(StepResult(1, "frequency_domain", f, fields=fields))
     return Results("palace", steps)
 
 
@@ -119,3 +127,20 @@ def test_three_ports_write_a_row_of_the_matrix_per_line():
     lines = [x for x in text.splitlines() if not x.startswith(("!", "#"))]
     assert ports == 3 and len(lines) == 3
     assert [float(x) for x in lines[1].split()[::2]] == pytest.approx([0.4, 0.5, 0.6])
+
+
+def test_wave_ports_are_written_against_their_own_modes():
+    s = {8e9: {"1-1": 0.1 + 0j, "2-1": 0.5j, "1-2": 0.5j, "2-2": 0.2 + 0j}}
+    table = s_parameters(_sweep(s, [], {"1": 584.0, "2": 584.0}))
+    assert table["wave_ports"] == ["1", "2"] and table["port_resistance"] == {}
+    assert table["rows"][0]["port_impedance_ohm"] == {"1": 584.0, "2": 584.0}
+    ports, text = touchstone(_sweep(s, [], {"1": 584.0, "2": 584.0}))
+    assert ports == 2 and "# HZ S MA R 50" in text and "[Version]" not in text
+    assert "wave ports 1, 2: S normalised to each port's own mode" in text
+    assert "! Port impedance (ohm) 1: 584 2: 584" in text
+
+
+def test_a_lumped_and_a_wave_port_take_version_2():
+    s = {8e9: {"1-1": 0.1 + 0j, "2-1": 0.5j, "1-2": 0.5j, "2-2": 0.2 + 0j}}
+    _, text = touchstone(_sweep(s, [75.0], {"2": 400.0}))
+    assert "[Reference] 75 50" in text and "wave port 2:" in text
