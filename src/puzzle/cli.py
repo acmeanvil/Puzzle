@@ -14,6 +14,7 @@
     puzzle schema {objects,commands}             JSON schemas for clients and agents
     puzzle mcp PROJECT                           serve the project to agents over MCP (stdio)
     puzzle jobs PROJECT [--resume|--cancel|--dismiss]  solves with a job runner (ADR 0067)
+    puzzle nuclear-data list|install|remove|check|info [LIBRARY]  nuclear data (ADR 0112)
 
 PROJECT is a project directory (one TOML file per object). Results go to
 PROJECT/results, solver working files to PROJECT/.puzzle/runs. Every change goes
@@ -692,6 +693,26 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--image", help="install: the image to export (default: the solver's)")
     p.add_argument("--tarball", type=Path, help="install: a root file system to import instead")
     p.set_defaults(handler=_machine)
+
+    p = sub.add_parser("nuclear-data", help="nuclear data libraries for radiation transport "
+                       "(ADR 0112)")  # fmt: skip
+    p.add_argument("action", choices=["list", "install", "remove", "check", "info"])
+    p.add_argument("library", nargs="?", help="endf-b-vii.1, endf-b-viii.0, fendl-3.2c, "
+                   "tendl-2025, irdff-ii")  # fmt: skip
+    p.add_argument(
+        "--from",
+        dest="files",
+        nargs="+",
+        type=Path,
+        default=None,
+        help="install: the files you downloaded (FENDL's two ENDF zips, IRDFF-II's)",
+    )
+    p.add_argument("--from-dir", type=Path, help="install: a library already processed, "
+                   "registered in place (checksummed, not copied)")  # fmt: skip
+    p.add_argument("--nuclides", help="install a fill (tendl-2025): e.g. Fe56,W184")
+    p.add_argument("--workers", type=int, help="install: NJOY processes (default: all cores)")
+    p.add_argument("--json", action="store_true", help="list/info: as JSON")
+    p.set_defaults(handler=_nuclear_data)
 
     p = sub.add_parser("clusters", help="your operator clusters and blocks to share (ADR 0071)")
     p.add_argument("action", choices=["list", "export", "import", "remove"])
@@ -2219,6 +2240,68 @@ def _machine(args) -> int:
     except machine.MachineError as exc:
         raise CliError(str(exc)) from None
     print(f"{args.solver} runs in {data['distro']} now")
+    return 0
+
+
+def _nuclear_data(args) -> int:
+    from puzzle import nuclear_data as nd
+
+    say = lambda line: print(line, flush=True)  # noqa: E731
+    try:
+        if args.action == "list":
+            found = {e.id: e for e in nd.installed()}
+            if args.json:
+                print(json.dumps({k: v.to_json() for k, v in found.items()}, indent=1))
+                return 0
+            print(f"libraries in {nd.root()}")
+            for lib in nd.LIBRARIES.values():
+                e = found.get(lib.id)
+                if e is None:
+                    how = {"download": "downloads by script", "files": f"download from {lib.page}",
+                           "per_nuclide": "per nuclide by script"}[lib.source]  # fmt: skip
+                    print(f"  {lib.id:14} not installed ({how})")
+                else:
+                    where = f" (registered: {e.path})" if e.external else ""
+                    extra = f", {len(e.nuclides)} nuclides" if e.nuclides else ""
+                    counts = ", ".join(f"{n} {k}" for k, n in e.counts.items())
+                    print(f"  {lib.id:14} {e.bytes / 1e9:6.2f} GB  {counts}{extra}{where}")
+            return 0
+        if not args.library:
+            raise CliError(f"{args.action} needs the library")
+        lib = nd.library(args.library)
+        if args.action == "info":
+            e = nd.get(lib.id)
+            data = {"id": lib.id, "title": lib.title, "role": lib.role, "source": lib.source,
+                    "page": lib.page, "files": list(lib.files), "terms": lib.terms,
+                    "acknowledge": lib.acknowledge, "cite": lib.cite, "notes": list(lib.notes),
+                    "temperatures": list(lib.temperatures),
+                    "installed": e.to_json() if e else None}  # fmt: skip
+            if args.json:
+                print(json.dumps(data, indent=1))
+            else:
+                for k, v in data.items():
+                    if v not in (None, "", []):
+                        print(f"{k:13} {v}")
+            return 0
+        if args.action == "remove":
+            e = nd.remove(lib.id)
+            print(
+                f"removed {lib.id}" + (f" (its folder {e.path} left alone)" if e.external else "")
+            )
+            return 0
+        if args.action == "check":
+            ok, e = nd.check(lib.id, say)
+            print(f"{lib.id}: {'matches its checksum' if ok else 'CHANGED since it was installed'}")
+            return 0 if ok else 1
+        if lib.terms:
+            print(f"terms: {lib.terms}")
+        nuclides = [n for n in (args.nuclides or "").split(",") if n.strip()] or None
+        e = nd.install(lib.id, files=args.files, from_dir=args.from_dir, nuclides=nuclides,
+                       workers=args.workers, say=say)  # fmt: skip
+    except nd.NuclearDataError as exc:
+        raise CliError(str(exc)) from None
+    print(f"{e.id} installed: {e.bytes / 1e9:.2f} GB in {e.files} files at {e.path}, "
+          f"checksum {e.checksum[:12]}")  # fmt: skip
     return 0
 
 

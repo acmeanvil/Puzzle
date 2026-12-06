@@ -499,6 +499,23 @@ mesh recipe, component, material, physics and study for a geometry, in one chang
 | `--solver` | default: the first that runs it |
 | `--name` | the component's name |
 
+<!-- key: cli:nuclear-data -->
+### puzzle nuclear-data
+
+nuclear data libraries for radiation transport (ADR 0112).
+
+`puzzle nuclear-data [-h] [--from FILES [FILES ...]] [--from-dir FROM_DIR] [--nuclides NUCLIDES] [--workers WORKERS] [--json] {list,install,remove,check,info} [library]`
+
+| Argument | What |
+| --- | --- |
+| `action` |   |
+| `library` | endf-b-vii.1, endf-b-viii.0, fendl-3.2c, tendl-2025, irdff-ii |
+| `--from` | install: the files you downloaded (FENDL's two ENDF zips, IRDFF-II's) |
+| `--from-dir` | install: a library already processed, registered in place (checksummed, not copied) |
+| `--nuclides` | install a fill (tendl-2025): e.g. Fe56,W184 |
+| `--workers` | install: NJOY processes (default: all cores) |
+| `--json` | list/info: as JSON |
+
 <!-- key: cli:operators -->
 ### puzzle operators
 
