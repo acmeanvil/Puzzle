@@ -16,7 +16,9 @@ from puzzle.project.graph import _own
 
 WITH = ["structural_steel", "stainless_steel_304", "duplex_2205", "lean_duplex_2101",
         "aluminium_6061_t6", "titanium_ti6al4v", "copper", "air", "water", "helium",
-        "nitrogen", "carbon_dioxide", "argon", "neon", "hydrogen", "sea_water", "ptfe"]  # fmt: skip
+        "nitrogen", "carbon_dioxide", "argon", "neon", "hydrogen", "sea_water", "ptfe",
+        "ss316ln_ig", "ss316ln_ig_activation", "eurofer97", "eurofer97_activation", "flibe",
+        "flibe_li7"]  # fmt: skip
 
 
 @pytest.mark.parametrize(("name", "want"), [("Fe", ("Fe", None, 0)), ("Fe56", ("Fe", 56, 0)),
@@ -43,10 +45,15 @@ def test_a_composition_checks_itself():
         Composition(fractions={"Fe": 1, "C": 0})
     with pytest.raises(ValueError):
         Composition(fractions={})
-    with pytest.raises(ValueError, match="uranium"):
+    with pytest.raises(ValueError, match="needs U given as the element"):
         Composition(fractions={"Fe": 1}, enrichment=4.95)
     uo2 = Composition(basis="atom", fractions={"U": 1, "O": 2}, enrichment=4.95)
-    assert uo2.enrichment == 4.95
+    assert uo2.enrichment == 4.95 and uo2.enrichment_target == "U235"
+    flibe = Composition(basis="atom", fractions={"Li": 2, "Be": 1, "F": 4}, enrichment=99.995,
+                        enrichment_target="Li7", enrichment_type="atom")  # fmt: skip
+    assert flibe.enrichment_target == "Li7"
+    with pytest.raises(ValueError, match="must be a nuclide"):
+        Composition(fractions={"Li": 1}, enrichment=90, enrichment_target="Li")
 
 
 @pytest.mark.parametrize("key", WITH)
@@ -57,6 +64,35 @@ def test_library_compositions_are_complete_and_sourced(key):
     if c.basis == "weight" and len(c.fractions) > 2:  # alloys, air, sea water: percentages
         assert sum(c.fractions.values()) == pytest.approx(100, abs=1e-3), key
     assert "density" in m.properties and missing(m, needs_for("radiation_transport", set())) == []
+
+
+@pytest.mark.parametrize("key", ["ss316ln_ig", "eurofer97", "flibe"])
+def test_fusion_materials_tables_start_at_their_room_values(key):
+    """ADR 0112's materials: each table at 20 degC is the entry's own single value (the
+    tables come from the design data: SDC-IC Appendix A, EUROFER97's handbook, Romatoski)."""
+    m = library_material(key)
+    for prop, t in m.tables.items():
+        temp, value = t.curve()[0]
+        if abs(temp - 293.15) < 0.01 and prop in m.properties:
+            assert m.properties[prop].to_si() == pytest.approx(value, rel=1e-9), (key, prop)
+
+
+def test_activation_variants_carry_more_impurities():
+    for key, impurities in (("ss316ln_ig", ("Co", "Cu", "B", "P", "S")),
+                            ("eurofer97", ("Nb", "Mo", "Ni", "Cu", "Co", "B"))):  # fmt: skip
+        base, act = library_material(key), library_material(key + "_activation")
+        assert act.tables == base.tables and act.properties == base.properties
+        for el in impurities:
+            assert act.composition.fractions[el] > base.composition.fractions[el], (key, el)
+
+
+def test_flibe_by_its_lithium():
+    natural, li7 = library_material("flibe"), library_material("flibe_li7")
+    assert natural.composition.enrichment is None
+    c = li7.composition
+    assert (c.enrichment, c.enrichment_target, c.enrichment_type) == (99.995, "Li7", "atom")
+    rho = natural.tables["density"]
+    assert rho.at(923.15) == pytest.approx(2413 - 0.488 * 923.15, rel=1e-3)  # 650 degC
 
 
 def test_a_variant_inherits_its_familys_composition():

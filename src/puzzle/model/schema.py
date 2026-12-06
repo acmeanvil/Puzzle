@@ -495,15 +495,19 @@ class Composition(BaseModel):
     """What a material is made of (ADR 0112 decision 3), for radiation transport: elements
     ("Fe", with natural abundances) or nuclides ("Fe56", "U235", "Am242_m1"), each with a
     fraction by weight or by atom (normalised where used, so percentages do too);
-    `enrichment`: the U-235 weight percent of a fuel's uranium given as the element "U";
-    `source`: where the numbers come from (a specification's nominal values, a certificate).
-    Density is the material's `density` property."""
+    `enrichment`: the percent of `enrichment_target` in its element, which is given as the
+    element (U-235 in "U" by weight, the default; Li-6 or Li-7 in a breeder's or a molten
+    salt's "Li", usually by atom), as OpenMC's add_element takes it; `source`: where the
+    numbers come from (a specification's nominal values, a certificate). Density is the
+    material's `density` property."""
 
     model_config = ConfigDict(extra="forbid")
 
     basis: Literal["weight", "atom"] = "weight"
     fractions: dict[str, float] = Field(min_length=1)
     enrichment: float | None = Field(default=None, gt=0, le=100)
+    enrichment_target: str = "U235"
+    enrichment_type: Literal["weight", "atom"] = "weight"
     source: str = ""
 
     @field_validator("fractions")
@@ -518,9 +522,18 @@ class Composition(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _enrichment_needs_uranium(self) -> Composition:
-        if self.enrichment is not None and "U" not in self.fractions:
-            raise ValueError("enrichment is of uranium given as the element U")
+    def _enrichment_of_a_given_element(self) -> Composition:
+        if self.enrichment is None:
+            return self
+        from puzzle.model.elements import parse
+
+        symbol, mass, _ = parse(self.enrichment_target)
+        if mass is None:
+            raise ValueError(f"enrichment_target '{self.enrichment_target}' must be a nuclide "
+                             f"(U235, Li6)")  # fmt: skip
+        if symbol not in self.fractions:
+            raise ValueError(f"enrichment of {self.enrichment_target} needs {symbol} given as "
+                             f"the element")  # fmt: skip
         return self
 
     def normalised(self) -> dict[str, float]:

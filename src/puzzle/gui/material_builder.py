@@ -882,17 +882,28 @@ class MaterialEditor(QWidget):
         self.comp_basis.addItem("By weight", "weight")
         self.comp_basis.addItem("By atom", "atom")
         self.comp_enrichment = QLineEdit()
-        self.comp_enrichment.setPlaceholderText("U-235 weight percent of its uranium (fuels)")
+        self.comp_enrichment.setPlaceholderText("percent of the nuclide in its element")
+        self.comp_target = QLineEdit("U235")
+        self.comp_target.setToolTip("The enriched nuclide: U235 in U, Li6 or Li7 in Li ...")
+        self.comp_enrich_type = QComboBox()
+        self.comp_enrich_type.addItem("by weight", "weight")
+        self.comp_enrich_type.addItem("by atom", "atom")
+        enrich = QHBoxLayout()
+        enrich.addWidget(self.comp_enrichment, 1)
+        enrich.addWidget(QLabel("% of"))
+        enrich.addWidget(self.comp_target)
+        enrich.addWidget(self.comp_enrich_type)
         self.comp_source = QLineEdit()
         self.comp_source.setPlaceholderText("Where the numbers come from")
         form.addRow("Fractions", self.comp_basis)
-        form.addRow("Enrichment (%)", self.comp_enrichment)
+        form.addRow("Enrichment", enrich)
         form.addRow("Source", self.comp_source)
         self.comp_text = QPlainTextEdit()
         self.comp_text.setPlaceholderText("Fe 70.4\nCr 19\nNi 9.25\n...")
         self.comp_basis.currentIndexChanged.connect(lambda _: self.on_change())
-        for w in (self.comp_enrichment, self.comp_source):
+        for w in (self.comp_enrichment, self.comp_source, self.comp_target):
             w.textChanged.connect(lambda _: self.on_change())
+        self.comp_enrich_type.currentIndexChanged.connect(lambda _: self.on_change())
         self.comp_text.textChanged.connect(self.on_change)
         column.addWidget(note)
         column.addLayout(form)
@@ -900,14 +911,20 @@ class MaterialEditor(QWidget):
         return page
 
     def _show_composition(self, comp) -> None:
-        for w in (self.comp_basis, self.comp_enrichment, self.comp_source, self.comp_text):
+        widgets = (self.comp_basis, self.comp_enrichment, self.comp_source, self.comp_text,
+                   self.comp_target, self.comp_enrich_type)  # fmt: skip
+        for w in widgets:
             w.blockSignals(True)
         self.comp_basis.setCurrentIndex(self.comp_basis.findData(comp.basis if comp else "weight"))
         self.comp_enrichment.setText(f"{comp.enrichment:g}" if comp and comp.enrichment else "")
         self.comp_source.setText(comp.source if comp else "")
+        self.comp_target.setText(comp.enrichment_target if comp else "U235")
+        self.comp_enrich_type.setCurrentIndex(
+            self.comp_enrich_type.findData(comp.enrichment_type if comp else "weight")
+        )
         lines = [f"{k} {v:.6g}" for k, v in comp.fractions.items()] if comp else []
         self.comp_text.setPlainText("\n".join(lines))
-        for w in (self.comp_basis, self.comp_enrichment, self.comp_source, self.comp_text):
+        for w in widgets:
             w.blockSignals(False)
 
     def _composition(self):
@@ -937,6 +954,8 @@ class MaterialEditor(QWidget):
                 basis=self.comp_basis.currentData(),
                 fractions=fractions,
                 enrichment=enrichment,
+                enrichment_target=self.comp_target.text().strip() or "U235",
+                enrichment_type=self.comp_enrich_type.currentData(),
                 source=self.comp_source.text().strip(),
             )
         except Exception as exc:  # noqa: BLE001 - the schema's check, in words

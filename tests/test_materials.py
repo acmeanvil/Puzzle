@@ -63,6 +63,10 @@ STRUCTURAL = {"astm_a992": (344.7, 448.2), "astm_a36": (248.2, 399.9),
               "duplex_2205": (450, 655), "lean_duplex_2101": (450, 650)}  # fmt: skip
 GENERIC |= set(STRUCTURAL)
 GENERIC.add("structural_steel_impact")
+# Fusion and fission materials (ADR 0112), each with a variant
+FUSION = {"ss316ln_ig", "ss316ln_ig_activation", "eurofer97", "eurofer97_activation", "flibe",
+          "flibe_li7"}  # fmt: skip
+GENERIC |= FUSION
 
 
 def test_structural_grades_have_their_strengths():
@@ -188,7 +192,8 @@ def test_default_user_library_location(monkeypatch):
 def test_search():
     assert search_library("steel") == sorted(
         ["electrical_steel", "stainless_steel_304", "structural_steel", "duplex_2205",
-         "lean_duplex_2101", "structural_steel_impact",
+         "lean_duplex_2101", "structural_steel_impact", "ss316ln_ig", "ss316ln_ig_activation",
+         "eurofer97", "eurofer97_activation",
          *(k for k in STRUCTURAL if k.startswith("astm"))])  # fmt: skip
     assert search_library("fastener") == sorted(BOLTING)  # by their group, "Fastener"
 
