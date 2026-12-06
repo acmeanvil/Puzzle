@@ -106,8 +106,8 @@ $$\Delta T = \frac{q}{h_0 + a p}, \qquad q = \frac{T_1 - T_2}{L/k_s + L/k_a + 1/
 W/(m²·K·Pa), and a p alone) holds the jump of the faces' mean temperatures to 1e-4:
 measured CalculiX +5.1e-6 and +9.0e-6, MOOSE +1.4e-5 and +1.9e-5 (its contact multiplier
 scatters within 0.5 % of p node to node, and h with it). `test_an_open_interface` holds
-the faces 10 µm apart, where the solvers differ: MOOSE's constant part still passes h0
-across the gap, CalculiX's passes nothing (its gap conductance acts on closed contact).
+the faces 10 µm apart: heat crosses only where the faces touch, so both solvers pass
+nothing and the whole 80 K drop is at the gap (measured to 1e-3 K on each).
 
 ## Two blocks pressed, pulled and dragged
 

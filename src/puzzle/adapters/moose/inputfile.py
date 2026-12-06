@@ -45,6 +45,9 @@ STRESS = ("xx", "yy", "zz", "xy", "yz", "xz")
 # step 4: test_press_fit.py, test_hertz.py, test_contact_results.py)
 CONTACTS = frozenset({"bonded_conformal", "frictionless"})
 GAP_SCALE = 1.0  # m: GapFluxModelSimple's min_gap, so its conductivity / gap is h
+# a face is closed where the contact pressure passes this × the stiffest E (200 Pa on
+# steel): an open gap's multiplier scatters below 1 Pa
+CLOSED = 1e-9
 
 
 def _number(x: float) -> str:
@@ -215,7 +218,10 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         large = _solid(inp, project, comp, step, [f for f in features if f.type in SOLID],
                        mesh, names, order, thermal=coupled)  # fmt: skip
         _contacts(inp, project, comp, touching, mesh, names)
-    _gap_heat(inp, conducting, touching, names, order, displaced=large)
+    stiffest = max((_properties(project.get(a.material, Material)).get("youngs_modulus", 0.0)
+                    for a in comp.materials), default=0.0)  # fmt: skip
+    _gap_heat(inp, conducting, touching, names, order, displaced=large,
+              closed_above=CLOSED * stiffest)  # fmt: skip
     _executioner(inp["Executioner"], step, large or bool(touching), contact=bool(touching))
     inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
     (workdir / f"{JOB}.i").write_text(inp.text(), encoding="utf-8", newline="\n")
@@ -372,13 +378,16 @@ def _contacts(inp: Input, project, comp, touching, mesh, names) -> None:
         block.close()
 
 
-def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False) -> None:
+def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
+              closed_above=0.0) -> None:  # fmt: skip
     """Heat across each contact with a conductance h (ADR 0111): MOOSE's mortar
     `ModularGapConductanceConstraint`, a multiplier (the flux) on the source's face, with
-    `GapFluxModelSimple` at k = h, plus `GapFluxModelPressureDependentConduction` for the
-    part following the contact pressure (the structure solved beside it). The faces'
-    lower-dimensional blocks are the mechanical contact's where there is one, else made
-    from the face sets."""
+    `GapFluxModelSimple` at k = h in a study of heat alone, plus
+    `GapFluxModelPressureDependentConduction` for the part following the contact pressure
+    (the structure solved beside it). With the structure, h passes only where the faces
+    touch, as CalculiX's: the same pressure model fed a flag, 1 where the pressure passes
+    `closed_above`. The faces' lower-dimensional blocks are the mechanical contact's where
+    there is one, else made from the face sets."""
     if not conducting:
         return
     # on the undeformed faces, as the conduction is under small strain (the deformed ones
@@ -402,7 +411,24 @@ def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False) -
         inp["Variables"].block(f"gap{i}_flux", order=order, family="LAGRANGE",
                                block=subdomains["secondary"])  # fmt: skip
         models = []  # MOOSE sums the fluxes of the models listed
-        if c.conductance is not None:
+        pressed = dict(temperature="temperature", primary_conductivity=1.0,
+                       secondary_conductivity=1.0, primary_hardness=1.0,
+                       secondary_hardness=1.0, boundary=names[c.target], **where)  # fmt: skip
+        if c.conductance is not None and mech is not None:
+            # s k_h P / H_h ΔT with k = H = 1, s = h and P the flag: h ΔT where touching
+            flag = f"gap{i}_closed"
+            inp["AuxVariables"].block(flag, order=order, family="LAGRANGE",
+                                      block=subdomains["secondary"])  # fmt: skip
+            inp["AuxKernels"].block(
+                flag, type="ParsedAux", variable=flag, coupled_variables=f"c{mech}_normal_lm",
+                expression=[f"if(c{mech}_normal_lm>{_number(closed_above)},1,0)"],
+                execute_on=["linear", "nonlinear", "timestep_end"])  # fmt: skip
+            models.append(f"gap{i}_touching")
+            inp["UserObjects"].block(
+                f"gap{i}_touching", type="GapFluxModelPressureDependentConduction",
+                contact_pressure=flag, scaling_coefficient=c.conductance.to_si(),
+                **pressed)  # fmt: skip
+        elif c.conductance is not None:
             # its flux is k ΔT / max(gap, min_gap), k a gas's conductivity: with min_gap
             # 1 m past any gap between touching faces, k = h × 1 m gives h ΔT
             models.append(f"gap{i}")
@@ -416,10 +442,8 @@ def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False) -
             models.append(f"gap{i}_pressed")
             inp["UserObjects"].block(
                 f"gap{i}_pressed", type="GapFluxModelPressureDependentConduction",
-                temperature="temperature", contact_pressure=f"c{mech}_normal_lm",
-                primary_conductivity=1.0, secondary_conductivity=1.0, primary_hardness=1.0,
-                secondary_hardness=1.0, scaling_coefficient=c.conductance_per_pressure.to_si(),
-                boundary=names[c.target], **where)  # fmt: skip
+                contact_pressure=f"c{mech}_normal_lm",
+                scaling_coefficient=c.conductance_per_pressure.to_si(), **pressed)  # fmt: skip
         inp["Constraints"].block(
             f"gap{i}", type="ModularGapConductanceConstraint", variable=f"gap{i}_flux",
             secondary_variable="temperature", gap_flux_models=models,

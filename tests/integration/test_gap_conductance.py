@@ -148,19 +148,13 @@ def test_the_conductance_follows_the_contact_pressure(tmp_path, solver, h0):
 
 @over("calculix", "moose")
 def test_an_open_interface(tmp_path, solver):
-    """The faces held 10 µm apart: no contact pressure, so only h0 could pass heat. The
-    solvers differ here, measured and kept as they are (ADR 0111): MOOSE's constant model
-    acts across a gap too (its flux does not ask whether the faces touch), CalculiX's
-    *GAP CONDUCTANCE only on closed contact, so its faces pass nothing."""
-    from test_contact import SIDE
-
-    jump, k, _step = _pressed(tmp_path, solver, slope=None, open_gap=True)
-    q = 80.0 / (SIDE / k["steel"] + SIDE / k["aluminium"] + 1 / H0)
-    print(f"{solver}: jump across the open gap {jump:.6f} K (h0 closed form {q / H0:.6f})")
-    if solver == "moose":  # measured +8.0e-5: the offset moved the cap's face by 10 µm
-        assert jump == pytest.approx(q / H0, rel=5e-4)
-    else:
-        assert jump == pytest.approx(80.0, abs=1e-3)
+    """The faces held 10 µm apart with the structure solved: no contact pressure, so h0
+    passes nothing; heat crosses only where the faces touch (ADR 0111). CalculiX's *GAP
+    CONDUCTANCE acts on closed contact only; MOOSE's h0 is fed a flag set where the
+    contact pressure is positive. Both measured 80 K, the whole drop at the gap."""
+    jump, _k, _step = _pressed(tmp_path, solver, slope=None, open_gap=True)
+    print(f"{solver}: jump across the open gap {jump:.6f} K")
+    assert jump == pytest.approx(80.0, abs=1e-3)
 
 
 def test_a_pressure_conductance_needs_the_structure(tmp_path):

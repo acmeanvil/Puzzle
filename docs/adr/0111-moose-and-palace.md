@@ -498,7 +498,13 @@ on the deformed mesh when there are displacements, which put the coupled answers
 off (the faces' Poisson growth and the blocks' shortening), so conduction and the gap
 constraint are now on the undeformed mesh under small strain and on the deformed one
 under large deflection; the thermal bending bar moved from 3.3e-6 and 2.0e-4 of
-CalculiX's chain to 9.5e-7 and 7.6e-8. And the solvers differ across an open gap: held
-10 µm apart, MOOSE's constant model still passes h0 (its flux does not ask whether the
-faces touch), CalculiX's gap conductance acts on closed contact only, so nothing crosses;
-`test_an_open_interface` keeps both as measured until the maintainer chooses.
+CalculiX's chain to 9.5e-7 and 7.6e-8. And the solvers differed across an open gap: held
+10 µm apart, MOOSE's `GapFluxModelSimple` passed h0 (its flux does not ask whether the
+faces touch), CalculiX's gap conductance acts on closed contact only. The maintainer
+chose CalculiX's (2026-12-05): with the structure solved, heat crosses only where the
+faces touch. MOOSE's h0 is now the pressure model fed a flag, a `ParsedAux` set to 1
+where the contact multiplier passes 1e-9 × the stiffest E (200 Pa on steel; an open
+gap's multiplier scatters below 1 Pa), scaled by h0; `test_an_open_interface` holds both
+at the whole 80 K drop, and the pressed answers are unchanged (h0 alone 3.5e-9, h0 + a p
+1.4e-5). In a study of heat alone the faces don't move and h0 acts over the whole
+contact on both (held 10 µm apart: CalculiX +7.5e-5, MOOSE +8.0e-5 of q/h0).
