@@ -109,7 +109,7 @@ ran; the figures below replace "checked from its repository" where they differ.
 | Baked-in data | NNDC ENDF/B-VII.1 at **294 K only** (`/root/nndc_hdf5`) | none (mounted) |
 | Size on disk | 8.38 GB | 13.9 GB (4.06 GB compressed) |
 | MOOSE modules | — | fluid and solid properties, heat transfer, Navier–Stokes, ray tracing, reactor, **solid mechanics**, stochastic tools, subchannel, thermal hydraulics |
-| Build time | — | libMesh 325 s, WASP 15 s, Cardinal with OpenMC, DAGMC, MOAB and the modules 684 s (14 jobs), image export 154 s; PETSc not kept |
+| Build time | — | libMesh 325 s, WASP 15 s, Cardinal with OpenMC, DAGMC, MOAB and the modules 684 s (14 jobs), image export 154 s; PETSc 677 s (built alone, with its downloads) |
 
 **Libraries**
 
@@ -137,7 +137,9 @@ ENDF/B-VIII.0's).
 | Plasma source (openmc-plasma-source 0.9.1, a DEMO-like parameter set) | births inside R0 ± a and \|Z\| < κa; plasma volume 3 % under the elliptic torus (triangularity); mean energy 14.03 MeV, σ 0.92 MeV; neutron rate × 17.59 MeV = 5,377 MW against the 5,340 MW reported |
 | IRDFF-II Ni-58(n,p) through the energy-function filter, Cf-252 spectrum | OpenMC 118.52 mb ± 0.09 %, direct fold 118.51 mb, IRDFF-II's own value 117.31 mb ± 1.89 % (a Maxwellian stood in for the evaluated spectrum) |
 | Cardinal tutorials `lwr_solid`, `dagmc` (regression settings) | both identical to their gold CSVs (MOOSE CSVDiff) |
-| Steel block through Cardinal, from Puzzle's files | 3 Picard iterations in 44 s; iteration 1 (294 K) 2,027.7 W, +0.44 % on route A (≈1σ); convective energy balance exact; per element 90 % within 2σ |
+| Steel block through Cardinal, from Puzzle's files | 3 Picard iterations in 44 s; iteration 1 (294 K) 2,027.7 W, +0.44 % on route A (≈1σ); convective energy balance exact |
+| Route A against route B, 1e7 histories each, independent seeds, each run's own σ | totals 0.23 % apart; per element z mean 0.008, std 1.015, 95.3 % within 2σ and 99.74 % within 3σ (Gaussian 95.5, 99.73) |
+| conda-forge OpenMC 0.16.0 (linux-64), MOAB mesh tally | Puzzle's Exodus → legacy VTK → `mbconvert` → `.h5m`; mesh = block tally to 7e−14; 2,017.9 W against 2,018.9 W from libMesh on 0.15.3 |
 
 ## Decision
 
@@ -229,9 +231,9 @@ project:
   byte in a comment), so it is read from a copy with non-ASCII bytes replaced one for one;
   and OpenMC's `EnergyFunctionFilter` crashes, without a message, on a table that repeats
   an energy (ENDF steps do; Ni-58(n,p) has 7), so the second point of each repeated pair
-  is moved up by one part in 10⁹, keeping the step. The crash is reported to OpenMC. The
-  reaction list covers MF3 and MF10 (reactions to a product state). The fold-it-ourselves
-  fallback is not needed.
+  is moved up by one part in 10⁹, keeping the step. The crash, still present in 0.16.0, is
+  reported to OpenMC (issue drafted 2026-12-06). The reaction list covers MF3 and MF10
+  (reactions to a product state). The fold-it-ourselves fallback is not needed.
 - **Terms (step 0).** FENDL-3.2c and IRDFF-II come under the IAEA website's terms of use
   (FENDL's repository says so; text kept with the installed library): download, copying
   and use in research and in commercial and non-commercial products are allowed with the
@@ -278,6 +280,14 @@ composition is refused with the material named.
   order and volumes equal to 5e−15; collision estimator only, as libMesh tallies
   require), so results land on the elements every other study uses. A regular Cartesian
   mesh tally is offered too for quick looks and plots.
+
+  **(step 0)** conda-forge's OpenMC has no libMesh on any platform, so in the native
+  environment the tally mesh goes through MOAB: conda-forge's MOAB has no NetCDF (it
+  can't read Exodus) and no pymoab, but reads legacy VTK, so Puzzle writes its tet mesh as
+  VTK (or MOAB's HDF5 layout directly) and tallies with
+  `UnstructuredMesh(library="moab", length_multiplier=100)`; proved on the block
+  (2,017.9 W against libMesh's 2,018.9 W). The DAGMC writer likewise doesn't rely on
+  pymoab natively. The official image keeps the libMesh route.
 - Constructive solid geometry is not exposed in the model (Puzzle is CAD-based); lattices
   from Clay (ADR 0100) are DAGMC like any other geometry.
 
@@ -434,6 +444,11 @@ relative error (`<name>_rel_error`), and global values with their standard devia
 - Linux and macOS: a pixi environment `openmc` from conda-forge (with DAGMC if the
   conda-forge build carries it, else the container), as the other native solvers, with
   openmc-plasma-source pinned in it.
+
+  **(step 0)** conda-forge has OpenMC 0.16.0 for linux-64, osx-64 and osx-arm64, each in
+  DAGMC builds (MOAB-linked) with nompi, MPICH and OpenMPI variants, and no libMesh build;
+  none for Windows. The environment pins a `dagmc_*` build (installed in 9 s, 896 MB on
+  linux-64). Route A natively is therefore 0.16.0, the image 0.15.3: both recorded per run.
 - Windows, and anywhere the environment is missing: the official image with DAGMC,
   pinned by digest, in `jobs.runtime.PUBLISHED_IMAGES`, with a thin layer of Puzzle's
   adding openmc-plasma-source (and `openmc_data` for installing libraries) if the image
@@ -509,12 +524,12 @@ relative error (`<name>_rel_error`), and global values with their standard devia
    - an IRDFF-II reaction rate (Ni-58(n,p)) through the energy-function filter.
    If a chain fails, this ADR is amended before anything else is built.
 
-   Left open by step 0 (2026-12-05), done before step 1 builds on them: conda-forge's
-   OpenMC on Linux and macOS (DAGMC or not; no Linux or macOS machine was used); PETSc's
-   build time in Cardinal's image; the OpenMC `EnergyFunctionFilter` report upstream, with
-   a second for photon transport crashing silently on photon data without relaxation; the
-   block through Cardinal with more batches and Cardinal's tally standard deviations
-   output, to settle the per-element scatter (90 % within 2σ against 95 %).
+   Step 0's last items, closed 2026-12-06: conda-forge's OpenMC measured (decision 9; its
+   tally route, decision 4); PETSc's build time, 677 s; the `EnergyFunctionFilter` crash
+   drafted as an issue for OpenMC, and the photon-without-relaxation crash found fixed in
+   0.16.0 (still present in route A's 0.15.3 image); the block through Cardinal at 1e7
+   histories with Cardinal's standard deviations, agreeing with route A element by element
+   ("Step 0 results"). Step 0 is complete.
 1. Nuclear data install and listing; compositions; the `openmc` environment and image,
    Cardinal's image in `solvers.yml`; Settings rows; CI jobs.
 2. Route A fixed source: the uncollided flux from a point source in a purely absorbing
