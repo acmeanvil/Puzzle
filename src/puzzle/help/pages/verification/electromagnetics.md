@@ -269,6 +269,31 @@ both inductances −1.3e-10 from the closed form (5.026548 and 7.539822 nH; held
 closed form's to seven digits. A shorted coax driven by Palace's radial sheet diverged,
 so a radial direction isn't written.
 
+## A parallel-plate line through lumped ports: S-parameters and a pulse
+
+Palace's driven and transient solves (ADR 0111 step 5) are checked on one line,
+`tests/integration/test_palace_ports.py`: plates h = 1 mm apart and w = 5 mm wide,
+l = 30 mm long, filled with the generic air (εr = 1.0006), meshed at 1 mm with Palace's
+elements of order 2. The plates are perfect conductors and the open sides are left to
+Palace's natural boundary, a perfect magnetic wall, so the line carries an exact TEM
+wave with no fringing:
+
+$$Z_0 = \eta \frac{h}{w}, \qquad \eta = \sqrt{\mu_0 / \varepsilon_0 \varepsilon_r}, \qquad \beta = \frac{2 \pi f \sqrt{\varepsilon_r}}{c}$$
+
+A lumped port across each end, plate to plate, closed by R = Z0 (75.32 Ω):
+
+- Matched, at 2, 5 and 8 GHz: S11 = 0 and S21 = exp(−jβl). Measured (2026-12-06):
+  |S11| −129 to −164 dB (held below −120 dB), |S21| 0 dB within 7e-8 dB (held to
+  1e-7 in magnitude), its phase within 1.3e-6° of −βl (held to 1e-3°), and the input
+  impedance within 7e-7 of Z0 (held to 1e-5).
+- Shorted (a perfect conductor at the far end): S11 = −exp(−2jβl). Measured |S11|
+  0 dB within 4e-8 dB, its phase within 8.5e-6° (held as above).
+- Both ports excited: the whole matrix, reciprocal (S12 = S21 within 1e-5), and a
+  Touchstone file of it.
+- A modulated Gaussian pulse (5 GHz, 0.1 ns) on the matched line, 2 ps steps to 1 ns:
+  the far port's voltage equals the near one's delayed by l√εr/c within 1.5e-3 of its
+  peak (held to 2e-3).
+
 ## See also
 
 - [Electromagnetics theory](help:theory/electromagnetics)

@@ -164,6 +164,12 @@ EXPORTS = {
         "model elsewhere", "lorentz:write", options=frozenset({"step", "selection"}),
         physics=frozenset({EM}),
     ),
+    "touchstone": Export(
+        "Touchstone S-parameters (.sNp)", ".snp",
+        "every frequency's S-parameters through the lumped ports (magnitude and angle), "
+        "normalised to each port's resistance", "touchstone:write", options=frozenset(),
+        physics=frozenset({EM}), needs="s_parameters",
+    ),
     "morphed_step": Export(
         "Deformed shape (.step, morphed CAD)", ".step",
         "each solid part's CAD faces moved by u: real surfaces CAD can edit, one body per "

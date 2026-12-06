@@ -592,3 +592,47 @@ CalculiX 0.3000), `test_contact_results.py` `test_a_sliding_block_slides_everywh
 (none sticking, slip 8.3 µm of the 10 µm drag) and `test_a_pressed_block_sticks` (μ 2,
 dragged 0.3 µm: 28.41 N along and −556.0 N normal against CalculiX's tie on the same mesh,
 28.39 and −555.2, all of it sticking).
+
+## Step 5, Palace's ports (2026-12-06)
+
+Built: the feature `lumped_port` (`R` in Ω, `excited` 1 or 0, the direction across the
+face `x`, `y`, `z`, global or a Cartesian system's) written as Palace's `LumpedPort`,
+each excited port with its own excitation index so Palace solves each in turn and the
+S-matrix comes back by columns; `frequency_domain` → `Driven` at the step's frequencies
+(`common.frequency_list`, written as `Point` samples in GHz) and `transient` →
+`Transient` (generalized-α; `time_scheme` refused). Two changes from section 4, both
+measured against what Palace offers:
+
+- The transient's pulse is the step's (`excitation`: modulated Gaussian, Gaussian,
+  differentiated Gaussian, sinusoidal, ramp, smooth step, with `excitation_frequency`
+  and `excitation_width`), not an `Amplitude` on the port: Palace takes its built-in
+  shapes only. One excited port per transient.
+- The benchmark is a parallel-plate line, not a coax: the coax's port needs Palace's
+  radial direction, which diverged in magnetostatics (step 3), and the parallel-plate
+  line with its open sides left to Palace's natural boundary (a perfect magnetic wall)
+  carries an exact TEM wave, Z0 = η h / w.
+
+Results per frequency: `s_parameters` (|S|) and `s_phase` (degrees), components "i-j"
+(port i answering, port j excited); `input_resistance`/`input_reactance` from S_jj and
+the port's R (Palace's port current is the current in its resistor, V/R, so V/I gives R,
+never the input impedance); `port_resistance`; `port_voltage`/`port_current` (peak);
+energies; E and B (real parts) at about `frames` frequencies. Per time step (a step per
+row of Palace's tables, so a port's whole history is stored): `port_voltage`,
+`port_current`, `incident_voltage`, energies, E and B at about `frames` of them. Palace's
+own tables stay in the run folder. `post/em_results.s_parameters` and `touchstone`
+(version 1, or 2.0 with `[Reference]` when the ports' resistances differ; every port
+excited), the export `touchstone`, MCP `em_results`' `s_parameters`, and an S-parameters
+table with Export Touchstone… on the existing Modes and matrices panel (section 6's RF
+results panel, its Modes and Matrices tabs being that panel already).
+
+Measured (`tests/integration/test_palace_ports.py`; 30 × 5 × 1 mm of air, 1 mm tets,
+order 2, about 2 s a solve): matched at 2, 5 and 8 GHz, |S11| −129 to −164 dB, |S21|
+0 dB within 7e-8 dB, its phase within 1.3e-6° of −βl, the input impedance within 7e-7 of
+Z0; shorted, |S11| 0 dB within 4e-8 dB and its phase within 8.5e-6° of 180° − 2βl; both
+ports excited, reciprocal to 1e-5 and written as a Touchstone file; a modulated Gaussian
+pulse (5 GHz, 0.1 ns, 2 ps steps) arrives at the far port l√εr/c later within 1.5e-3 of
+its peak.
+
+Not yet: `wave_port`, the elements-per-wavelength check before solving, ports in an
+eigenmode study (refused), S-parameters as operator series, port symbols in the view,
+and the adaptive (reduced-order) sweep.

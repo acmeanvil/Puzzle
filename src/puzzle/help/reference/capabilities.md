@@ -217,14 +217,13 @@ Solve steps per job: 1.
 
 | Physics | Analyses |
 | --- | --- |
-| Electromagnetic waves | modal |
+| Electromagnetic waves | frequency_domain, modal, transient |
 | Electrostatics | stationary |
 | Magnetic fields | stationary |
 
 | Capability | Written |
 | --- | --- |
-| features | absorbing_boundary, electric_potential, ground, magnetic_insulation, magnetic_symmetry, perfect_conductor, surface_current, surface_impedance |
-| planned physics | electromagnetic_waves: frequency_domain, transient |
+| features | absorbing_boundary, electric_potential, ground, lumped_port, magnetic_insulation, magnetic_symmetry, perfect_conductor, surface_current, surface_impedance |
 | contacts | bonded_conformal |
 | dimensions | 3d |
 | time schemes | backward_euler |

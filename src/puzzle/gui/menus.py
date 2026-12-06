@@ -1214,6 +1214,12 @@ def new_study(window, component: str | None = None):
         settings.update(HARMONIC_DEFAULTS)
         if solver == "calculix":  # it superposes modes (ADR 0041)
             settings["method"] = "modal"
+    waves = "electromagnetic_waves" in (physics or [p.type for p in comps[comp].physics])
+    if waves and step in ("frequency_domain", "transient"):  # ADR 0111 step 5: ports
+        from puzzle.model import catalog
+
+        settings = dict(catalog.WAVE_DRIVEN_DEFAULTS if step == "frequency_domain"
+                        else catalog.WAVE_TRANSIENT_DEFAULTS)  # fmt: skip
     data = {
         "name": name,
         "component": str(comps[comp].id),

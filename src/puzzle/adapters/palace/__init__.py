@@ -7,7 +7,9 @@ of a cavity with perfectly conducting walls, conducting walls of finite conducti
 relative permittivity and permeability, loss tangent and conductivity. Electrostatics
 (the capacitance matrix) and magnetostatics driven by sheets of current
 (`surface_current`, the inductance matrix; `tests/integration/test_palace_inductance.py`).
-Driven and transient ports come with ADR 0111 step 5.
+Lumped ports (ADR 0111 step 5) driven over a frequency sweep (`frequency_domain`,
+Palace's `Driven`: S-parameters) or by a pulse in time (`transient`, `Transient`),
+benchmarked on a parallel-plate line (`tests/integration/test_palace_ports.py`).
 
 It runs from Puzzle's image (`containers/palace`, built from a pinned release) or a
 user's own install (`PUZZLE_PALACE_PATH`): `run.sh` runs `palace -np P config.json`,
@@ -32,12 +34,13 @@ class PalaceAdapter(SolverAdapter):
     parallel_processes = True  # Settings > Solvers > Parallel processes per run (MPI)
     capabilities: ClassVar[Capabilities] = Capabilities(
         physics={
-            "electromagnetic_waves": frozenset({"modal"}),
+            # ADR 0111 step 5: lumped ports driven in frequency (S-parameters) or in time
+            # (tests/integration/test_palace_ports.py)
+            "electromagnetic_waves": frozenset({"modal", "frequency_domain", "transient"}),
             "electrostatics": frozenset({"stationary"}),
             # ADR 0111: sheets of current (surface_current) and the inductance matrix
             "magnetic_fields": frozenset({"stationary"}),
         },
-        planned_physics={"electromagnetic_waves": frozenset({"frequency_domain", "transient"})},
         features=config.FEATURES,
         contacts=frozenset({"bonded_conformal"}),
         # refuse_inputs: transferred and imported fields aren't written

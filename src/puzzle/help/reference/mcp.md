@@ -131,7 +131,7 @@ Arguments: `family`, `solver`, `study`, `written`.
 <!-- key: mcp:em_results -->
 ### em_results
 
-A study's latest run's modes and matrices (ADR 0111): each mode's frequency (Hz) and quality factor (Palace's eigenmodes; none for structural modes), and matrices such as Palace's Maxwell capacitance matrix (F, rows by terminal in the order of the electric potential features).
+A study's latest run's modes and matrices (ADR 0111): each mode's frequency (Hz) and quality factor (Palace's eigenmodes; none for structural modes), and matrices such as Palace's Maxwell capacitance matrix (F, rows by terminal in the order of the electric potential features); for a frequency sweep through lumped ports, `s_parameters`: pairs 'i-j' (port i answering, j excited), each frequency's |S| in dB, phase in degrees and input impedance [R, X] per excited port.
 
 Arguments: `study`.
 
@@ -159,7 +159,7 @@ Arguments: `study`.
 <!-- key: mcp:export -->
 ### export
 
-Write a study's latest results for other software (ADR 0043). format: abaqus_displacement, abaqus_inp, cgns, deformed_step, deformed_stl, ensight, exodus, gltf, lorentz_cloud, morphed_step, nastran, paraview, point_cloud, tecplot, unv, vtkhdf, wall_cloud. Which to choose, and each one's options: skill_read('exports'). path is inside the project folder (e.g. exports/shape). axes (a coordinate system's name, ADR 0049): vectors and tensors in its axes. Returns the files written.
+Write a study's latest results for other software (ADR 0043). format: abaqus_displacement, abaqus_inp, cgns, deformed_step, deformed_stl, ensight, exodus, gltf, lorentz_cloud, morphed_step, nastran, paraview, point_cloud, tecplot, touchstone, unv, vtkhdf, wall_cloud. Which to choose, and each one's options: skill_read('exports'). path is inside the project folder (e.g. exports/shape). axes (a coordinate system's name, ADR 0049): vectors and tensors in its axes. Returns the files written.
 
 Arguments: `axes`, `compensate`, `format`, `path`, `quantity`, `scale`, `selection`, `step`, `study`.
 

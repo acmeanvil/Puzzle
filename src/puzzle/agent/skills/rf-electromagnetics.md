@@ -1,6 +1,6 @@
 ---
 name: rf-electromagnetics
-description: Palace: a cavity's eigenmodes, frequencies and Q, conducting and absorbing walls; electrostatic capacitance matrices; inductance matrices from surface currents; em_results (ADR 0111)
+description: Palace: cavity eigenmodes and Q; lumped ports, S-parameters (Touchstone) and pulses in time; capacitance and inductance matrices; em_results (ADR 0111)
 adr: 0111
 ---
 Read this before setting up a resonator, a cavity filter or anything at radio or
@@ -35,8 +35,25 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
   Benchmark: shorted parallel-plate lines, L = μ0 h l / w to 1.3e-10, no mutual
   (`tests/integration/test_palace_inductance.py`). Coils as bodies (`coil_current`,
   `stranded_coil`) are Elmer's and FEniCSx's: Palace refuses them.
-- Driven sweeps (S-parameters), ports and transients on Palace are not built yet:
-  refused with code `unsupported`.
+- Ports (ADR 0111 step 5): a `lumped_port` on a face from one conductor to the other,
+  values `R` (ohm, default 50), `excited` (1 = driven at 1 W incident, 0 = only a
+  load), and the direction across the face from conductor to conductor, `x`, `y`, `z`
+  (default z; global, or a Cartesian system's axes). Palace makes it a sheet of
+  resistance R w / l. Each excited port is solved on its own: excite every port for the
+  whole S matrix (needed for a Touchstone file); excite one for S11, S21... A port with
+  R = 0 is refused: a short is a `perfect_conductor`. Ports are refused in a `modal`
+  step for now.
+  - A `frequency_domain` step: a sweep, `frequencies` ("2e9, 5e9") or
+    `start_frequency`/`end_frequency`/`points`/`spacing`, all Hz; `frames` (default
+    20; 0 none) is how many frequencies keep their fields.
+  - A `transient` step: `time_step`, `end_time` (s); `excitation` the pulse's shape
+    (`modulated_gaussian`, `gaussian`, `differentiated_gaussian`, `sinusoidal`, `ramp`,
+    `smooth_step`), `excitation_frequency` (Hz: modulated and sinusoidal) and
+    `excitation_width` (s: the Gaussians and the smooth step); one excited port;
+    `frames` as above. Palace steps by its own generalized-alpha scheme:
+    `time_scheme` is refused. Take dt ≤ 1/(20 f_max).
+  - Benchmark: a parallel-plate line, matched and shorted, S-parameters to 1e-6 and a
+    pulse's delay (`tests/integration/test_palace_ports.py`).
 
 ## Model
 
@@ -64,13 +81,28 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
 - Check: a closed rectangular box's modes f = c/2 √((m/a)² + (n/b)² + (p/d)²) came within
   0.014 %, copper walls' Q within 0.02 % of Pozar's formula
   (`tests/integration/test_palace.py`).
+- A frequency sweep: one step per frequency (Hz). Global fields `s_parameters` (|S|,
+  linear) and `s_phase` (degrees), components "i-j" = port i answering with port j
+  excited, ports numbered in the order of the lumped port features;
+  `input_resistance`/`input_reactance` (Ω, the impedance each excited port sees, from
+  S_jj); `port_resistance`; `port_voltage`/`port_current` (peak |V|, |I|; Palace's
+  port current is the current in its resistor, V/R, so don't divide them for an
+  impedance); `electric_energy`, `magnetic_energy`; E and B (real parts: the instant of
+  zero phase of the first excited port) at the frequencies kept.
+- A transient: one step per time step (s): `port_voltage`, `port_current` (components
+  the ports), `incident_voltage` at the excited port, energies; E and B at about
+  `frames` of them. Palace's own tables stay in the run folder's `postpro/`.
 
 ## Reading them back
 
 `em_results` with the study's name: each mode's frequency (Hz) and quality factor, and
 matrices (the capacitance matrix in F, rows and columns by terminal in the order of the
 electric potential features; the inductance matrix in H by surface current in their
-order). In the GUI: Window → Modes and matrices.
+order), and `s_parameters` for a sweep (`pairs`, `port_resistance`, per frequency `db`,
+`phase_deg` and `impedance_ohm` [R, X] per excited port). In the GUI: Window → Modes and
+matrices (its S-parameters table and Export Touchstone…). A Touchstone file (`.sNp`,
+magnitude and angle) through `export(format="touchstone")`; every port must have been
+excited.
 
 ## Mistakes
 
@@ -79,3 +111,7 @@ order). In the GUI: Window → Modes and matrices.
 - A conductivity on the air (0 is fine) or a loss tangent typed in percent.
 - Expecting one mode when the box has two equal ones: degenerate pairs are reported
   separately, a few kHz apart.
+- A port's direction along the face's long side, or a port face that isn't from one
+  conductor to the other: Palace then puts the resistance in the wrong place.
+- A port whose R isn't the line's impedance when you want a matched end: S11 then
+  measures that mismatch, not the structure.

@@ -75,7 +75,35 @@ or log; default 10 to 1000 Hz, 50 points). Every solver answers at exactly those
 frequencies. On solid mechanics it is harmonic response:
 amplitude, phase, and the shape at the peak instant. CalculiX solves it over modes;
 Code_Aster, Elmer and FEniCSx solve it directly. On magnetic fields it is time-harmonic
-eddy currents (Elmer, FEniCSx).
+eddy currents (Elmer, FEniCSx). On electromagnetic waves it is a driven sweep through
+lumped ports (Palace): S-parameters, below.
+
+### Ports and S-parameters
+
+On electromagnetic waves (Palace), a **Lumped port** on a face from one conductor to the
+other feeds and loads the structure: its resistance R (Ω, 50 when made; set it to the
+line's impedance for a matched end), Excited (1 = driven with 1 W incident, 0 = only a
+load) and the direction across the face, from conductor to conductor (x, y, z; z when
+made). Each excited port is solved on its own, so exciting every port gives the whole
+S-matrix; exciting one gives its column (S11, S21...).
+
+- A **frequency-domain** step sweeps the frequencies (as above; 1 to 10 GHz, 10 points
+  when made) and gives each frequency's S-parameters, the input impedance each excited
+  port sees, and the fields at about `frames` frequencies (default 20; 0 none). Window →
+  Modes and matrices shows |S| in dB and the phase per frequency, and Export
+  Touchstone… writes them as a `.s2p` (`.sNp`) file for a circuit simulator; so does
+  Results → Export → Export…, format Touchstone. A Touchstone file needs every port excited.
+- A **transient** step sends a pulse in from the excited port (one only): `excitation`
+  its shape (modulated Gaussian when made; Gaussian, differentiated Gaussian,
+  sinusoidal, ramp, smooth step), `excitation_frequency` (Hz) and `excitation_width`
+  (s), with `time_step` and `end_time`. Each time step's port voltages and currents
+  come back, and the fields at about `frames` of them. Palace steps by its own scheme:
+  `time_scheme` is refused. Take a time step of a twentieth of the highest frequency's
+  period or less.
+
+A matched parallel-plate line passed the wave on with |S21| 1 to 1e-7 and its phase
+within 1.3e-6° of −βl; a pulse arrived l/v later within 0.15 % (the verification page
+[Electromagnetics](help:verification/electromagnetics)).
 
 ### Explicit dynamics
 
@@ -114,7 +142,8 @@ bends.
   current through each potential and ground face (Terminal current, A: positive into
   the conductor), so the resistance is the voltage over that current.
 - **Electromagnetic waves**: resonant cavities and filters at radio and microwave
-  frequencies, on Palace (ADR 0111), eigenmodes so far. Walls: Perfect electric
+  frequencies, on Palace (ADR 0111): eigenmodes, and lumped ports driven over a
+  frequency sweep (S-parameters) or by a pulse in time. Walls: Perfect electric
   conductor, Conducting wall (surface impedance: a metal's conductivity, and its
   thickness when it is thinner than a few skin depths; 0 means thick), which gives each
   mode's quality factor, and Absorbing boundary for open space. A face left without one

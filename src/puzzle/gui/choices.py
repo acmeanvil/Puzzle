@@ -63,6 +63,15 @@ SETTINGS = {
     "turbulence_model": ("laminar", "k-epsilon", "k-omega-SST"),
     "spacing": ("linear", "log"),  # a harmonic sweep's frequencies (ADR 0041)
     "method": ("direct", "modal"),  # dynamics: the whole system, or over modes
+    # an electromagnetic pulse's shape in time (ADR 0111 step 5, Palace)
+    "excitation": (
+        "modulated_gaussian",
+        "gaussian",
+        "differentiated_gaussian",
+        "sinusoidal",
+        "ramp",
+        "smooth_step",
+    ),  # fmt: skip
 }
 STEP_CHOICES = {
     "axis": ["x", "y", "z"],

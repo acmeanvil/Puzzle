@@ -4,9 +4,11 @@ Modes and matrices panel and MCP `em_results` read them."""
 from datetime import UTC, datetime
 
 import numpy as np
+import pytest
 
+from puzzle.errors import PuzzleError
 from puzzle.mesh.mesh import CellBlock, Group, Mesh
-from puzzle.post.em_results import matrices, modes, summary
+from puzzle.post.em_results import matrices, modes, s_parameters, summary, touchstone
 from puzzle.results.model import Field, Results, StepResult
 from puzzle.results.store import ResultStore
 
@@ -55,3 +57,65 @@ def test_the_capacitance_matrix_comes_back_by_terminal(tmp_path):
     results = _stored(tmp_path, Results("palace", [step]))
     assert matrices(results) == {"capacitance": {"unit": "F", "rows": c}}
     assert summary(results)["modes"] == []
+
+
+def _sweep(s_by_freq: dict, resistances: list[float]) -> Results:
+    """A frequency-domain run as Palace's reader stores it: |S| and phase per pair."""
+    steps = []
+    for f, s in s_by_freq.items():
+        pairs = list(s)
+        steps.append(StepResult(1, "frequency_domain", f, fields={
+            "s_parameters": _global("s_parameters", pairs, [abs(v) for v in s.values()]),
+            "s_phase": _global("s_phase", pairs, [np.degrees(np.angle(v)) for v in s.values()]),
+            "port_resistance": _global("port_resistance",
+                                       [str(k + 1) for k in range(len(resistances))],
+                                       resistances)}))  # fmt: skip
+    return Results("palace", steps)
+
+
+def test_s_parameters_come_back_in_db_and_degrees(tmp_path):
+    s = {1e9: {"1-1": 0.1 + 0j, "2-1": -0.9j, "1-2": -0.9j, "2-2": 0.1 + 0j}}
+    table = s_parameters(_stored(tmp_path, _sweep(s, [50.0, 50.0])))
+    assert table["pairs"] == ["1-1", "2-1", "1-2", "2-2"]
+    assert table["port_resistance"] == {"1": 50.0, "2": 50.0}
+    row = table["rows"][0]
+    assert row["frequency_hz"] == 1e9
+    assert row["db"]["1-1"] == pytest.approx(-20.0)
+    assert row["phase_deg"]["2-1"] == pytest.approx(-90.0)
+    assert summary(_sweep(s, [50.0, 50.0]))["s_parameters"]["pairs"] == table["pairs"]
+
+
+def test_a_two_port_touchstone_file_orders_s11_s21_s12_s22():
+    s = {1e9: {"1-1": 0.1 + 0j, "2-1": 0.5j, "1-2": 0.4j, "2-2": 0.2 + 0j},
+         2e9: {"1-1": 0.3 + 0j, "2-1": 0.6j, "1-2": 0.6j, "2-2": 0.3 + 0j}}  # fmt: skip
+    ports, text = touchstone(_sweep(s, [75.0, 75.0]))
+    assert ports == 2
+    lines = [x for x in text.splitlines() if not x.startswith("!")]
+    assert lines[0] == "# HZ S MA R 75"
+    first = [float(x) for x in lines[1].split()]
+    assert first[0] == 1e9
+    assert first[1::2] == pytest.approx([0.1, 0.5, 0.4, 0.2])
+    assert first[2::2] == pytest.approx([0.0, 90.0, 90.0, 0.0])
+    assert len(lines) == 3
+
+
+def test_touchstone_takes_version_2_for_ports_of_different_resistance():
+    s = {1e9: {"1-1": 0.1 + 0j, "2-1": 0.5j, "1-2": 0.5j, "2-2": 0.2 + 0j}}
+    _, text = touchstone(_sweep(s, [50.0, 75.0]))
+    assert "[Version] 2.0" in text and "[Reference] 50 75" in text
+    assert "[Two-Port Data Order] 21_12" in text and text.rstrip().endswith("[End]")
+
+
+def test_touchstone_needs_every_port_excited():
+    s = {1e9: {"1-1": 0.1 + 0j, "2-1": 0.5j}}
+    with pytest.raises(PuzzleError, match="excite every port"):
+        touchstone(_sweep(s, [50.0, 50.0]))
+
+
+def test_three_ports_write_a_row_of_the_matrix_per_line():
+    pairs = [f"{i}-{j}" for i in (1, 2, 3) for j in (1, 2, 3)]
+    s = {1e9: {p: 0.1 * (k + 1) + 0j for k, p in enumerate(pairs)}}
+    ports, text = touchstone(_sweep(s, [50.0] * 3))
+    lines = [x for x in text.splitlines() if not x.startswith(("!", "#"))]
+    assert ports == 3 and len(lines) == 3
+    assert [float(x) for x in lines[1].split()[::2]] == pytest.approx([0.4, 0.5, 0.6])

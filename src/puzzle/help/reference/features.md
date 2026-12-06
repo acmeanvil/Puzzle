@@ -456,6 +456,19 @@ Type `surface_impedance`, on a face selection. Written by Palace.
 
 Type `absorbing_boundary`, on a face selection. Written by Palace.
 
+<!-- key: feature:lumped_port, feature:electromagnetic_waves:lumped_port -->
+### Lumped port
+
+Type `lumped_port`, on a face selection. Written by Palace.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `R` | 50.0 | ohm |
+| `excited` | 0.0 | dimensionless |
+| `x` | 0.0 | dimensionless |
+| `y` | 0.0 | dimensionless |
+| `z` | 1.0 | dimensionless |
+
 <!-- key: physics:fluid_flow -->
 ## Fluid flow
 

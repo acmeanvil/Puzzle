@@ -10,6 +10,11 @@ copies averaged; points between nodes (the order above the mesh's) are left out.
 A mode is complex: its electric field is turned by the phase that makes it most nearly
 real (the shape seen at its peak), and the magnetic flux density shown is the part a
 quarter period later, where a lossless mode has it.
+
+Driven and transient solves (ADR 0111 step 5) are read from `port-S.csv`, `port-V.csv`,
+`port-I.csv` and `domain-E.csv`, their columns found by name (`|S[i][j]| (dB)`,
+`Re{V[i][j]} (V)`, or `V[i] (V)` with one excitation), and the snapshots by the times
+or frequencies their `.pvd` lists (`_driven`, `_transient`).
 """
 
 from __future__ import annotations
@@ -52,8 +57,188 @@ def _phase(real: np.ndarray, imag: np.ndarray) -> complex:
     return np.exp(-1j * phi)
 
 
+def _columns(path: Path) -> tuple[list[str], np.ndarray]:
+    """A Palace table's column names (stripped) and its rows."""
+    with path.open(encoding="utf-8") as f:
+        rows = [row for row in csv.reader(f) if row]
+    names = [name.strip() for name in rows[0]]
+    return names, np.array([[float(x) for x in row] for row in rows[1:]], float).reshape(
+        -1, len(names)
+    )
+
+
+def _indexed(names: list[str], pattern: str, single: int | None = None) -> dict:
+    """{(i, j): column} for the columns named by `pattern` with indices [i] or [i][j]; a
+    single index (one excitation) takes j = `single`."""
+    import re
+
+    out = {}
+    for k, name in enumerate(names):
+        m = re.fullmatch(pattern.replace("IDX", r"\[(\d+)\](?:\[(\d+)\])?"), name)
+        if m:
+            i = int(m.group(1))
+            j = int(m.group(2)) if m.group(2) else single
+            out[(i, j)] = k
+    return out
+
+
+def _snapshots(folder: Path) -> list[tuple[float, Path]]:
+    """(the pvd's time step: GHz or ns, the snapshot) for each snapshot ParaView lists."""
+    import xml.etree.ElementTree as ET
+
+    pvd = next(iter(sorted(folder.glob("*.pvd"))), None)
+    if pvd is None:
+        return []
+    out = []
+    for item in ET.parse(pvd).getroot().iter("DataSet"):
+        path = folder / item.get("file", "")
+        if path.exists():
+            out.append((float(item.get("timestep", "nan")), path))
+    return out
+
+
+def _wave_fields(path: Path, known, complex_: bool) -> dict:
+    """E and B at Puzzle's nodes from one snapshot: a driven solve's at the instant its
+    excitation's phase is zero (the real parts), a transient's as they are."""
+    import pyvista as pv
+
+    grid = pv.read(path)
+    data = grid.point_data
+    if complex_:
+        e, b = np.asarray(data["E_real"], float), np.asarray(data["B_real"], float)
+    else:
+        e, b = np.asarray(data["E"], float), np.asarray(data["B"], float)
+    ids, values = _nodal(np.asarray(grid.points, float), known["coords"],
+                         known["ids"], np.hstack([e, b]))  # fmt: skip
+    return {"electric_field": Field("electric_field", "node", VECTOR, ids, values[:, :3]),
+            "magnetic_flux_density": Field("magnetic_flux_density", "node", VECTOR, ids,
+                                           values[:, 3:])}  # fmt: skip
+
+
+def _global(name: str, comps: list[str], values) -> Field:
+    return Field(name, "global", comps, np.array([0]), np.asarray(values, float).reshape(1, -1))
+
+
+def _energies(out: Path, row: int, excitation: int | None) -> dict:
+    """Stored electric and magnetic energy (J) from `domain-E.csv` at a row; with several
+    excitations, the given one's."""
+    path = out / "domain-E.csv"
+    if not path.exists():
+        return {}
+    names, rows = _columns(path)
+    fields = {}
+    for key, label in (("electric_energy", "E_elec"), ("magnetic_energy", "E_mag")):
+        cols = _indexed(names, rf"{label}IDX \(J\)", excitation)
+        k = cols.get((excitation, excitation)) if cols else None
+        if k is None and f"{label} (J)" in names:
+            k = names.index(f"{label} (J)")
+        if k is not None and row < len(rows):
+            fields[key] = _global(key, [""], [rows[row, k]])
+    return fields
+
+
+def _driven(workdir: Path, case: dict) -> Results:
+    """A step per frequency (Hz). `s_parameters` |S_ij| and `s_phase` (degrees), i the
+    port answering and j the one excited (components "i-j"), from `port-S.csv`; the
+    input impedance R + jX each excited port sees, from S_jj and its resistance, as
+    `input_resistance` and `input_reactance` (components "j"); `port_voltage` and
+    `port_current` |V| and |I| (peak; Palace's port current is the current through
+    its resistance, V/R); energies; E and B (the first excited port's solve) where kept.
+    Palace's own tables stay in the run folder's `postpro/`."""
+    out = workdir / "postpro"
+    if not (out / "port-S.csv").exists():
+        raise FileNotFoundError(f"no postpro/port-S.csv in {workdir} (see solver.log)")
+    known = np.load(workdir / "nodes.npz")
+    excited = list(case["excited"])
+    single = excited[0] if len(excited) == 1 else None
+    names, s_rows = _columns(out / "port-S.csv")
+    db = _indexed(names, r"\|SIDX\| \(dB\)", single)
+    arg = _indexed(names, r"arg\(SIDX\) \(deg\.\)", single)
+    pairs = sorted(db, key=lambda p: (p[1], p[0]))
+    resistance = {k + 1: p["R"] for k, p in enumerate(case["ports"])}
+    tables = {}
+    for key, file, letter in (("port_voltage", "port-V.csv", "V"),
+                              ("port_current", "port-I.csv", "I")):  # fmt: skip
+        if (out / file).exists():
+            n, rows = _columns(out / file)
+            re_ = _indexed(n, rf"Re\{{{letter}IDX\}} \(\w+\)", single)
+            im_ = _indexed(n, rf"Im\{{{letter}IDX\}} \(\w+\)", single)
+            tables[key] = (rows, re_, im_)
+    folder = out / "paraview" / "driven"
+    first = folder / f"excitation_{excited[0]}"
+    shots = _snapshots(first if first.is_dir() else folder)
+    steps = []
+    for r, f_hz in enumerate(case["frequencies"]):
+        mag = [10 ** (s_rows[r, db[p]] / 20) for p in pairs]
+        phase = [s_rows[r, arg[p]] for p in pairs]
+        s = {p: m * np.exp(1j * np.radians(a)) for p, m, a in zip(pairs, mag, phase, strict=True)}
+        comps = [f"{i}-{j}" for i, j in pairs]
+        fields = {"s_parameters": _global("s_parameters", comps, mag),
+                  "s_phase": _global("s_phase", comps, phase)}  # fmt: skip
+        z = [resistance[j] * (1 + s[(j, j)]) / (1 - s[(j, j)]) if abs(1 - s[(j, j)]) > 1e-12
+             else complex(np.inf, 0) for j in excited if (j, j) in s]  # fmt: skip
+        own = [str(j) for j in excited if (j, j) in s]
+        # each port's resistance: what its S-parameters are normalised to (Touchstone)
+        fields["port_resistance"] = _global("port_resistance", [str(k) for k in resistance],
+                                            list(resistance.values()))  # fmt: skip
+        fields["input_resistance"] = _global("input_resistance", own, [v.real for v in z])
+        fields["input_reactance"] = _global("input_reactance", own, [v.imag for v in z])
+        for key, (rows, re_, im_) in tables.items():
+            keys = sorted(re_, key=lambda p: (p[1], p[0]))
+            peak = [abs(complex(rows[r, re_[p]], rows[r, im_[p]])) for p in keys]
+            fields[key] = _global(key, [f"{i}-{j}" for i, j in keys], peak)
+        fields.update(_energies(out, r, excited[0] if len(excited) > 1 else None))
+        shot = next((p for t, p in shots if abs(t * 1e9 - f_hz) <= 1e-6 * f_hz), None)
+        if shot is not None:
+            fields.update(_wave_fields(shot, known, complex_=True))
+        steps.append(StepResult(1, "frequency_domain", f_hz, fields=fields))
+    return Results("palace", steps)
+
+
+def _transient(workdir: Path, case: dict) -> Results:
+    """A step per time step (s), as Palace's tables have them: `port_voltage` and
+    `port_current` (components the ports' indices), `incident_voltage` at the excited
+    port, energies; E and B where a snapshot was kept (about `frames` of them)."""
+    out = workdir / "postpro"
+    if not (out / "port-V.csv").exists():
+        raise FileNotFoundError(f"no postpro/port-V.csv in {workdir} (see solver.log)")
+    known = np.load(workdir / "nodes.npz")
+    tables = {}
+    for key, file, letter in (("port_voltage", "port-V.csv", "V"),
+                              ("port_current", "port-I.csv", "I")):  # fmt: skip
+        if (out / file).exists():
+            names, rows = _columns(out / file)
+            cols = _indexed(names, rf"{letter}IDX \(\w+\)")
+            incident = _indexed(names, rf"{letter}_incIDX \(\w+\)")
+            tables[key] = (rows, cols, incident)
+    times = tables["port_voltage"][0][:, 0]
+    shots = _snapshots(out / "paraview" / "transient")
+    steps = []
+    for r, t_ns in enumerate(times):
+        fields = {}
+        for key, (rows, cols, incident) in tables.items():
+            ports = sorted(cols)
+            fields[key] = _global(
+                key, [str(i) for i, _ in ports], [rows[r, cols[p]] for p in ports]
+            )
+            if key == "port_voltage" and incident:
+                fields["incident_voltage"] = _global(
+                    "incident_voltage", [str(i) for i, _ in sorted(incident)],
+                    [rows[r, incident[p]] for p in sorted(incident)])  # fmt: skip
+        fields.update(_energies(out, r, None))
+        shot = next((p for t, p in shots if abs(t - t_ns) <= 1e-6 * max(abs(t_ns), 1e-9)), None)
+        if shot is not None:
+            fields.update(_wave_fields(shot, known, complex_=False))
+        steps.append(StepResult(1, "transient", t_ns * 1e-9, fields=fields))
+    return Results("palace", steps)
+
+
 def read(workdir: Path) -> Results:
     case = json.loads((workdir / "palace-case.json").read_text(encoding="utf-8"))
+    if case.get("problem") == "Driven":
+        return _driven(workdir, case)
+    if case.get("problem") == "Transient":
+        return _transient(workdir, case)
     if case.get("problem") == "Electrostatic":
         return _electrostatic(workdir, case)
     if case.get("problem") == "Magnetostatic":

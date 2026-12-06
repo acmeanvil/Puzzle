@@ -2530,7 +2530,10 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         description="A study's latest run's modes and matrices (ADR 0111): each mode's "
         "frequency (Hz) and quality factor (Palace's eigenmodes; none for structural modes), "
         "and matrices such as Palace's Maxwell capacitance matrix (F, rows by terminal in "
-        "the order of the electric potential features)."
+        "the order of the electric potential features); for a frequency sweep through "
+        "lumped ports, `s_parameters`: pairs 'i-j' (port i answering, j excited), each "
+        "frequency's |S| in dB, phase in degrees and input impedance [R, X] per excited "
+        "port."
     )
     @guarded
     def em_results(study: str) -> dict[str, Any]:

@@ -253,6 +253,20 @@ CATALOG: dict[str, list[FeatureSpec]] = {
             values={"sigma": (5.8e7, "S/m"), "thickness": (0.0, "mm")},
         ),
         FeatureSpec("absorbing_boundary", "Absorbing boundary (open space)"),
+        # ADR 0111 step 5: a port across a face from one conductor to the other along
+        # (x, y, z), closed by its resistance R; an excited one (excited = 1) carries 1 W
+        # incident, each excited port in its own solve (a column of S).
+        FeatureSpec(
+            "lumped_port",
+            "Lumped port",
+            values={
+                "R": (50.0, "ohm"),
+                "excited": (0.0, "dimensionless"),
+                "x": (0.0, "dimensionless"),
+                "y": (0.0, "dimensionless"),
+                "z": (1.0, "dimensionless"),
+            },
+        ),
     ],
     "fluid_flow": [
         FeatureSpec("velocity_inlet", "Velocity inlet", values={"U": (1.0, "m/s")}),
@@ -275,7 +289,13 @@ OUTPUTS = {
     "heat_transfer": ["temperature", "heat_flux"],
     "electrostatics": ["electric_potential", "electric_field"],
     "magnetic_fields": ["magnetic_flux_density", "current_density"],
-    "electromagnetic_waves": ["electric_field", "magnetic_flux_density", "quality_factor"],
+    "electromagnetic_waves": [
+        "electric_field",
+        "magnetic_flux_density",
+        "quality_factor",
+        "s_parameters",
+        "port_voltage",
+    ],  # fmt: skip
     "electric_currents": ["electric_potential", "current_density", "terminal_current"],
     "fluid_flow": ["velocity", "pressure"],
 }
@@ -311,6 +331,23 @@ DYNAMICS_DEFAULTS = {
     "method": "direct",
     "rayleigh_alpha": 0.0,
     "rayleigh_beta": 0.0,
+}
+# Electromagnetic waves through ports (ADR 0111 step 5, Palace): a frequency sweep (Hz),
+# or a pulse in time (s); `frames` is how many field snapshots are kept.
+WAVE_DRIVEN_DEFAULTS = {
+    "start_frequency": 1e9,
+    "end_frequency": 10e9,
+    "points": 10,
+    "spacing": "linear",
+    "frames": 20,
+}
+WAVE_TRANSIENT_DEFAULTS = {
+    "time_step": 1e-12,
+    "end_time": 1e-9,
+    "excitation": "modulated_gaussian",
+    "excitation_frequency": 5e9,
+    "excitation_width": 1e-10,
+    "frames": 20,
 }
 
 

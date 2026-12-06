@@ -23,7 +23,7 @@ from puzzle.gui.choices import run_label
 from puzzle.gui.theme import role
 
 MODES = ["Mode", "Frequency", "Quality factor"]
-WANTED = {"quality_factor", "capacitance", "inductance"}
+WANTED = {"quality_factor", "capacitance", "inductance", "s_parameters"}
 NAMES = {"capacitance": "Capacitance", "inductance": "Inductance"}
 
 
@@ -58,6 +58,10 @@ class ModesPanel(QWidget):
         bar.addWidget(QLabel("Run"))
         bar.addWidget(self.run, 1)
         bar.addWidget(self.export_button)
+        self.touchstone_button = QPushButton("Export Touchstone…")
+        self.touchstone_button.clicked.connect(lambda: self.export_touchstone())
+        self.touchstone_button.hide()
+        bar.addWidget(self.touchstone_button)
         layout.addLayout(bar)
         self.note = role(QLabel(""), "muted")
         self.note.setWordWrap(True)
@@ -68,6 +72,9 @@ class ModesPanel(QWidget):
         layout.addWidget(self.matrix_title)
         self.matrix = _table([])
         layout.addWidget(self.matrix, 1)
+        # ADR 0111 step 5: a frequency sweep through lumped ports, |S| (dB) and phase
+        self.sparams = _table([])
+        layout.addWidget(self.sparams, 1)
 
     def refresh(self) -> None:
         """Completed runs with modes or matrices, newest first."""
@@ -102,8 +109,9 @@ class ModesPanel(QWidget):
         run_id = self.run.currentData()
         self.found = {"modes": [], "matrices": {}}
         if run_id is None:
-            self.note.setText("Run a modal study, or an electrostatic one on Palace, to see "
-                              "its modes or capacitance matrix here.")  # fmt: skip
+            self.note.setText("Run a modal study, an electrostatic one on Palace, or a "
+                              "frequency sweep through lumped ports to see its modes, "
+                              "capacitance matrix or S-parameters here.")  # fmt: skip
         else:
             try:  # a run deleted since it was listed is said, never a raise (PANEL-10)
                 self.found = summary(self.window._store().read_results(run_id))
@@ -120,6 +128,7 @@ class ModesPanel(QWidget):
             for c, text in enumerate(cells):
                 self.modes.setItem(r, c, QTableWidgetItem(text))
         self.modes.resizeColumnsToContents()
+        self._show_s_parameters(self.found.get("s_parameters") or {})
         matrices = self.found["matrices"]
         name = next(iter(matrices), None)
         self.matrix.setVisible(name is not None)
@@ -138,6 +147,49 @@ class ModesPanel(QWidget):
             for j, v in enumerate(row):
                 self.matrix.setItem(i, j + 1, QTableWidgetItem(f"{v:.6g}"))
         self.matrix.resizeColumnsToContents()
+
+    def _show_s_parameters(self, table: dict) -> None:
+        """A row per frequency: |S_ij| in dB and its phase per pair (i answering, j
+        excited)."""
+        self.sparams.setVisible(bool(table))
+        self.touchstone_button.setVisible(bool(table))
+        if not table:
+            return
+        pairs = table["pairs"]
+        headers = ["Frequency"]
+        for p in pairs:
+            i, j = p.split("-")
+            headers += [f"|S{i}{j}| (dB)", f"S{i}{j} phase (°)"]
+        self.sparams.setColumnCount(len(headers))
+        self.sparams.setHorizontalHeaderLabels(headers)
+        self.sparams.setRowCount(len(table["rows"]))
+        for r, row in enumerate(table["rows"]):
+            cells = [frequency_text(row["frequency_hz"])]
+            for p in pairs:
+                cells += [f"{row['db'][p]:.4g}", f"{row['phase_deg'][p]:.4g}"]
+            for c, text in enumerate(cells):
+                self.sparams.setItem(r, c, QTableWidgetItem(text))
+        self.sparams.resizeColumnsToContents()
+
+    def export_touchstone(self, path: str | None = None) -> str | None:
+        """The shown run's S-parameters as a Touchstone file (`post.em_results`)."""
+        from puzzle.post.em_results import touchstone
+
+        run_id = self.run.currentData()
+        if run_id is None:
+            return None
+        try:
+            ports, text = touchstone(self.window._store().read_results(run_id))
+        except Exception as exc:
+            self.window.report(exc)
+            return None
+        path = path or self.window.ask_save_path("Export Touchstone", f"ports.s{ports}p",
+                                                 f"Touchstone files (*.s{ports}p)")  # fmt: skip
+        if not path:
+            return None
+        with open(path, "w", newline="\n", encoding="utf-8") as f:
+            f.write(text)
+        return path
 
     def export(self, path: str | None = None) -> str | None:
         path = path or self.window.ask_save_path("Export modes", "modes.csv",

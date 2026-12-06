@@ -5,6 +5,12 @@ Everything SI: the mesh is in metres (`Model.L0` = 1), frequencies in Hz but for
 Palace's own GHz. Each element carries one attribute, so the bodies the materials are
 assigned to must not overlap, nor the faces of the boundary conditions. A face left
 without a condition is a perfect magnetic wall (the natural boundary), as in Palace.
+
+Ports (ADR 0111 step 5): each `lumped_port` is a `LumpedPort` with its resistance and
+direction; an excited one carries its own excitation index, so Palace solves each in
+turn (a column of S each). A `frequency_domain` step is `Driven` at the step's
+frequencies (GHz), a `transient` one `Transient` with the pulse from the step's
+`excitation` settings (ns, GHz).
 """
 
 from __future__ import annotations
@@ -21,7 +27,8 @@ from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Component, Material, Project, Quantity, Study
 
 C0 = 299792458.0  # m/s
-WAVES = frozenset({"perfect_conductor", "surface_impedance", "absorbing_boundary"})
+WAVES = frozenset({"perfect_conductor", "surface_impedance", "absorbing_boundary",
+                   "lumped_port"})  # fmt: skip
 # Electrostatics: an electric potential is a terminal (Palace solves each at 1 V and
 # reports the capacitance matrix; the fields are their sum at the potentials given).
 # Palace takes no surface charge.
@@ -35,8 +42,15 @@ FEATURES = WAVES | STATIC | MAGNETIC
 BY_PHYSICS = {"electromagnetic_waves": WAVES, "electrostatics": STATIC,
               "magnetic_fields": MAGNETIC}  # fmt: skip
 PROBLEMS = {("electromagnetic_waves", "modal"): "Eigenmode",
+            ("electromagnetic_waves", "frequency_domain"): "Driven",
+            ("electromagnetic_waves", "transient"): "Transient",
             ("electrostatics", "stationary"): "Electrostatic",
             ("magnetic_fields", "stationary"): "Magnetostatic"}  # fmt: skip
+# A pulse's shape in time (the step's `excitation`), as Palace names it
+EXCITATIONS = {"modulated_gaussian": "ModulatedGaussian", "gaussian": "Gaussian",
+               "differentiated_gaussian": "DifferentiatedGaussian",
+               "sinusoidal": "Sinusoidal", "ramp": "Ramp",
+               "smooth_step": "SmoothStep"}  # fmt: skip
 NATURAL = frozenset({"symmetry", "magnetic_symmetry"})  # nothing written
 OUTPUT = "postpro"
 
@@ -99,14 +113,79 @@ def surface_direction(project: Project, f) -> dict:
 
     local = np.array([_si(f.values[a]) if a in f.values else 0.0 for a in "xyz"], float)
     if not np.any(local):
-        raise InputError(f"the surface current on {f.selection} needs a direction",
-                         code="invalid")  # fmt: skip
+        raise InputError(f"the {f.type.replace('_', ' ')} on {f.selection} needs a "
+                         "direction", code="invalid")  # fmt: skip
     axes = local_axes(project, f)
     if axes is not None and axes.type != "cartesian":
-        raise InputError(f"the surface current on {f.selection}: Palace takes a direction "
-                         "in Cartesian axes only", code="unsupported")  # fmt: skip
+        raise InputError(f"the {f.type.replace('_', ' ')} on {f.selection}: Palace takes a "
+                         "direction in Cartesian axes only", code="unsupported")  # fmt: skip
     vector = local if axes is None else axes.rotation() @ local
     return {"Direction": [float(v) for v in vector / np.linalg.norm(vector)]}
+
+
+def lumped_port(project: Project, f, index: int, attributes: list[int]) -> dict:
+    """A lumped port's entry: its resistance R across the face along its direction
+    (Palace makes it a sheet of resistance R w / l, w the face's width across the
+    direction and l its length along it), excited at 1 W incident when `excited` is
+    on, each excited port its own excitation (one solve each: a column of S)."""
+    r = _si(f.values["R"]) if "R" in f.values else 50.0
+    if r <= 0:
+        raise InputError(f"the lumped port on {f.selection} needs a resistance above zero "
+                         "(a short is a perfect conductor)", code="invalid")  # fmt: skip
+    excited = bool(_si(f.values["excited"])) if "excited" in f.values else False
+    entry = {"Index": index, "Attributes": attributes, "R": r, **surface_direction(project, f)}
+    if excited:
+        entry["Excitation"] = index
+    return {"selection": f.selection, "R": r, "excited": excited, "entry": entry}
+
+
+def _ports_solve(problem: str, step, ports: list[dict], case: dict) -> dict:
+    """The Driven (frequency_domain) or Transient block, and what the reader needs.
+
+    Fields are kept at about `frames` frequencies or times (0: none): a ParaView
+    snapshot per saved point is the costly part of the output."""
+    from puzzle.adapters.common import frequency_list, time_settings
+
+    excited = [p["entry"]["Index"] for p in ports if p["excited"]]
+    if not excited:
+        raise InputError("a frequency-domain or transient study on Palace needs a lumped "
+                         "port with excited = 1", code="invalid")  # fmt: skip
+    if "time_scheme" in step.settings:
+        raise InputError("Palace steps Maxwell's equations by its own generalized-alpha "
+                         "scheme: leave time_scheme unset", code="unsupported")  # fmt: skip
+    frames = int(step.settings.get("frames", 20))
+    case.update(ports=[{"selection": p["selection"], "R": p["R"], "excited": p["excited"]}
+                       for p in ports], excited=excited)  # fmt: skip
+    linear = {"Type": "Default", "KSPType": "GMRES", "Tol": 1e-8, "MaxIts": 500}
+    if problem == "Driven":
+        freqs = frequency_list(step)
+        every = 0 if frames <= 0 else max(1, -(-len(freqs) // frames))
+        case["frequencies"] = freqs
+        return {"Driven": {"Samples": [{"Type": "Point", "Freq": [f / 1e9 for f in freqs],
+                                        "SaveStep": every}]},
+                "Linear": linear}  # fmt: skip
+    if len(excited) > 1:
+        raise InputError("a transient study on Palace drives one port: set excited = 1 on "
+                         "one lumped port only", code="unsupported")  # fmt: skip
+    dt, end, n = time_settings(step)
+    shape = str(step.settings.get("excitation", "modulated_gaussian"))
+    if shape not in EXCITATIONS:
+        raise InputError(f"unknown excitation '{shape}'", code="invalid",
+                         details={"excitations": list(EXCITATIONS)})  # fmt: skip
+    block = {"Excitation": EXCITATIONS[shape], "MaxTime": end * 1e9, "TimeStep": dt * 1e9,
+             "SaveStep": 0 if frames <= 0 else max(1, -(-n // frames))}  # fmt: skip
+    wave = shape in ("modulated_gaussian", "sinusoidal")
+    if wave and step.settings.get("excitation_frequency") is None:
+        raise InputError(f"a {shape.replace('_', ' ')} excitation needs an "
+                         "excitation_frequency (Hz)", code="invalid")  # fmt: skip
+    if step.settings.get("excitation_frequency") is not None:
+        block["ExcitationFreq"] = _si(step.settings["excitation_frequency"]) / 1e9
+    if step.settings.get("excitation_width") is not None:
+        block["ExcitationWidth"] = _si(step.settings["excitation_width"]) * 1e9
+    elif shape in ("gaussian", "differentiated_gaussian", "modulated_gaussian", "smooth_step"):
+        raise InputError(f"a {shape.replace('_', ' ')} excitation needs an "
+                         "excitation_width (s)", code="invalid")  # fmt: skip
+    return {"Transient": block, "Linear": linear}
 
 
 def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, settings: dict,
@@ -130,7 +209,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     for f in features:
         if f.type not in BY_PHYSICS[physics]:
             raise InputError(f"Palace doesn't write {f.type} yet", code="unsupported")
-        if f.amplitude is not None or (f.axes is not None and f.type != "surface_current"):
+        if f.amplitude is not None or (
+            f.axes is not None and f.type not in ("surface_current", "lumped_port")
+        ):  # fmt: skip
             raise InputError(f"{f.type} takes no amplitude or local axes", code="unsupported")
     bodies = list(dict.fromkeys(a.selection for a in comp.materials))
     faces = list(dict.fromkeys(f.selection for f in features))
@@ -151,9 +232,13 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     boundaries: dict = {}
     terminals: list[float] = []  # each terminal's potential (V), in Palace's order
     currents: list[float] = []  # each surface current's current (A), in Palace's order
+    ports: list[dict] = []  # each lumped port: its selection, R, excited
     for f in features:
         attr = [tags[f.selection]]
-        if f.type == "surface_current":
+        if f.type == "lumped_port":
+            ports.append(lumped_port(project, f, len(ports) + 1, attr))
+            boundaries.setdefault("LumpedPort", []).append(ports[-1]["entry"])
+        elif f.type == "surface_current":
             currents.append(_si(f.values["I"]) if "I" in f.values else 1.0)
             boundaries.setdefault("SurfaceCurrent", []).append(
                 {"Index": len(currents), "Attributes": attr,
@@ -186,7 +271,13 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
 
     solver: dict = {"Order": int(settings["order"])}
     case: dict = {"step": step.type, "problem": problem}
-    if problem == "Eigenmode":
+    if ports and problem == "Eigenmode":
+        raise InputError("lumped ports in an eigenmode study aren't written for Palace yet "
+                         "(a frequency-domain or transient step drives them)",
+                         code="unsupported")  # fmt: skip
+    if problem in ("Driven", "Transient"):
+        solver.update(_ports_solve(problem, step, ports, case))
+    elif problem == "Eigenmode":
         modes = int(step.settings.get("modes", 6))
         target = lowest_frequency(project, comp, mesh, step)
         solver["Eigenmode"] = {"N": modes, "Tol": float(settings["tolerance"]),
