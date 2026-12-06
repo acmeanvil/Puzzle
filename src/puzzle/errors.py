@@ -95,6 +95,8 @@ CODES = {
     "incomplete_material": "a material lacks a property the study needs",
     "no_material": "a part has no material assigned",
     "missing_input": "an operator's input is not chosen or wired yet",
+    "nuclear_data_missing": "a nuclear data library (or a nuclide in it) isn't installed here "
+    "(ADR 0112)",
     # Results
     "stale_store": "the results store has a format too old to update; delete it to rebuild",
     "store_too_new": "the results store was written by a newer Puzzle; this one can't read it",

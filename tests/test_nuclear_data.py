@@ -362,6 +362,57 @@ def test_puzzles_openmc_image_is_the_official_one_njoy_falls_back_to():
     assert base.split("@")[1] == process.OPENMC_IMAGE.split("@")[1]
 
 
+def test_coverage_by_nuclide_and_element(tmp_path):
+    _library_dir(tmp_path / "lib", names=("H1", "O16", "C12", "C13", "Fe56"))
+    nd.install("fendl-3.2c", from_dir=tmp_path / "lib")
+    c = nd.coverage("fendl-3.2c", ["Fe56", "C", "O", "Cr", "U235"])
+    assert c["found"] == {"Fe56": ["Fe56"], "C": ["C12", "C13"], "O": ["O16"]}
+    assert c["missing"] == ["Cr", "U235"] and c["nuclides"] == 5
+    with pytest.raises(nd.NuclearDataError, match="isn't installed"):
+        nd.coverage("endf-b-viii.0", ["Fe"])
+
+
+def _call(server, name, args):
+    import asyncio
+
+    return asyncio.run(server.call_tool(name, args))
+
+
+def test_the_nuclear_data_tool_lists_and_checks(tmp_path):
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from puzzle.agent.mcp import build_server
+    from puzzle.materials import add_library_material
+    from puzzle.model.schema import Project
+    from puzzle.project import save_project
+
+    _library_dir(tmp_path / "lib", names=("H1", "O16"))
+    nd.install("endf-b-vii.1", from_dir=tmp_path / "lib")
+    project = tmp_path / "project"
+    p = Project(name="n")
+    add_library_material(p, "water")
+    add_library_material(p, "copper")
+    save_project(p, project)
+    server = build_server(project, "test")
+
+    listed = _call(server, "nuclear_data", {}).structured_content
+    rows = {r["id"]: r for r in listed["libraries"]}
+    assert rows["endf-b-vii.1"]["installed"] and rows["endf-b-vii.1"]["entries"] == {"neutron": 2}
+    assert not rows["fendl-3.2c"]["installed"] and "--from FILE" in rows["fendl-3.2c"]["install"]
+    assert "IAEA" in rows["irdff-ii"]["terms"]
+
+    water = _call(server, "nuclear_data", {"library": "endf-b-vii.1", "material": "Water"})
+    assert water.structured_content["coverage"]["found"] == {"H": ["H1"], "O": ["O16"]}
+    copper = _call(server, "nuclear_data", {"library": "endf-b-vii.1", "material": "Copper"})
+    assert copper.structured_content["coverage"]["missing"] == ["Cu"]
+    with pytest.raises(ToolError, match="nuclear_data_missing"):
+        _call(server, "nuclear_data", {"library": "fendl-3.2c", "nuclides": ["Fe56"]})
+    with pytest.raises(ToolError, match="not_found"):
+        _call(server, "nuclear_data", {"library": "jeff-4"})
+    with pytest.raises(ToolError, match="invalid"):
+        _call(server, "nuclear_data", {"library": "endf-b-vii.1", "nuclides": ["Steel"]})
+
+
 # --- the command line -------------------------------------------------------------------
 
 

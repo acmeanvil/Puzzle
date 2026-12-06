@@ -241,6 +241,11 @@ A 2D model's faces must lie in the XY plane at z = 0.
 
 The command cannot be undone.
 
+<!-- key: problem:nuclear_data_missing, error:nuclear_data_missing -->
+### nuclear_data_missing
+
+A nuclear data library (or a nuclide in it) isn't installed here (ADR 0112).
+
 <!-- key: problem:operator_failed, error:operator_failed -->
 ### operator_failed
 

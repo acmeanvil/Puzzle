@@ -378,6 +378,13 @@ What the project needs next (ADR 0040, the Advisor): the workflow's steps for a 
 
 Arguments: `component`, `study`.
 
+<!-- key: mcp:nuclear_data -->
+### nuclear_data
+
+Nuclear data libraries for radiation transport (ADR 0112): each one's role, whether it is installed here (size, entries, where), how to install it (the IAEA's FENDL-3.2c and IRDFF-II only as files the user downloads in a browser), its terms and what to cite. With `library`, whether `nuclides` (Fe56, U235) and elements (Fe: its nuclides there, or C0 for natural carbon) are in it, or a `material`'s whole composition (a project material's name or a library key). The libraries are the user's: agents read them, never install or remove them.
+
+Arguments: `library`, `material`, `nuclides`.
+
 <!-- key: mcp:operator_add -->
 ### operator_add
 
@@ -733,7 +740,7 @@ Load a group of tools by area (the built-in agent starts with a core set; readin
 - results: more results: derived results, probes and paths, integrals, histories, exports, solver logs
 - operators: operators, recipes and the schematic: values, adding, wiring, exports
 - optimisation: design of experiments and optimisers
-- solvers: solvers here, their settings, solver shoot-outs, remote hosts, the job runner
+- solvers: solvers here, their settings, solver shoot-outs, remote hosts, the job runner, nuclear data libraries
 - project: versions, archives, the skills list
 
 Arguments: `group`.

@@ -255,3 +255,41 @@ def register_dir(lib_id: str, folder: Path, say=None) -> Installed:
     )
     write_manifest(entry)
     return entry
+
+
+def nuclides(lib_id: str) -> set[str]:
+    """The nuclides (and natural elements, "C0") an installed library has neutron data for."""
+    entry = get(lib_id)
+    if entry is None:
+        raise NuclearDataError(f"{lib_id} isn't installed: `puzzle nuclear-data install {lib_id}`")
+    if entry.cross_sections is None:  # a dosimetry library: its ENDF materials aren't listed
+        return set()
+    names = set()
+    for e in ET.parse(entry.cross_sections).getroot().iter("library"):
+        if e.get("type") == "neutron":
+            names.update(e.get("materials", "").split())
+    return names
+
+
+def coverage(lib_id: str, names: list[str]) -> dict:
+    """Whether each name (a nuclide, Fe56, or an element, Fe) is in the library: a nuclide
+    by itself; an element by its natural entry ("C0") or its nuclides there, listed."""
+    import re
+
+    from puzzle.model.elements import parse
+
+    have = nuclides(lib_id)
+    found, missing = {}, []
+    for name in names:
+        symbol, mass, meta = parse(name)
+        if mass is not None:
+            key = name.strip()
+            (found.__setitem__(key, [key]) if key in have else missing.append(key))
+            continue
+        isotopes = sorted(n for n in have if re.fullmatch(rf"{symbol}\d+(_m\d)?", n))
+        natural = [f"{symbol}0"] if f"{symbol}0" in have else []
+        if natural or isotopes:
+            found[symbol] = natural or isotopes
+        else:
+            missing.append(symbol)
+    return {"library": lib_id, "found": found, "missing": missing, "nuclides": len(have)}

@@ -16,6 +16,7 @@ ADRS = Path(__file__).resolve().parents[1] / "docs" / "adr"
 # ADRs whose finished work an agent uses: each must have a skill (ADR 0057's rule).
 WITH_SKILLS = {
     "0111",  # MOOSE and Palace: rf-electromagnetics so far
+    "0112",  # radiation transport: nuclear-data so far (step 1)
     "0090",  # package 11: New analysis (UX-3)
     "0083",
     "0085",

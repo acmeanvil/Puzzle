@@ -1108,8 +1108,9 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
                 out["coverage"] = nd.coverage(lib.id, names)
             return out
         except nd.NuclearDataError as exc:
-            known = str(exc).startswith("no nuclear data library")
-            raise PuzzleError(str(exc), code="not_found" if known else "nuclear_data_missing") from None
+            unknown = str(exc).startswith("no nuclear data library")
+            code = "not_found" if unknown else "nuclear_data_missing"
+            raise PuzzleError(str(exc), code=code) from None
         except ValueError as exc:  # a name that is neither an element nor a nuclide
             raise PuzzleError(str(exc), code="invalid") from None
 

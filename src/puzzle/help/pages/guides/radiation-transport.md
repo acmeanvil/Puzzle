@@ -1,0 +1,78 @@
+---
+title: Radiation transport
+section: guide
+order: 99
+keys: topic:radiation transport, topic:nuclear data, topic:composition
+summary: Nuclear data libraries for neutron and photon transport (FENDL, TENDL, ENDF/B, IRDFF), installing and checking them, and what materials need: a composition and a density.
+adrs: 0112
+---
+
+Radiation transport (OpenMC alone, or coupled to heat and structure through Cardinal)
+answers what a fission or fusion device's radiation does to the structures that contain
+it: nuclear heating, fluence, damage, gas and activation. It needs two things the other
+analyses don't: **nuclear data**, the cross sections of every nuclide in the model, and a
+**composition** for every material.
+
+## Nuclear data libraries
+
+A library is gigabytes of data, so it belongs to your computer, not to a project: Puzzle
+keeps it in your user folder (`nuclear-data/`) and a study names it, never a path. Each
+library's checksum goes into a run's key, so changing library makes results out of date.
+
+| Library | Use it for | Install |
+| --- | --- | --- |
+| ENDF/B-VII.1 | fission (the default); thermal scattering | `puzzle nuclear-data install endf-b-vii.1` |
+| ENDF/B-VIII.0 | fission, beside VII.1 to compare | `puzzle nuclear-data install endf-b-viii.0` |
+| FENDL-3.2c | fusion (the default) | from the IAEA's site, below |
+| TENDL-2025 | nuclides FENDL lacks (a fill) | `puzzle nuclear-data install tendl-2025 --nuclides Fe56,W184` |
+| IRDFF-II | dosimetry: reaction rates of activation foils | from the IAEA's site, below |
+
+ENDF/B downloads by itself (it can resume after an interruption). The IAEA's site turns
+scripts away, so FENDL-3.2c and IRDFF-II are files you download in a browser and give to
+Puzzle:
+
+- **FENDL-3.2c**: on nds.iaea.org/fendl, the ENDF column's *Neutron* and *Photo-atomic*
+  zips; then `puzzle nuclear-data install fendl-3.2c --from` the two files. Puzzle
+  processes them with NJOY at six temperatures (250 to 2500 K), with ENDF/B-VIII.0's atomic
+  relaxation data for the photons; about two hours on six cores.
+- **IRDFF-II**: on www-nds.iaea.org/IRDFF, *IRDFF-II dosimetry cross sections in pointwise
+  ENDF-6 format*; then `puzzle nuclear-data install irdff-ii --from` the zip.
+
+TENDL is processed a nuclide at a time, when a study first needs one; the whole library
+would take some thirteen hours. A library you already have processed is registered where
+it is with `--from-dir FOLDER`: checked, checksummed, not copied.
+
+Processing runs in OpenMC's own environment on Linux and macOS, or in its container
+(Docker or Podman) on Windows. `puzzle nuclear-data list` shows what is installed,
+`check` re-reads a library against its checksum, `info` shows its terms and what to cite,
+and `remove` uninstalls it (a registered folder is left alone). See
+[the command](help:cli:nuclear-data).
+
+**Terms.** FENDL-3.2c and IRDFF-II come under the IAEA's terms of use: free to use, with
+the IAEA Nuclear Data Section acknowledged and no endorsement implied, and not
+redistributed: Puzzle never puts them in images or shared caches. TENDL is CC-BY-4.0.
+Puzzle records each run's library and its source.
+
+## Compositions
+
+A material for transport needs a **density** (a property) and a **composition**: the
+material builder's *Composition* tab. Give one component per line, an element (`Fe`, with
+natural isotopic abundances) or a nuclide (`U235`, `Li6`, `Am242_m1`), with its fraction or
+percentage, by weight or by atom (normalised when used). **Enrichment** is the percent of a
+nuclide in its element, given as the element: U-235 in `U` by weight, Li-6 or Li-7 in `Li`
+by atom. Record where the numbers come from in *Source*.
+
+The generic library's common materials have compositions: steels, aluminium, titanium and
+copper at their specification's nominal values (each range's midpoint, half of each
+maximum); air, water, sea water, the gases and PTFE exactly. For fusion and fission
+structures it has **Stainless steel 316L(N)-IG** (ITER's SDC-IC design data),
+**EUROFER97** (its material property handbook) and **FLiBe** (natural lithium, and a Li-7
+variant for fission coolants). The two steels have an *(activation)* variant with their
+specification's impurities at the maxima: trace cobalt, niobium and silver decide
+activation and shutdown dose, so use it for those and the nominal one for transport and
+heating.
+
+An agent reads the libraries and checks a material against one with
+[nuclear_data](help:mcp:nuclear_data): which of its elements a library has, by which
+nuclides (FENDL has carbon as C-12 and C-13; ENDF/B-VII.1 as natural carbon), and what is
+missing.

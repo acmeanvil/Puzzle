@@ -7,7 +7,16 @@ of a run's key. `puzzle nuclear-data list|install|remove|check|info`.
 
 from puzzle.nuclear_data.catalog import LIBRARIES, Library, library
 from puzzle.nuclear_data.installer import check, install
-from puzzle.nuclear_data.store import Installed, NuclearDataError, get, installed, remove, root
+from puzzle.nuclear_data.store import (
+    Installed,
+    NuclearDataError,
+    coverage,
+    get,
+    installed,
+    nuclides,
+    remove,
+    root,
+)
 
 __all__ = [
     "LIBRARIES",
@@ -15,10 +24,12 @@ __all__ = [
     "Library",
     "NuclearDataError",
     "check",
+    "coverage",
     "get",
     "install",
     "installed",
     "library",
+    "nuclides",
     "remove",
     "root",
 ]
