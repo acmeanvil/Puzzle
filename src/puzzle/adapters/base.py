@@ -136,9 +136,10 @@ class Capabilities:
     6): a beam bolt's free thermal growth from its ends' temperatures, twins at their
     node's temperature; rigid spiders, solid fasteners, tapped thread ends, threaded
     contacts and line welds stay refused (`common.check_thermal_helpers`)."""
-    contact_conductance: bool = False
-    """Whether a contact's conductance (W/(m²·K), ADR 0111) is written in studies of heat
-    alone: heat across the interface at h ΔT; where False such a study is refused."""
+    contact_conductance: frozenset[str] = frozenset()
+    """A contact's conductance (ADR 0111) this adapter writes: "constant" (W/(m²·K), heat
+    across the interface at h ΔT) and "pressure" (h growing with the contact pressure,
+    heat and structure solved together); a study asking for another is refused."""
     shells: bool = False
     """Sheet bodies with a thickness (ADR 0027); refused where False."""
     feature_steps: bool = False
@@ -414,16 +415,20 @@ class SolverAdapter(ABC):
                 c.type == "bonded"
                 and c.conductance is not None
                 and heat_alone
-                and caps.contact_conductance
+                and "constant" in caps.contact_conductance
             )  # fmt: skip
         ]
-        problems += [  # ADR 0111: heat across an interface at h ΔT
-            f"{self.name} does not write a contact's conductance ('{c.name}')"
-            for c in component.contacts
-            if c.conductance is not None
-            and not caps.contact_conductance
-            and any("heat_transfer" in p for p in solved)
-        ]
+        if any("heat_transfer" in p for p in solved):  # ADR 0111: heat across at h ΔT
+            for c in component.contacts:
+                kinds = {"constant"} if c.conductance is not None else set()
+                kinds |= {"pressure"} if c.conductance_per_pressure is not None else set()
+                for kind in sorted(kinds - caps.contact_conductance):
+                    problems.append(
+                        f"{self.name} does not write a contact's "
+                        + ("conductance" if kind == "constant" else
+                           "conductance following the contact pressure")
+                        + f" ('{c.name}')"
+                    )  # fmt: skip
         problems += [  # ADR 0078: welds this solver doesn't write are refused
             f"{self.name} does not write a {w.formulation} weld ('{w.name}')"
             + (" in a 2D model" if component.dimension != "3d" else "")

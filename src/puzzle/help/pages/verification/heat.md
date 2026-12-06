@@ -178,10 +178,12 @@ records beam theory matched within 1.6 % and the same answer on every pair.
 MOOSE (ADR 0111) solves several physics of one component in one run, joined by the
 component's couplings. `tests/integration/test_moose.py`
 `test_heat_and_structure_solved_together_bend_the_bar` runs the bending bar above in
-one step with the thermal expansion coupling: measured (2026-12-04) the tip lift
-2.453153e-3 m and stretch 1.235386e-4 m, +0.87 % and +1.6 % from the formulas (which
-ignore the clamp, as every chain above does), and within 3.3e-6 and 2.0e-4 of
-CalculiX's chain on the same mesh, held to 1e-5 and 5e-4.
+one step with the thermal expansion coupling: measured (2026-12-05) the tip lift
+2.453159e-3 m and stretch 1.235139e-4 m, +0.87 % and +1.6 % from the formulas (which
+ignore the clamp, as every chain above does), and within 9.5e-7 and 7.6e-8 of
+CalculiX's chain on the same mesh, held to 1e-5 and 1e-6. Conduction is solved on the
+undeformed mesh under small strain, as CalculiX's is; on the deformed one (MOOSE's
+default beside displacements) the stretch was 2.0e-4 off.
 
 ## Direct current and Joule heating
 

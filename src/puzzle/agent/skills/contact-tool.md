@@ -50,10 +50,16 @@ at q = h ΔT (a thermal contact resistance is 1/h). In a heat study a bond condu
 perfectly and any other contact passes no heat without one, so give one wherever heat
 should cross an interface that can open. A bonded contact with a conductance is meshed
 apart (a glued joint with a resistance). Written by CalculiX (`*GAP CONDUCTANCE`) and
-MOOSE (mortar gap constraint) in studies of heat alone; a study also solving the
-structure, and Code_Aster, Elmer and FEniCSx, refuse it. Benchmarked on the split bar:
-the jump q/h exact on both (`test_gap_conductance.py`). Typical metal-on-metal values
-1e3-1e5 W/(m²·K).
+MOOSE (mortar gap constraint) in studies of heat alone or of heat and structure solved
+together (thermal_expansion coupling); Code_Aster, Elmer and FEniCSx refuse it.
+Benchmarked on the split bar: the jump q/h exact on both (`test_gap_conductance.py`).
+Typical metal-on-metal values 1e3-1e5 W/(m²·K).
+
+To follow the contact pressure, set `contacts.0.conductance_per_pressure` too (e.g.
+`{"value": 1.5e-4, "unit": "W/(m^2*K*Pa)"}`): h = conductance + a p where the faces
+press. It needs heat and structure solved together (a heat-only study refuses it).
+Benchmarked on a pressed stack within 1e-4 on both. Across faces that open, MOOSE still
+passes the constant part, CalculiX nothing: say so when a contact may open.
 
 ## After a run: contact results
 

@@ -168,5 +168,7 @@ def test_heat_and_structure_solved_together_bend_the_bar(tmp_path, solver):
         f"moose coupled against CalculiX's chain: lift {lift / ccx_lift - 1:+.2e}, "
         f"stretch {stretch / ccx_stretch - 1:+.2e}"
     )
+    # measured −9.5e-7 and +7.6e-8 with conduction on the undeformed mesh (on the
+    # deformed one, MOOSE's default beside displacements: 3.3e-6 and 2.0e-4)
     assert lift == pytest.approx(ccx_lift, rel=1e-5)
-    assert stretch == pytest.approx(ccx_stretch, rel=5e-4)
+    assert stretch == pytest.approx(ccx_stretch, rel=1e-6)

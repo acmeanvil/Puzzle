@@ -267,11 +267,22 @@ def write_inp(project: Project, study: Study, mesh: Mesh, inputs=()) -> str:
     solved = [set(s.physics) or own for s in study.solve_steps()]
     # a contact pair in a heat step passes heat at its conductance, none without one
     heat_only = all(p == {"heat_transfer"} for p in solved)
-    conducting = [c for c in comp.contacts if c.conductance is not None and c.thread is None]
-    if conducting and any("heat_transfer" in p for p in solved) and not heat_only:
+    # heat and structure in one *COUPLED TEMPERATURE-DISPLACEMENT step each
+    coupled = "thermal_expansion" in comp.couplings and all(
+        p == {"solid_mechanics", "heat_transfer"} for p in solved)  # fmt: skip
+    conducting = [c for c in comp.contacts if c.conducts and c.thread is None]
+    if conducting and any("heat_transfer" in p for p in solved) and not (heat_only or coupled):
         raise InputError(
-            "CalculiX writes a contact's conductance in studies of heat alone so far, not "
-            "beside structural steps", code="unsupported")  # fmt: skip
+            "CalculiX writes a contact's conductance in studies of heat alone or of heat and "
+            "structure solved together, not beside separate structural steps",
+            code="unsupported")  # fmt: skip
+    for c in conducting:
+        if c.conductance_per_pressure is not None and not coupled:
+            raise InputError(
+                f"contact '{c.name}': a conductance following the contact pressure needs the "
+                "structure solved with the heat (add solid mechanics and the thermal_expansion "
+                "coupling to the study), or give a constant conductance alone",
+                code="unsupported", path=c.name)  # fmt: skip
     if (
         touching
         and not heat_only
@@ -1197,6 +1208,8 @@ def _step(
             else None
         )
         outputs = ["*NODE FILE", "U, NT", "*EL FILE", "S, E, HFL"]
+        if any(c.type in PAIRS and c.thread is None for c in comp.contacts):
+            outputs += ["*CONTACT FILE", "CDIS, CSTR"]  # ADR 0056, as a structural step's
     else:
         raise InputError(
             f"CalculiX can't solve {sorted(solved)} together in one step; set the step's physics, "
@@ -2659,9 +2672,10 @@ def _contacts(project: Project, comp: Component, mesh: Mesh, faces: FaceLookup) 
             continue
         if HEAT_ONLY.get():
             stiffness = 1.0  # CalculiX wants a surface behaviour; no step moves the faces
+            soft = 1.0
         else:
-            _factor, _soft, _h, stiffness = _penalty(project, comp, c, slave_area,
-                                                     len(slave_faces))  # fmt: skip
+            _factor, soft, _h, stiffness = _penalty(project, comp, c, slave_area,
+                                                    len(slave_faces))  # fmt: skip
         interaction = set_name("I", c.name)
         out += [
             f"*CONTACT PAIR, INTERACTION={interaction}, TYPE=SURFACE TO SURFACE",
@@ -2671,8 +2685,8 @@ def _contacts(project: Project, comp: Component, mesh: Mesh, faces: FaceLookup) 
             + ("TIED" if c.type == "no_separation" and not HEAT_ONLY.get() else "LINEAR"),
             f"{stiffness:.6g}",
         ]
-        if conducts:  # conductance, at any contact pressure and temperature
-            out += ["*GAP CONDUCTANCE", f"{c.conductance.to_si():.10g}, 0., 0."]
+        if conducts:  # conductance against contact pressure, interpolated linearly
+            out += ["*GAP CONDUCTANCE", *_conductance_rows(c, soft)]
         if HEAT_ONLY.get():
             continue
         if c.type in ("frictional", "rough"):
@@ -2681,6 +2695,18 @@ def _contacts(project: Project, comp: Component, mesh: Mesh, faces: FaceLookup) 
         elif c.type == "no_separation":  # TIED needs a stick slope: one too small to hold
             out += ["*FRICTION", f"{SLIDE:.6g}, {stiffness * SLIDE:.6g}"]  # μ > 0: required
     return out
+
+
+def _conductance_rows(c, reach: float) -> list[str]:
+    """*GAP CONDUCTANCE rows (conductance, contact pressure, temperature) for h = h0 + a p:
+    h0 at no pressure and, with a slope, the line again at `reach` (the softer E, which no
+    contact pressure comes near), so CalculiX's linear interpolation is the line itself."""
+    h0 = c.conductance.to_si() if c.conductance is not None else 0.0
+    rows = [f"{h0:.10g}, 0., 0."]
+    if c.conductance_per_pressure is not None:
+        a = c.conductance_per_pressure.to_si()
+        rows.append(f"{h0 + a * reach:.10g}, {reach:.10g}, 0.")
+    return rows
 
 
 def _penalty(project, comp, c, slave_area: float, faces: int):

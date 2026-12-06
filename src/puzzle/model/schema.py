@@ -843,6 +843,12 @@ class Contact(BaseModel):
         "(a thermal contact conductance, h = q/ΔT); empty: a bond conducts perfectly and "
         "other contacts as each solver does (ADR 0111); always meshed apart",
     )
+    conductance_per_pressure: Quantity | None = Field(
+        default=None,
+        description="how much the conductance grows per pascal of contact pressure, "
+        "W/(m²·K·Pa): h = conductance + this × p, the pressure only where the faces press "
+        "(heat and structure solved together); empty: h does not follow the pressure",
+    )
     extensions: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -857,6 +863,13 @@ class Contact(BaseModel):
                 raise ValueError("a threaded contact takes no conductance")
             if self.conductance.to_si() <= 0:
                 raise ValueError("a conductance is positive (leave it empty for none)")
+        if self.conductance_per_pressure is not None:
+            if self.type == "bonded" or self.thread is not None:
+                raise ValueError("a conductance following the pressure is for contacts that "
+                                 "press and open, not bonded or threaded ones")  # fmt: skip
+            if self.conductance_per_pressure.to_si() <= 0:
+                raise ValueError("a conductance per pressure is positive (leave it empty "
+                                 "for none)")  # fmt: skip
         if (self.interface == "offset") != (self.offset is not None):
             raise ValueError("an offset is given for, and only for, the offset interface")
         if self.interface != "as_is" and self.type in ("bonded", "no_separation"):
@@ -873,6 +886,12 @@ class Contact(BaseModel):
             return self.meshing
         apart = self.thread is not None or self.conductance is not None
         return "conformal" if self.type == "bonded" and not apart else "nonconformal"
+
+    @property
+    def conducts(self) -> bool:
+        """Whether heat crosses at a conductance (ADR 0111): a constant, or one following
+        the contact pressure."""
+        return self.conductance is not None or self.conductance_per_pressure is not None
 
     @property
     def is_self(self) -> bool:

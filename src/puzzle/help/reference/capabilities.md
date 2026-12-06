@@ -37,7 +37,7 @@ An adapter claims a capability only once a benchmark for it passes; a study that
 | shared settings steps | linear_solver: stationary, transient |
 | weak springs | yes |
 | thermal bolts | yes |
-| contact conductance | yes |
+| contact conductance | constant, pressure |
 | shells | yes |
 | feature steps | yes |
 | axes features | acceleration:cartesian, displacement:cartesian, displacement:cartesian:partial, displacement:cylindrical, displacement:cylindrical:partial, force:cartesian, gravity:cartesian, rotation:cartesian, rotation:cylindrical |
@@ -171,7 +171,7 @@ Solve steps per job: 1.
 | couplings | joule_heating, thermal_expansion |
 | dimensions | 3d |
 | time schemes | backward_euler, bdf2, crank_nicolson |
-| contact conductance | yes |
+| contact conductance | constant, pressure |
 
 Solve steps per job: 1.
 

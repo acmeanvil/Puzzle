@@ -152,7 +152,7 @@ def solves_heat(component, study) -> bool:
 def refuse_conductance(component, study, solver: str) -> None:
     """Refuse a contact's conductance (ADR 0111) in a study solving heat where this
     adapter doesn't write it; outside heat it means nothing and is left alone."""
-    held = [c.name for c in component.contacts if c.conductance is not None]
+    held = [c.name for c in component.contacts if c.conducts]
     if held and solves_heat(component, study):
         raise InputError(
             f"the {solver} adapter does not write a contact's conductance yet "

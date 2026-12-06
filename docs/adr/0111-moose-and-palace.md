@@ -476,3 +476,29 @@ frictionless and a bonded contact. `Capabilities.contact_conductance`; Code_Aste
 (`ECHANGE_PAROI` needs the two faces meshed alike), Elmer and FEniCSx refuse contacts
 meshed apart. Conductance beside the structure (a coupled study) is refused on both until
 benchmarked; next: pressure-dependent conductance in a coupled solve.
+
+**Gap conductance following the contact pressure (2026-12-05, the maintainer: go ahead)**:
+`Contact.conductance_per_pressure` a (W/(m²·K·Pa)) makes h = h0 + a p, p the contact
+pressure where the faces press, in a study solving heat and structure together (the
+thermal_expansion coupling); a study of heat alone refuses it, having no pressure.
+`Capabilities.contact_conductance` became a set, "constant" and "pressure". MOOSE's
+`GapFluxModelPressureDependentConduction` is s k_h p / H_h ΔT (harmonic means of the two
+sides' conductivities and hardnesses; zero where p ≤ 0; read from its source), so it is
+written with k = H = 1 and s = a, fed the mechanical contact's normal multiplier, summed
+with the constant model by the constraint. CalculiX's `*GAP CONDUCTANCE` is a table
+against pressure: h0 at 0 and h0 + a E at the softer E, which no contact pressure nears,
+so its linear interpolation is the line; its coupled step now asks for the contact output
+too. Benchmark: test_contact.py's stack (aluminium on steel, meshed apart) pressed at
+20 MPa, 100 → 20 °C through it, both materials given no expansion so the pressure stays p
+over the face (a gradient would bend each block against the base's hold); the jump of
+the faces' mean temperatures against q/h: h0 + a p MOOSE +1.4e-5 (its multiplier scatters
+0.998..1.005 of p node to node), CalculiX +5.1e-6; a p alone +1.9e-5 and +9.0e-6; h0
+alone in the coupled run MOOSE 3.5e-9. Two things found: MOOSE's `HeatConduction` works
+on the deformed mesh when there are displacements, which put the coupled answers 1e-4
+off (the faces' Poisson growth and the blocks' shortening), so conduction and the gap
+constraint are now on the undeformed mesh under small strain and on the deformed one
+under large deflection; the thermal bending bar moved from 3.3e-6 and 2.0e-4 of
+CalculiX's chain to 9.5e-7 and 7.6e-8. And the solvers differ across an open gap: held
+10 µm apart, MOOSE's constant model still passes h0 (its flux does not ask whether the
+faces touch), CalculiX's gap conductance acts on closed contact only, so nothing crosses;
+`test_an_open_interface` keeps both as measured until the maintainer chooses.

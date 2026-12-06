@@ -103,8 +103,14 @@ In a heat study, a bonded contact conducts perfectly. A contact that can open
 - A bonded contact with a conductance is meshed apart, so that the temperature can
   jump across it: a glued joint with a thermal resistance, as a thermal interface
   material or an adhesive layer.
-- Conductance is written in studies of heat alone so far. A study solving heat and
-  structure together refuses it, and so do Code_Aster, Elmer and FEniCSx
+- **Conductance per pressure** makes the conductance grow with the contact pressure:
+  h = conductance + this × p, as real joints conduct better the harder they are pressed.
+  It needs heat and structure solved in one study (add solid mechanics and the thermal
+  expansion coupling); a study of heat alone refuses it.
+- With heat and structure together, faces that open behave differently by solver: on
+  MOOSE the constant conductance still passes heat across the gap, on CalculiX nothing
+  crosses an open gap.
+- Code_Aster, Elmer and FEniCSx refuse a conductance
   ([unsupported](help:problem:unsupported)).
 - Typical values: 1e3 to 1e5 W/(m²·K) for metals pressed together, more with a
   thermal paste. A very large h behaves as a bond.

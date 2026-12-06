@@ -40,7 +40,7 @@ class MooseAdapter(SolverAdapter):
         features=inputfile.FEATURES,
         contacts=inputfile.CONTACTS,
         # mortar ModularGapConductanceConstraint: tests/integration/test_gap_conductance.py
-        contact_conductance=True,
+        contact_conductance=frozenset({"constant", "pressure"}),
         # step 4: heat and structure in one solve, alpha (T - T_ref) as an eigenstrain
         couplings=frozenset({"thermal_expansion", "joule_heating"}),
         time_schemes=frozenset(inputfile.SCHEMES),

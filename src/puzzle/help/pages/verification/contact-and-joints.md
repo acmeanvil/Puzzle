@@ -20,6 +20,7 @@ checked here beyond what they refuse.
 | Split cantilever across a tie | Timoshenko beam | CalculiX, Code_Aster | 2 %; 0.5 % to conformal | passes |
 | Heat across a tie | linear profile | CalculiX | 0.05 K | passes |
 | Heat across a contact's conductance | q/h, in series | CalculiX, MOOSE | 2 mK; 1 mK | MOOSE exact, CalculiX its printed digits |
+| Conductance following the contact pressure | q/(h0 + a p), pressed stack | CalculiX, MOOSE | 1e-4 | +5.1e-6, +1.4e-5 |
 | Frictionless and no-separation stack | springs in series, ν p L/E | CalculiX, Code_Aster | 0.2 %; 1 % | CalculiX exact, Code_Aster 0.3 % |
 | Sliding block | F_t = μ F_n | CalculiX, Code_Aster | 1 % (2 % per node) | 0.300 on both |
 | No separation pulled | springs in series | CalculiX, Code_Aster | 0.5 % | 517.97, 518.56 N (518.79) |
@@ -93,6 +94,20 @@ file prints. `test_a_contact_without_a_conductance_passes_no_heat` holds each ha
 own end's temperature on both: a contact that can open passes heat only at its
 conductance. Code_Aster refuses a conductance (`ECHANGE_PAROI` wants the two faces
 meshed alike); Elmer and FEniCSx refuse contacts meshed apart.
+
+With heat and structure solved together the conductance may follow the contact
+pressure, h = h0 + a p. The two-block stack of the pressure tests (aluminium on steel,
+meshed apart) is pressed at 20 MPa with 100 °C on the top and 20 °C under the base, the
+materials given no thermal expansion so the pressure stays p over the whole face:
+
+$$\Delta T = \frac{q}{h_0 + a p}, \qquad q = \frac{T_1 - T_2}{L/k_s + L/k_a + 1/(h_0 + a p)}$$
+
+`test_the_conductance_follows_the_contact_pressure` (h0 = 2000 W/(m²·K), a = 1.5e-4
+W/(m²·K·Pa), and a p alone) holds the jump of the faces' mean temperatures to 1e-4:
+measured CalculiX +5.1e-6 and +9.0e-6, MOOSE +1.4e-5 and +1.9e-5 (its contact multiplier
+scatters within 0.5 % of p node to node, and h with it). `test_an_open_interface` holds
+the faces 10 µm apart, where the solvers differ: MOOSE's constant part still passes h0
+across the gap, CalculiX's passes nothing (its gap conductance acts on closed contact).
 
 ## Two blocks pressed, pulled and dragged
 
