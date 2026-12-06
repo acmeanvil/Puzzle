@@ -106,6 +106,12 @@ port's impedance (Port impedance, Z_PV) and the input impedance; left at 0, 0, 0
 S alone. Wave ports work in frequency-domain steps only; lumped and wave ports are
 numbered together, in the order they were added.
 
+Where the guide carries several modes, Mode counts them from the fastest (the one whose
+effective index, β/k0, is nearest the material's own). Target index picks another way:
+the modes are then counted from the one nearest that index, so a waveguide's TE20 is
+Mode 1 with a target index of 0.5 at a frequency where its index is about that. Leave
+it at 0 for the usual first mode.
+
 - A **frequency-domain** step sweeps the frequencies (as above; 1 to 10 GHz, 10 points
   when made) and gives each frequency's S-parameters, the input impedance each excited
   port sees, and the fields at about `frames` frequencies (default 20; 0 none). Window →

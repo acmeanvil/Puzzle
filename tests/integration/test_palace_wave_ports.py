@@ -12,6 +12,11 @@ library's), so the cut-off is 6.56 GHz; the sweep is 8, 10 and 12 GHz.
 
 - An empty guide: S11 = 0, S21 = exp(-j beta L), the input impedance Z_PV.
 - The reference planes moved in by an offset o at each end: S21 = exp(-j beta (L - 2 o)).
+- Higher modes at 15 and 16 GHz, where TE10, TE20 and TE01 propagate (TE_mn's beta with
+  (m pi / a)^2 + (n pi / b)^2 in place of (pi / a)^2): Palace ranks a port's modes by
+  their distance to its target index n_eff = beta / k0, by default just above the
+  air's, so mode 2 is TE20; a target of 0.5 makes TE20 mode 1, one of 0.2 TE01.
+  S21 = exp(-j beta_mn L).
 - A slab of eps_r 2.2 across the guide from z = D0 to D1: three sections of line whose
   impedances are their Z_TE, so with the slab's ABCD matrix [[cos t, j Z2 sin t],
   [j sin t / Z2, cos t]] (t = beta2 (D1 - D0)) and Z1 the air's,
@@ -24,7 +29,10 @@ order 2, about 10 s a test): the empty guide's |S11| at most 2.7e-5 and S21 with
 coarser per wavelength), Z_PV within 6.4e-7 at both ports, the input impedance within
 5.3e-5 of it; with 5 mm offsets S21 within 2.5e-4; the slab's S11 within 2.3e-4, S21
 within 5.0e-4, S22 within 3.5e-4 (|S11| 0.5958, 0.2023 and 0.1644 against 0.5957,
-0.2022 and 0.1642).
+0.2022 and 0.1642). TE20 by mode 2 or a target of 0.5 (the same answers): |S11| at
+most 2.6e-4, S21 within 1.8e-3; TE01 by a target of 0.2: |S11| 1.7e-3 and S21 within
+7.9e-3 at 15 GHz (n_eff 0.18), 3.6e-4 and 4.5e-3 at 16 GHz; TE10's S21 would be 0.74 to
+1.96 off.
 """
 
 import cmath
@@ -63,8 +71,10 @@ FREQUENCIES = [8e9, 10e9, 12e9]
 palace = over("palace")
 
 
-def _beta(f: float, eps_r: float) -> float:
-    return math.sqrt((2 * math.pi * f * math.sqrt(eps_r) / C0) ** 2 - (math.pi / A) ** 2)
+def _beta(f: float, eps_r: float, m: int = 1, n: int = 0) -> float:
+    """TE_mn's propagation constant (TE10 by default)."""
+    cut = (m * math.pi / A) ** 2 + (n * math.pi / B) ** 2
+    return math.sqrt((2 * math.pi * f * math.sqrt(eps_r) / C0) ** 2 - cut)
 
 
 def _zte(f: float, eps_r: float) -> float:
@@ -82,7 +92,7 @@ def _slab(f: float) -> tuple[complex, complex]:
 
 
 def _guide(tmp_path, solver, *, slab=False, offset=0.0, path=True, both=False, size=2.5,
-           seen=None, order=None):  # fmt: skip
+           seen=None, order=None, freqs=FREQUENCIES, mode=1, target=0.0):  # fmt: skip
     step_file = tmp_path / "guide.step"
     with gmsh_session("guide"):
         occ = gmsh.model.occ
@@ -119,8 +129,12 @@ def _guide(tmp_path, solver, *, slab=False, offset=0.0, path=True, both=False, s
 
     def port(selection: str, excited: bool) -> Feature:
         values = {"excited": Quantity(value=float(excited)),
-                  "offset": Quantity(value=offset * 1e3, unit="mm")}  # fmt: skip
-        values |= {axis: Quantity(value=1.0 if path and axis == "y" else 0.0) for axis in "xyz"}
+                  "offset": Quantity(value=offset * 1e3, unit="mm"),
+                  "mode": Quantity(value=float(mode)),
+                  "target_index": Quantity(value=target)}  # fmt: skip
+        across = path if isinstance(path, str) else "y"  # the mode's E across the face
+        values |= {axis: Quantity(value=1.0 if path and axis == across else 0.0)
+                   for axis in "xyz"}  # fmt: skip
         return Feature(type="wave_port", selection=f"Guide/{selection}", values=values)
 
     features = [Feature(type="perfect_conductor", selection="Guide/Walls"),
@@ -131,7 +145,7 @@ def _guide(tmp_path, solver, *, slab=False, offset=0.0, path=True, both=False, s
         physics=[Physics(type="electromagnetic_waves", features=features)],
     ))  # fmt: skip
     step = SolveStep(type="frequency_domain", settings={
-        "frequencies": ", ".join(f"{f:g}" for f in FREQUENCIES), "frames": 1})  # fmt: skip
+        "frequencies": ", ".join(f"{f:g}" for f in freqs), "frames": 1})  # fmt: skip
     settings = {} if order is None else {solver: {"order": order}}
     study = p.add(Study(name="Guide", component=comp.id, solver=solver, steps=[step],
                         solver_settings=settings))  # fmt: skip
@@ -173,6 +187,38 @@ def test_an_empty_guide_passes_its_mode_on(tmp_path, solver):
         assert abs(z / zpv - 1) < 1e-4
         assert f["port_voltage"].components == ["1-1", "2-1"]
     assert "electric_field" in steps[0].fields
+
+
+HIGH = [15e9, 16e9]  # TE10, TE20 and TE01 all propagate (cut-offs 6.56, 13.1, 14.8 GHz)
+
+
+def _n_eff(f: float, m: int, n: int) -> float:
+    return _beta(f, AIR, m, n) / (2 * math.pi * f / C0)
+
+
+@palace
+@pytest.mark.parametrize(("mode", "target", "te", "path", "tol"), [
+    (2, 0.0, (2, 0), False, (3e-4, 2e-3)),  # the second fastest, by default
+    (1, 0.5, (2, 0), False, (3e-4, 2e-3)),  # the nearest to n_eff 0.5: TE20 (0.49, 0.57)
+    # TE01 (n_eff 0.18, 0.39): E across the long side; just above its cut-off at 15 GHz,
+    # where the mesh's error in beta is magnified by (k_c / beta)^2
+    (1, 0.2, (0, 1), "x", (2e-3, 9e-3)),
+], ids=["second-mode", "target-te20", "target-te01"])  # fmt: skip
+def test_a_target_index_picks_the_port_mode(tmp_path, solver, mode, target, te, path, tol):
+    """Palace ranks a wave port's modes by their distance to its target index (n_eff =
+    k/k0), by default just above the air's: TE10, TE20, TE01 at 15 GHz. Whichever way
+    the mode is picked, S21 is that mode's exp(-j beta L), not TE10's."""
+    run = _guide(tmp_path, solver, freqs=HIGH, mode=mode, target=target, path=path)
+    for step in run.results.steps:
+        s11, s21 = _s(step.fields, "1-1"), _s(step.fields, "2-1")
+        want = cmath.exp(-1j * _beta(step.value, AIR, *te) * L)
+        ten = cmath.exp(-1j * _beta(step.value, AIR) * L)
+        print(f"palace {step.value / 1e9:g} GHz, mode {mode}, target {target}: n_eff "
+              f"{_n_eff(step.value, *te):.4f}, |S11| {abs(s11):.2e}, S21 off "
+              f"{abs(s21 - want):.2e} (TE10's would be {abs(s21 - ten):.2f} off)")  # fmt: skip
+        assert abs(s11) < tol[0]
+        assert abs(s21 - want) < tol[1]
+        assert abs(s21 - ten) > 0.5  # not TE10
 
 
 @palace

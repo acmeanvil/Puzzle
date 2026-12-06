@@ -69,6 +69,22 @@ def test_a_direction_along_the_normal_is_refused():
         voltage_path(_rectangle(0.02, 0.01), "Port", np.array([0.0, 0.0, 1.0]))
 
 
+def test_a_target_index_is_written_as_palaces_target():
+    from puzzle.adapters.palace.config import wave_port
+    from puzzle.model.schema import Feature, Project, Quantity
+
+    def entry(**values):
+        f = Feature(type="wave_port", selection="Port",
+                    values={k: Quantity(value=v) for k, v in values.items()})  # fmt: skip
+        return wave_port(Project(name="p"), f, 1, [3], _rectangle(0.02, 0.01))["entry"]
+
+    assert "Target" not in entry(mode=1.0, target_index=0.0)  # Palace's own
+    assert entry(mode=2.0, target_index=0.5) == {
+        "Index": 1, "Attributes": [3], "Mode": 2, "Target": 0.5}  # fmt: skip
+    with pytest.raises(InputError, match="effective index"):
+        entry(target_index=-1.0)
+
+
 def test_a_bent_face_is_refused():
     pts = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0.5]], float)
     with pytest.raises(InputError, match="flat"):

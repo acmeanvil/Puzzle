@@ -278,6 +278,9 @@ CATALOG: dict[str, list[FeatureSpec]] = {
             values={
                 "excited": (0.0, "dimensionless"),
                 "mode": (1.0, "dimensionless"),
+                # the effective index k_n / k0 the port's modes are ranked by distance
+                # to (Palace's Target); 0: just above the port materials' own
+                "target_index": (0.0, "dimensionless"),
                 "offset": (0.0, "mm"),
                 "x": (0.0, "dimensionless"),
                 "y": (0.0, "dimensionless"),

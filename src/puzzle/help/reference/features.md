@@ -478,6 +478,7 @@ Type `wave_port`, on a face selection. Written by Palace.
 | --- | --- | --- |
 | `excited` | 0.0 | dimensionless |
 | `mode` | 1.0 | dimensionless |
+| `target_index` | 0.0 | dimensionless |
 | `offset` | 0.0 | mm |
 | `x` | 0.0 | dimensionless |
 | `y` | 0.0 | dimensionless |

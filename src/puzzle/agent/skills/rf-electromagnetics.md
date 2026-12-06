@@ -63,7 +63,12 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
 - Wave ports: a `wave_port` on a face where a guide (a waveguide, a coax, a microstrip
   in its box) leaves the model. Palace solves the face's own 2D mode problem and
   matches the port to that mode, so nothing reflects there however far the mode is from
-  TEM. Values `excited` (1/0, as a lumped port), `mode` (1 = the guide's first mode),
+  TEM. Values `excited` (1/0, as a lumped port), `mode` (1 = the guide's first mode;
+  Palace ranks the modes by their distance to a target effective index n_eff = β/k0,
+  by default just above the port materials' own, so 1 is the fastest), `target_index`
+  (0 = Palace's default; set it near the n_eff of the mode you want, then mode 1 is
+  that mode: the slow-wave mode of a line with several, or a waveguide's TE20 at 0.5
+  where TE10, TE20 and TE01 all propagate),
   `offset` (moves S's reference plane that far into the model: de-embedding a length of
   feed line), and an optional direction `x`, `y`, `z` of the mode's E across the face,
   signal to ground (a waveguide's TE10: across the short side; a coax: inner to outer,
@@ -77,7 +82,10 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
   propagate: below cut-off (a TE10 guide below c/2a) there is nothing to match.
   Benchmark: a WR-90 guide, empty (S21 within 2.5e-4 of exp(-jβL), Z_PV within 1e-6),
   with offsets, and with a dielectric slab against the three-section line's S11 and S21
-  (within 5e-4; `tests/integration/test_palace_wave_ports.py`).
+  (within 5e-4; `tests/integration/test_palace_wave_ports.py`); at 15-16 GHz, TE20 by
+  mode 2 or a target of 0.5 and TE01 by a target of 0.2, S21 within 2e-3 (TE01 9e-3,
+  just above its cut-off). A direction must cross where the mode's E is: through the
+  middle of a guide TE20's E is zero, so leave its direction 0, 0, 0.
 
 ## Model
 

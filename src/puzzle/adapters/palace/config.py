@@ -215,7 +215,10 @@ def voltage_path(mesh: Mesh, group: str, direction: np.ndarray) -> list[list[flo
 
 def wave_port(project: Project, f, index: int, attributes: list[int], mesh: Mesh) -> dict:
     """A wave port's entry: Palace solves the face's own 2D mode problem for mode `mode`
-    and makes the port matched for it; `offset` (m) de-embeds the S-parameters that far
+    and makes the port matched for it; the modes are ranked by their distance to
+    `target_index` (n_eff = k/k0, Palace's Target) when one is given, else to a target
+    just above the port materials' bulk index, so mode 1 is the fastest; `offset` (m)
+    de-embeds the S-parameters that far
     in; a direction gives a voltage path across the face (the sign of the mode fixed, its
     impedance Z_PV reported), else Palace picks the sign and no impedance comes back."""
     from puzzle.adapters.common import local_axes
@@ -226,6 +229,13 @@ def wave_port(project: Project, f, index: int, attributes: list[int], mesh: Mesh
         raise InputError(f"the wave port on {f.selection}: mode is 1, 2, ... (1 the guide's "
                          "first)", code="invalid")  # fmt: skip
     entry: dict = {"Index": index, "Attributes": attributes, "Mode": int(mode)}
+    target = values.get("target_index", 0.0)
+    if target < 0:
+        raise InputError(f"the wave port on {f.selection}: its target index is an effective "
+                         "index k/k0 above zero (0 for Palace's own)",
+                         code="invalid")  # fmt: skip
+    if target > 0:  # the modes ranked by distance to it, Mode counting from the nearest
+        entry["Target"] = target
     if values.get("offset"):
         if values["offset"] < 0:
             raise InputError(f"the wave port on {f.selection}: its offset moves the reference "

@@ -705,5 +705,16 @@ x is the steps (`along = "steps"`), so At step refuses it as for any history; Pl
 Limit line, Envelope, Annotate and the arithmetic take it as any curve.
 `tests/test_series.py`.
 
-Not yet: a wave port's
-`Target` (modes far from the default ranking) and the adaptive (reduced-order) sweep.
+A wave port's target (2026-12-06): Palace's `Target` is the effective index
+n_eff = k_n/k0 its 2D mode solve ranks the modes by (Mode counting from the nearest);
+without it the target is just above the port materials' bulk index, so Mode 1 is the
+fastest. The `wave_port` value `target_index` writes it when above 0 (0 is Palace's
+own; below 0 refused). Benchmark (`test_palace_wave_ports.py`): WR-90 at 15 and 16 GHz,
+where TE10, TE20 and TE01 propagate; TE20 by Mode 2 or by a target of 0.5 gives the
+same S (|S11| 2.6e-4, S21 within 1.8e-3 of exp(−jβ20 L)), TE01 by a target of 0.2 (its
+voltage path across the long side) S21 within 7.9e-3 at 15 GHz, just above its 14.8 GHz
+cut-off where the mesh's error in β is magnified by (k_c/β)², and 4.5e-3 at 16 GHz;
+TE10's S21 would be 0.74 to 1.96 off. A voltage path through the middle crosses TE20's
+null, so its ports take no direction.
+
+Not yet: the adaptive (reduced-order) sweep.

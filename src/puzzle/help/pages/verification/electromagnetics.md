@@ -334,6 +334,16 @@ $$S_{11} = \frac{A + B / Z_1 - C Z_1 - D}{\Delta} e^{-2 j \beta_1 z_0}, \qquad S
   starts. Measured: |S11| 0.5958, 0.2023 and 0.1644 against 0.5957, 0.2022 and
   0.1642; S11 within 2.3e-4, S21 within 5.0e-4 and S22 within 3.5e-4 of the closed
   form (held to 3e-4, 6e-4 and 4e-4), S12 = S21, and a Touchstone file of the matrix.
+- Higher modes, at 15 and 16 GHz, where TE10, TE20 and TE01 all propagate (cut-offs
+  6.56, 13.1 and 14.8 GHz). TE_mn has β² = k² − (mπ/a)² − (nπ/b)² and an effective
+  index β/k0; Palace counts a port's modes from the one nearest its target index, by
+  default just above the air's. TE20 (index 0.49 and 0.57), picked as Mode 2 or by a
+  target index of 0.5: |S11| at most 2.6e-4 (held to 3e-4), S21 within 1.8e-3 of
+  exp(−jβ₂₀L) (held to 2e-3), the same answers either way. TE01 (index 0.18 and 0.39),
+  by a target index of 0.2, its direction across the long side: |S11| 1.7e-3 and S21
+  within 7.9e-3 at 15 GHz, just above its cut-off, where the mesh's error in β is
+  magnified (held to 2e-3 and 9e-3), 3.6e-4 and 4.5e-3 at 16 GHz. TE10's S21 would be
+  0.74 to 1.96 off.
 
 ## See also
 
