@@ -42,6 +42,11 @@ TENDL is processed a nuclide at a time, when a study first needs one; the whole 
 would take some thirteen hours. A library you already have processed is registered where
 it is with `--from-dir FOLDER`: checked, checksummed, not copied.
 
+In the app, **Settings > Solvers** lists the libraries under *Nuclear data*, with
+*Install a library…* (it shows a library's terms, opens the IAEA's page and asks for the
+files where it must, or asks for a fill's nuclides; installs go on in the background) and
+*Remove…*. The same page shows how OpenMC and Cardinal would run here.
+
 Processing runs in OpenMC's own environment on Linux and macOS, or in its container
 (Docker or Podman) on Windows. `puzzle nuclear-data list` shows what is installed,
 `check` re-reads a library against its checksum, `info` shows its terms and what to cite,

@@ -23,6 +23,8 @@ browser and accepts the terms of, and a library is gigabytes of their disk.
 | `irdff-ii` | dosimetry reaction rates, not transport | download IRDFF-II's pointwise ENDF-6 zip, then `install irdff-ii --from` it |
 
 A library already processed elsewhere is registered in place with `--from-dir PATH`.
+In the app the user does the same from Settings > Solvers, Nuclear data: Install a
+library… (terms, the IAEA page and the files asked for where needed) and Remove….
 Processing runs in OpenMC's own environment (Linux, macOS) or its container (Windows).
 
 ## Steps

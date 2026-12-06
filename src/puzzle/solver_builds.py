@@ -572,11 +572,51 @@ def solvers() -> list[SolverRow]:
             note = ("PARDISO" if uses else
                     f"SPOOLES; PARDISO: {s.state} ({s.detail})")  # fmt: skip
         rows.append(SolverRow(solver, name, "native", found, note))
-    return _with_setup(rows)
+    return _with_setup(rows + runtime_rows())
+
+
+# Runtimes Puzzle installs before their adapter exists (ADR 0112 step 1: OpenMC's
+# environment and image, Cardinal's image; their studies come with step 2).
+RUNTIMES = {
+    "openmc": "OpenMC (radiation transport; studies to come)",
+    "cardinal": "Cardinal (OpenMC with MOOSE; studies to come)",
+}
+
+
+def runtime_rows() -> list[SolverRow]:
+    """How OpenMC and Cardinal would run here: natively, in their image, or not at all."""
+    from puzzle.adapters import available_adapters
+    from puzzle.jobs.runtime import EXECUTABLES, ContainerRuntime, SolverNotFound, runtime_for
+
+    rows = []
+    for solver, name in RUNTIMES.items():
+        if solver in available_adapters():  # its adapter lists it already
+            continue
+        try:
+            runtime = runtime_for(solver)
+        except (SolverNotFound, ValueError) as exc:
+            rows.append(SolverRow(solver, name, "missing", str(exc)))
+            continue
+        if isinstance(runtime, ContainerRuntime):
+            if runtime.available(EXECUTABLES[solver]):
+                rows.append(SolverRow(solver, name, "container",
+                                      f"{runtime.engine} image {runtime.image}"))  # fmt: skip
+                continue
+            rows.append(SolverRow(solver, name, "missing", f"image {runtime.image} not built "
+                                  f"(containers/{solver})"))  # fmt: skip
+            continue
+        found = shutil.which(EXECUTABLES[solver], path=runtime._path())
+        if found:
+            rows.append(SolverRow(solver, name, "native", found))
+        else:
+            where = ("its pixi environment (Linux, macOS) or image" if solver == "openmc"
+                     else "its image (containers/cardinal)")  # fmt: skip
+            rows.append(SolverRow(solver, name, "missing", f"not found: install {where}"))
+    return rows
 
 
 SOLVER_ENVS = {"calculix": "calculix", "fenicsx": "fenicsx", "code_aster": "code-aster",
-               "pynite": "pynite"}  # fmt: skip
+               "pynite": "pynite", "openmc": "openmc"}  # fmt: skip
 
 
 def _with_setup(rows: list[SolverRow]) -> list[SolverRow]:

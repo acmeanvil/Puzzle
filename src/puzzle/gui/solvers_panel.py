@@ -1,7 +1,7 @@
 """The solvers on this computer, on the Settings dialog's Solvers page (ADR 0068
 decision 6): each solver and how a solve runs it here (native, in a container, or not
 available, with why), and CalculiX with PARDISO built here (ADR 0051), with a button
-that builds it now.
+that builds it now; then the nuclear data libraries (ADR 0112, `nuclear_data_panel`).
 
 Looking the solvers up asks each container engine about its images, so it runs on a
 thread; so does a build, which goes on if the dialog closes (`puzzle.solver_builds`
@@ -103,6 +103,10 @@ class SolversPanel(QWidget):
         layout.addWidget(self.pardiso)
         layout.addWidget(self.line)
         layout.addLayout(row)
+        from puzzle.gui.nuclear_data_panel import NuclearDataSection
+
+        self.nuclear_data = NuclearDataSection()  # ADR 0112: the libraries transport reads
+        layout.addWidget(self.nuclear_data)
         self.timer = QTimer(self)
         self.timer.setInterval(500)
         self.timer.timeout.connect(self._show)
