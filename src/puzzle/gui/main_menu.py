@@ -931,6 +931,8 @@ def _results(window, menu: QMenu) -> None:
          "Mesh again where the error is, pass after pass, until it is at a target")  # fmt: skip
     _add(design, "Add a skin-depth refinement", lambda: _skin(window),
          "Finer elements near each conductor's surface, for its skin depth")  # fmt: skip
+    _add(design, "Size the mesh for the wavelength", lambda: _wavelength(window),
+         "Elements small enough for each body's wavelength at the top frequency")  # fmt: skip
     out = _sub(menu, "Export")
     _add(out, "Open in ParaView", lambda: _paraview(window),
          "The result as shown, in ParaView: colours, range, deformation, cut, camera")  # fmt: skip
@@ -1010,6 +1012,20 @@ def _skin(window) -> None:
     if add_skin_refinement(window, str(study.id)) is None:
         window.statusBar().showMessage(
             f"{study.name}: every conductor is already fine enough for its skin depth", 8000
+        )
+
+
+def _wavelength(window) -> None:
+    from puzzle.gui.advisor_panel import size_for_wavelength
+
+    study = current_study(window, "Size the mesh for the wavelength")
+    if study is None:
+        return
+    if size_for_wavelength(window, str(study.id)) is None:
+        window.statusBar().showMessage(
+            f"{study.name}: every body is already fine enough for its wavelength (or the "
+            "study is no frequency sweep or pulse)",
+            8000,
         )
 
 

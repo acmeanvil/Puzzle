@@ -158,15 +158,22 @@ bends.
   the conductor), so the resistance is the voltage over that current.
 - **Electromagnetic waves**: resonant cavities and filters at radio and microwave
   frequencies, on Palace (ADR 0111): eigenmodes, lumped ports driven over a
-  frequency sweep (S-parameters) or by a pulse in time, and wave ports over a sweep. Walls: Perfect electric
-  conductor, Conducting wall (surface impedance: a metal's conductivity, and its
+  frequency sweep (S-parameters) or by a pulse in time, and wave ports over a sweep.
+  Walls: Perfect electric conductor, Conducting wall (surface impedance: a metal's conductivity, and its
   thickness when it is thinner than a few skin depths; 0 means thick), which gives each
   mode's quality factor, and Absorbing boundary for open space. A face left without one
   is a perfect magnetic wall, as on a symmetry cut that keeps the magnetic field
   normal. Every body needs a relative permittivity; relative permeability (default 1),
   loss tangent and conductivity add their losses. Palace's element order (Settings of
-  the study's solver, default 2) resolves a wavelength with a few elements; keep the
-  mesh to about a sixth of the shortest wavelength in the model.
+  the study's solver, default 2) decides how many elements a wavelength needs: 4 at
+  order 2, 2 at order 3 and up, 40 at order 1 (measured on a waveguide, where those
+  bring S21 within about 0.1°). The wavelength in each body is c / (f √(εr μr)), at the
+  sweep's highest frequency or the pulse's. The Advisor's Wavelength step says when a
+  body's mesh recipe asks for more than that, a solve says so at its
+  start from the elements it meshed (and an eigenmode solve once its highest mode is
+  found), and Results → Optimise and check the mesh → Size the mesh for the wavelength
+  sets each body's size (tightening a size it already has). A structure many
+  wavelengths long wants finer still: the phase error adds up along it.
 - **Fluid flow**: steady incompressible flow, laminar or RANS (`turbulence_model`
   laminar, k-epsilon or k-omega-SST on the physics), with heat, on Code_Saturne and
   OpenFOAM. The step's `iterations` defaults to 500 on Code_Saturne and 2000 on OpenFOAM.
@@ -227,7 +234,8 @@ on with a transfer instead.
 The agent creates studies through [submit](help:mcp:submit), checks them with
 [check_study](help:mcp:check_study) and reads [capabilities](help:mcp:capabilities);
 [explicit_estimate](help:mcp:explicit_estimate) gives an explicit run's time step and
-cost, [magnetic_check](help:mcp:magnetic_check) the skin depth. From a terminal,
+cost, [magnetic_check](help:mcp:magnetic_check) the skin depth,
+[wave_check](help:mcp:wave_check) the mesh against the wavelength. From a terminal,
 [puzzle studies](help:cli:studies) lists them and [puzzle run](help:cli:run) solves one.
 
 ## See also

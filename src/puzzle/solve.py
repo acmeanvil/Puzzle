@@ -383,6 +383,7 @@ def _study_run(
     written = _adjust_contacts(project, study, written, record)
     _contact_warnings(project, study, written, record)
     _magnetic_warnings(project, study, written, record)
+    _wave_warnings(project, study, written, record)
     _explicit_warnings(project, study, written, record)
     # An adapter that writes one solve step per input runs a multi-step study one step
     # at a time on the same mesh; the steps are independent analyses.
@@ -517,6 +518,8 @@ def _study_run(
             explicit_step = next(s for s in part.solve_steps() if s.type == "explicit")
             for code, text in explicit.run_checks(part_results, explicit_step):
                 record(progress.Message(level="warning", text=text, code=code))
+        if any(s.type == "modal" for s in part.solve_steps()):  # the highest mode's λ
+            _wave_warnings(project, study, written, record, part_results)
         lap("read")
         if len(parts) > 1:
             for step in part_results.steps:
@@ -846,6 +849,25 @@ def _magnetic_warnings(project, study, mesh, record) -> None:
         found = magnetics.mesh_warnings(project, study, mesh)
     except Exception as exc:  # noqa: BLE001 - a check, not the solve
         record(progress.Message(level="info", text=f"Magnetic checks not made: {exc}"))
+        return
+    for w in found:
+        record(progress.Message(level="warning", text=w.message, code=w.code))
+
+
+def _wave_warnings(project, study, mesh, record, results=None) -> None:
+    """ADR 0111: the elements meshed against the wavelength, before a sweep or a pulse
+    (its top frequency is known), after an eigenmode solve (its highest mode's);
+    warnings, never a refusal."""
+    from puzzle import progress, waves
+
+    comp = project.objects.get(study.component)
+    if comp is None or not any(p.type == waves.PHYSICS for p in comp.physics):
+        return
+    try:
+        found = (waves.mesh_warnings(project, study, mesh) if results is None
+                 else waves.mode_warnings(project, study, mesh, results))  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - a check, not the solve
+        record(progress.Message(level="info", text=f"Wavelength check not made: {exc}"))
         return
     for w in found:
         record(progress.Message(level="warning", text=w.message, code=w.code))

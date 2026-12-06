@@ -273,6 +273,8 @@ class AdvisorPanel(QWidget):
             return trust_project(w)
         if action.startswith("skin_depth:"):  # ADR 0047
             return add_skin_refinement(w, action.split(":", 1)[1])
+        if action.startswith("wavelength:"):  # ADR 0111
+            return size_for_wavelength(w, action.split(":", 1)[1])
         if action.startswith("convergence:"):  # ADR 0066
             from puzzle.gui.convergence_panel import check
 
@@ -394,3 +396,15 @@ def add_skin_refinement(window, study_id: str):
         return None
     ops = [EditOp(op="append", path="controls", value=c.model_dump(mode="json")) for c in controls]
     return window.submit(Edit(object=str(recipe.id), ops=ops))
+
+
+def size_for_wavelength(window, study_id: str):
+    """Size each body of a wave study for its wavelength at the top frequency and
+    Palace's order (ADR 0111): one Edit of the mesh recipe's controls, or None when
+    every body is already fine enough."""
+    from puzzle.model.schema import Study
+    from puzzle.waves import size_commands
+
+    project = window.session.project
+    edits = size_commands(project, project.get(study_id, Study))
+    return window.submit(edits[0]) if edits else None

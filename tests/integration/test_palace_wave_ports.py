@@ -81,7 +81,8 @@ def _slab(f: float) -> tuple[complex, complex]:
             2 / delta * cmath.exp(-1j * b1 * (D0 + L - D1)))  # fmt: skip
 
 
-def _guide(tmp_path, solver, *, slab=False, offset=0.0, path=True, both=False):
+def _guide(tmp_path, solver, *, slab=False, offset=0.0, path=True, both=False, size=2.5,
+           seen=None, order=None):  # fmt: skip
     step_file = tmp_path / "guide.step"
     with gmsh_session("guide"):
         occ = gmsh.model.occ
@@ -114,7 +115,7 @@ def _guide(tmp_path, solver, *, slab=False, offset=0.0, path=True, both=False):
         ptfe = p.add(Material(name="Slab", properties={
             "relative_permittivity": Quantity(value=SLAB)}))  # fmt: skip
         materials.append(MaterialAssignment(material=ptfe.id, selection="Guide/Slab"))
-    mesh = p.add(MeshRecipe(name="Tets", global_size=Quantity(value=2.5, unit="mm")))
+    mesh = p.add(MeshRecipe(name="Tets", global_size=Quantity(value=size, unit="mm")))
 
     def port(selection: str, excited: bool) -> Feature:
         values = {"excited": Quantity(value=float(excited)),
@@ -131,8 +132,15 @@ def _guide(tmp_path, solver, *, slab=False, offset=0.0, path=True, both=False):
     ))  # fmt: skip
     step = SolveStep(type="frequency_domain", settings={
         "frequencies": ", ".join(f"{f:g}" for f in FREQUENCIES), "frames": 1})  # fmt: skip
-    study = p.add(Study(name="Guide", component=comp.id, solver=solver, steps=[step]))
-    return run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=1800)
+    settings = {} if order is None else {solver: {"order": order}}
+    study = p.add(Study(name="Guide", component=comp.id, solver=solver, steps=[step],
+                        solver_settings=settings))  # fmt: skip
+    return run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=1800,
+                     on_event=None if seen is None else seen.append)  # fmt: skip
+
+
+def _warned(seen) -> list[str]:
+    return [getattr(e, "text", "") for e in seen if getattr(e, "code", None) == "wavelength"]
 
 
 def _s(fields, pair: str) -> complex:
@@ -143,7 +151,9 @@ def _s(fields, pair: str) -> complex:
 
 @palace
 def test_an_empty_guide_passes_its_mode_on(tmp_path, solver):
-    run = _guide(tmp_path, solver)
+    seen = []
+    run = _guide(tmp_path, solver, seen=seen)
+    assert _warned(seen) == []  # 2.5 mm: 10 per wavelength at 12 GHz, 4 needed
     steps = run.results.steps
     assert [s.value for s in steps] == pytest.approx(FREQUENCIES)
     for step in steps:
@@ -163,6 +173,23 @@ def test_an_empty_guide_passes_its_mode_on(tmp_path, solver):
         assert abs(z / zpv - 1) < 1e-4
         assert f["port_voltage"].components == ["1-1", "2-1"]
     assert "electric_field" in steps[0].fields
+
+
+@palace
+def test_a_mesh_too_coarse_for_the_wavelength_is_warned(tmp_path, solver):
+    """Palace's order 1 needs 40 elements per wavelength (`puzzle.waves`); this thin guide
+    meshes a 10 mm recipe at a 5.1 mm median edge, about 5 per wavelength at 12 GHz.
+    Warned at the solve's start, and S21 really is off (order 2 on the same mesh would
+    pass: it needs 4). Measured 2026-12-06: 4.87 per wavelength, S21 off by 0.184."""
+    seen = []
+    run = _guide(tmp_path, solver, size=10.0, seen=seen, order=1)
+    (text,) = _warned(seen)
+    assert text.startswith("Guide/Air: elements of") and "under the 40 needed" in text
+    top = run.results.steps[-1]
+    s21 = _s(top.fields, "2-1")
+    off = abs(s21 - cmath.exp(-1j * _beta(top.value, AIR) * L))
+    print(f"palace 12 GHz on 10 mm: S21 off {off:.2e}; {text}")
+    assert off > 3e-3  # ten times the fine mesh's
 
 
 @palace

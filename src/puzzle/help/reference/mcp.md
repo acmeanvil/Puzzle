@@ -727,7 +727,7 @@ Load a group of tools by area (the built-in agent starts with a core set; readin
 - welds: welds: adding, modelled or line, results, fatigue
 - frames: frames of members, section tables, member design, seismic, combinations
 - mesh: mesh quality, element types, convergence, error estimates, adaptivity, mesh shoot-outs
-- physics: symmetry, magnetics checks, explicit dynamics estimates, modes and matrices
+- physics: symmetry, magnetics and wavelength checks, explicit dynamics estimates, modes and matrices
 - materials: checking materials, exporting the library
 - fields: imported fields: importing and checking them
 - results: more results: derived results, probes and paths, integrals, histories, exports, solver logs
@@ -772,6 +772,13 @@ Arguments: `good`, `label`, `note`.
 The project's versions, newest first: number, time, by, what, known good, and each one's summary (studies and their state, what changed). Filter by who (by: you, puzzle, agent), types (user, first, opened, before_run, edits, before_restore, copied), since/until (ISO dates), good, and text.
 
 Arguments: `by`, `good`, `limit`, `since`, `text`, `types`, `until`.
+
+<!-- key: mcp:wave_check -->
+### wave_check
+
+An electromagnetic-wave study's mesh against the wavelength (ADR 0111): the top frequency (a sweep's last, a pulse's carrier plus its spread; 0 for eigenmodes, checked after the solve), Palace's element order and the elements per wavelength it needs (40 at order 1, 4 at 2, 2 at 3 and up), each body's wavelength λ = c / (f √(εr μr)), the size its recipe asks for and the size needed, and `edits`: the one Edit of the recipe that sizes each body (submit it), empty when fine.
+
+Arguments: `study`.
 
 <!-- key: mcp:weak_springs -->
 ### weak_springs

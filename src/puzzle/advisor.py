@@ -48,6 +48,11 @@ TEXT = {
         "Skin depth",
         "Eddy currents crowd into a skin δ deep; a conductor's elements should be δ/2 or finer.",
     ),  # ADR 0047
+    "wavelength": (
+        "Wavelength",
+        "A wave travels at the wrong speed on elements too large for its wavelength: "
+        "four per wavelength at Palace's order 2.",
+    ),  # ADR 0111
     "physics": ("Physics", "What to solve: structural, heat, flow, electromagnetic…"),
     "conditions": ("Supports and loads", "What holds the model and what acts on it."),
     "contacts": (
@@ -202,6 +207,7 @@ def advise(
     else:
         add("mesh", "optional", action="mesh", label="Mesh now")
     _skin_depth(project, component, study, add)
+    _wavelength(project, component, study, add)
 
     if not component.physics:
         add("physics", "needed", f"{component.name} solves nothing yet.", "add_physics",
@@ -286,6 +292,20 @@ def _skin_depth(project: Project, component, study, add) -> None:
         target = studies[found[0].object]
         add("skin_depth", "needed", found[0].message, f"skin_depth:{target.id}",
             "Add a skin-depth refinement")  # fmt: skip
+
+
+def _wavelength(project: Project, component, study, add) -> None:
+    """ADR 0111: a body meshed coarser than its wavelength needs at Palace's order."""
+    from puzzle.waves import warnings
+
+    studies = {s.name: s for s in project.of_type(Study) if s.component == component.id}
+    found = [w for w in warnings(project) if w.object in studies]
+    if study is not None:
+        found = [w for w in found if w.object == study.name] or found
+    if found:
+        target = studies[found[0].object]
+        add("wavelength", "needed", found[0].message, f"wavelength:{target.id}",
+            "Size the mesh for the wavelength")  # fmt: skip
 
 
 _ESTIMATES: dict[str, str] = {}  # run id -> the estimate's words (runs never change)

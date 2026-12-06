@@ -88,8 +88,16 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
     the magnetic field is normal, wrong on an outer wall you forgot.
 - Each element has one attribute in Palace: material selections must not overlap, nor
   the boundary selections (refused with `unsupported`).
-- Mesh: about λ/6 at the highest frequency with Palace's default order 2 (solver
-  setting `order`); 12 mm on a 2.4 GHz cavity (λ = 125 mm) gave five digits.
+- Mesh: elements per wavelength by Palace's order (solver setting `order`, default 2):
+  4 at order 2, 2 at order 3 and up, 40 at order 1 (measured on a WR-90 guide: where
+  S21 comes within about 2e-3, 0.1°). λ = c / (f √(εr μr)) in each body at the sweep's
+  top frequency (a pulse's: its carrier plus 3/(2πτ)). `wave_check(study)` gives each
+  body's wavelength, the size its recipe asks for and the size needed, and `edits`: one
+  Edit of the recipe to submit (it tightens a size control already on a body rather than
+  add a second, which is refused). A solve warns (`wavelength`) at its start from the
+  elements meshed, and an eigenmode solve after, against its highest mode. Long
+  structures (many wavelengths) want finer: the phase error accumulates. Raising
+  `order` to 3 is often cheaper than halving the size.
 
 ## Results
 

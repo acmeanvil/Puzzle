@@ -655,6 +655,23 @@ both ends move S21's phase by 2βo within 2.5e-4; a dielectric slab (εr 2.2, 10
 against the three-section line's ABCD solution, S11 within 2.3e-4 and S21 within 5.0e-4.
 The hand run without voltage paths gave the same S on this symmetric guide.
 
-Not yet: the elements-per-wavelength check before solving, ports in an eigenmode study
-(refused), S-parameters as operator series, port symbols in the view, a wave port's
+The elements-per-wavelength check (section 4's mesh check, 2026-12-06): `puzzle/waves.py`
+beside `magnetics.py`. Elements needed per wavelength by Palace's order were measured, not
+taken from rules of thumb: the empty WR-90 guide at 10 GHz (1.3 wavelengths long) at 2
+to 10 elements per wavelength and orders 1 to 3, S21 against exp(−jβL) (order 1: 0.98,
+0.71, 0.58, 0.11, 4.7e-2 at 2, 3, 4, 6, 10 per λ; order 2: 2.3e-2, 4.8e-3, 2.0e-3,
+1.8e-3, 2.1e-4; order 3: 1.7e-3, 3.2e-4, 2.8e-5, 3.5e-5, 1.3e-6). The thresholds are
+where the error comes to about 2e-3 (0.1°): 4 at order 2, 2 at order 3 and up, 40 at
+order 1 (extrapolated as h²). The top frequency is a sweep's last, or a pulse's carrier
+plus 3/(2πτ) (its Gaussian down to about 1 %); an eigenmode study's is known only once
+solved, so it is checked after, against its highest mode. Three uses as the skin
+depth's: the Advisor's Wavelength step from the recipe's size per body (action Size the
+mesh for the wavelength, also under Results → Optimise and check the mesh: a size
+control per body at λ / n, tightening one already there since two on one selection are
+refused), a warning `wavelength` at a solve's start from the median edge meshed, and MCP
+`wave_check`. Warnings, never refusals. `tests/test_waves.py`; the wave port benchmark
+logs none at 10 per wavelength, and an order-1 run at 4.9 per wavelength is warned, its
+S21 0.18 off.
+
+Not yet: ports in an eigenmode study (refused), S-parameters as operator series, port symbols in the view, a wave port's
 `Target` (modes far from the default ranking) and the adaptive (reduced-order) sweep.

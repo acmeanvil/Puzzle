@@ -2043,6 +2043,39 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         return conv.report(lv, conv.verdicts(lv, goal), goal)
 
     @tool(
+        description="An electromagnetic-wave study's mesh against the wavelength (ADR 0111): "
+        "the top frequency (a sweep's last, a pulse's carrier plus its spread; 0 for "
+        "eigenmodes, checked after the solve), Palace's element order and the elements per "
+        "wavelength it needs (40 at order 1, 4 at 2, 2 at 3 and up), each body's wavelength "
+        "λ = c / (f √(εr μr)), the size its recipe asks for and the size needed, and `edits`: "
+        "the one Edit of the recipe that sizes each body (submit it), empty when fine."
+    )
+    @guarded
+    def wave_check(study: str) -> dict[str, Any]:
+        from puzzle import waves
+        from puzzle.magnetics import recipe_size
+        from puzzle.model.schema import Component, MeshRecipe, Study
+
+        s = session()
+        st = s.project.get(study, Study)
+        comp = s.project.get(st.component, Component)
+        recipe = s.project.get(comp.mesh, MeshRecipe)
+        hz, order = waves.frequency(st), waves.order_of(st)
+        need = waves.sizes(s.project, st, hz)
+        rows = [{"body": body, "wavelength_m": size * waves.per_wavelength(order),
+                 "element_size_m": recipe_size(recipe, body), "size_needed_m": size}
+                for body, size in need.items()]  # fmt: skip
+        return {
+            "frequency_hz": hz,
+            "order": order,
+            "per_wavelength": waves.per_wavelength(order),
+            "recipe": recipe.name,
+            "bodies": rows,
+            "edits": [e.model_dump(mode="json") for e in waves.size_commands(s.project, st)],
+            "warnings": [w.message for w in waves.warnings(s.project) if w.object == st.name],
+        }
+
+    @tool(
         description="A magnetic study's skin-depth check (ADR 0047): each conductor's "
         "skin depth δ at the study's highest frequency, the element size its mesh recipe "
         "asks for, whether that is coarser than δ/2, and the refine-near controls to append "
