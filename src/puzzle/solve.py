@@ -520,6 +520,11 @@ def _study_run(
                 record(progress.Message(level="warning", text=text, code=code))
         if any(s.type == "modal" for s in part.solve_steps()):  # the highest mode's λ
             _wave_warnings(project, study, written, record, part_results)
+        if any(s.type == "frequency_domain" for s in part.solve_steps()):  # ADR 0111
+            from puzzle import waves
+
+            for w in waves.sweep_warnings(study, part_results):
+                record(progress.Message(level="warning", text=w.message, code=w.code))
         lap("read")
         if len(parts) > 1:
             for step in part_results.steps:

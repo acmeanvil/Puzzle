@@ -118,6 +118,14 @@ it at 0 for the usual first mode.
   Modes and matrices shows |S| in dB and the phase per frequency, and Export
   Touchstone… writes them as a `.s2p` (`.sNp`) file for a circuit simulator; so does
   Results → Export → Export…, format Touchstone. A Touchstone file needs every port excited.
+  For a dense sweep (a filter's passband, a sharp resonance) set the study's Palace
+  setting **Adaptive sweep tolerance** above 0 (1e-6, say): Palace then solves the full
+  model only at the frequencies its own sampling picks, at most **Adaptive sweep
+  samples** of them per excited port (20 unless set), until a reduced model meets the
+  tolerance, and gives every frequency asked for from that model. On a waveguide with a
+  dielectric slab, 41 frequencies took 13 and 6 full solves for its two ports instead of
+  82, agreed with full solves to 7e-9 between them, and ran in a third of the time. A run
+  whose model reached the sample cap before its tolerance is warned.
 - A **transient** step sends a pulse in from the excited port (one only): `excitation`
   its shape (modulated Gaussian when made; Gaussian, differentiated Gaussian,
   sinusoidal, ramp, smooth step), `excitation_frequency` (Hz) and `excitation_width`

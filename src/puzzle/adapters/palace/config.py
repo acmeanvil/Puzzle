@@ -15,7 +15,9 @@ Palace solves its face's 2D mode problem and matches the port to that mode; a di
 given becomes its `VoltagePath` (`voltage_path`), which fixes the mode's sign and gives
 its impedance Z_PV. Lumped and wave ports share one numbering. In a `modal` step a
 lumped port is a resistor loading the modes, never excited: each mode's Q then holds
-its loss, and Palace gives each port's own external Q (`port-Q.csv`).
+its loss, and Palace gives each port's own external Q (`port-Q.csv`). With the solver
+setting `adaptive_tolerance` above 0 a `Driven` sweep is Palace's adaptive fast sweep
+(`adaptive`): full solves where it samples, the rest from a reduced model.
 """
 
 from __future__ import annotations
@@ -259,7 +261,25 @@ def wave_port(project: Project, f, index: int, attributes: list[int], mesh: Mesh
             "excited": excited, "entry": entry}  # fmt: skip
 
 
-def _ports_solve(problem: str, step, ports: list[dict], case: dict) -> dict:
+def adaptive(settings: dict, points: int) -> dict:
+    """Palace's adaptive fast sweep, when its tolerance is above 0: full solves at the
+    frequencies its greedy sampling picks (at most `adaptive_samples` per excitation)
+    until a reduced model meets the tolerance, which then gives every frequency asked
+    for. Nothing written at 0, so a plain sweep's input is unchanged."""
+    tol = float(settings.get("adaptive_tolerance", 0.0) or 0.0)
+    if tol <= 0:
+        return {}
+    if points < 2:
+        raise InputError("an adaptive sweep needs two frequencies or more: set the "
+                         "adaptive sweep tolerance to 0 for one", code="invalid")  # fmt: skip
+    samples = int(settings.get("adaptive_samples", 20))
+    if samples < 2:
+        raise InputError("an adaptive sweep takes two samples or more", code="invalid")
+    return {"AdaptiveTol": tol, "AdaptiveMaxSamples": samples}
+
+
+def _ports_solve(problem: str, step, ports: list[dict], case: dict,
+                 settings: dict | None = None) -> dict:  # fmt: skip
     """The Driven (frequency_domain) or Transient block, and what the reader needs.
 
     Fields are kept at about `frames` frequencies or times (0: none): a ParaView
@@ -286,9 +306,11 @@ def _ports_solve(problem: str, step, ports: list[dict], case: dict) -> dict:
         freqs = frequency_list(step)
         every = 0 if frames <= 0 else max(1, -(-len(freqs) // frames))
         case["frequencies"] = freqs
-        return {"Driven": {"Samples": [{"Type": "Point", "Freq": [f / 1e9 for f in freqs],
-                                        "SaveStep": every}]},
-                "Linear": linear}  # fmt: skip
+        driven = {"Samples": [{"Type": "Point", "Freq": [f / 1e9 for f in freqs],
+                               "SaveStep": every}]}  # fmt: skip
+        driven |= adaptive(settings or {}, len(freqs))
+        case["adaptive"] = "AdaptiveTol" in driven
+        return {"Driven": driven, "Linear": linear}
     if len(excited) > 1:
         raise InputError("a transient study on Palace drives one port: set excited = 1 on "
                          "one port only", code="unsupported")  # fmt: skip
@@ -397,6 +419,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
                 wall["Thickness"] = thickness
             boundaries.setdefault("Conductivity", []).append(wall)
 
+    if problem != "Driven" and float(settings.get("adaptive_tolerance", 0.0) or 0.0) > 0:
+        raise InputError("the adaptive sweep is a frequency-domain study's: set its "
+                         "tolerance to 0 here", code="unsupported")  # fmt: skip
     solver: dict = {"Order": int(settings["order"])}
     case: dict = {"step": step.type, "problem": problem}
     if ports and problem == "Eigenmode":
@@ -409,7 +434,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         case["ports"] = [{"selection": p["selection"], "kind": p["kind"], "R": p["R"]}
                          for p in ports]  # fmt: skip
     if problem in ("Driven", "Transient"):
-        solver.update(_ports_solve(problem, step, ports, case))
+        solver.update(_ports_solve(problem, step, ports, case, settings))
     elif problem == "Eigenmode":
         modes = int(step.settings.get("modes", 6))
         target = lowest_frequency(project, comp, mesh, step)

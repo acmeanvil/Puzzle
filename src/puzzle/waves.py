@@ -20,7 +20,9 @@ order 3 and up, and 40 at order 1 (extrapolated as h², the error falling from 4
 - `warnings`: the recipe's size in each body (before meshing), for Problems and the
   Advisor; `mesh_warnings`: the elements meshed, at a solve's start; `mode_warnings`:
   an eigenmode study's highest mode against the mesh, once it is known (after the
-  solve); `sizes`/`size_commands`: a size control per body at λ / `PER_WAVELENGTH`.
+  solve); `sizes`/`size_commands`: a size control per body at λ / `PER_WAVELENGTH`;
+  `sweep_warnings`: an adaptive sweep that stopped at its sample cap short of its
+  tolerance.
 
 Warnings never refuse a run (as the skin depth's).
 """
@@ -173,6 +175,26 @@ def mode_warnings(project: Project, study: Study, mesh, results) -> list[Warning
     if not modes:
         return []
     return _measured(project, study, mesh, max(modes), " (the highest mode found)")
+
+
+def sweep_warnings(study: Study, results) -> list[Warning_]:
+    """After an adaptive sweep (Palace's `adaptive_tolerance`): each excited port whose
+    reduced model stopped at its sample cap before meeting the tolerance, whose S
+    between the samples is then only as good as the model got."""
+    for step in results.steps:
+        met = step.fields.get("adaptive_converged")
+        if met is None:
+            continue
+        counts = step.fields["adaptive_samples"]
+        short = [f"port {p} ({int(n)} solves)" for p, ok, n in zip(
+            met.components, met.values[0], counts.values[0], strict=True) if not ok]  # fmt: skip
+        if not short:
+            return []
+        return [Warning_("adaptive_sweep", str(study.id),
+                         f"the adaptive sweep reached its sample cap before its tolerance for "
+                         f"{', '.join(short)}: raise Adaptive sweep samples or loosen the "
+                         "tolerance, or solve every frequency (tolerance 0)")]  # fmt: skip
+    return []
 
 
 def size_commands(project: Project, study: Study) -> list:

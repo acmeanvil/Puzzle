@@ -32,7 +32,11 @@ within 5.0e-4, S22 within 3.5e-4 (|S11| 0.5958, 0.2023 and 0.1644 against 0.5957
 0.2022 and 0.1642). TE20 by mode 2 or a target of 0.5 (the same answers): |S11| at
 most 2.6e-4, S21 within 1.8e-3; TE01 by a target of 0.2: |S11| 1.7e-3 and S21 within
 7.9e-3 at 15 GHz (n_eff 0.18), 3.6e-4 and 4.5e-3 at 16 GHz; TE10's S21 would be 0.74 to
-1.96 off.
+1.96 off. The adaptive sweep (tolerance 1e-6) over the slab at 41 frequencies, 8 to 12
+GHz: 13 full solves for port 1's excitation and 6 for port 2's (82 without it), every
+frequency as close to the ABCD solution as the full solve (S11 2.3e-4, S21 5.0e-4, S22
+3.5e-4 at worst), within 7.0e-9 of full solves at 8.7, 9.6 and 11.1 GHz; 45 s against
+143 s for the full sweep, container start included.
 """
 
 import cmath
@@ -92,7 +96,8 @@ def _slab(f: float) -> tuple[complex, complex]:
 
 
 def _guide(tmp_path, solver, *, slab=False, offset=0.0, path=True, both=False, size=2.5,
-           seen=None, order=None, freqs=FREQUENCIES, mode=1, target=0.0):  # fmt: skip
+           seen=None, order=None, freqs=FREQUENCIES, mode=1, target=0.0,
+           adaptive=None):  # fmt: skip
     step_file = tmp_path / "guide.step"
     with gmsh_session("guide"):
         occ = gmsh.model.occ
@@ -146,7 +151,10 @@ def _guide(tmp_path, solver, *, slab=False, offset=0.0, path=True, both=False, s
     ))  # fmt: skip
     step = SolveStep(type="frequency_domain", settings={
         "frequencies": ", ".join(f"{f:g}" for f in freqs), "frames": 1})  # fmt: skip
-    settings = {} if order is None else {solver: {"order": order}}
+    own = {} if order is None else {"order": order}
+    if adaptive is not None:
+        own["adaptive_tolerance"] = adaptive
+    settings = {solver: own} if own else {}
     study = p.add(Study(name="Guide", component=comp.id, solver=solver, steps=[step],
                         solver_settings=settings))  # fmt: skip
     return run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=1800,
@@ -268,3 +276,42 @@ def test_a_dielectric_slab_reflects_as_a_line_section(tmp_path, solver):
     assert ports == 2 and "wave ports 1, 2" in text and "! Port impedance (ohm)" in text
     rows = [line.split() for line in text.splitlines() if line[:1].isdigit()]
     assert [float(r[0]) for r in rows] == pytest.approx(FREQUENCIES)
+
+
+DENSE = [8e9 + k * 0.1e9 for k in range(41)]  # 8 to 12 GHz every 100 MHz
+BETWEEN = [8.7e9, 9.6e9, 11.1e9]  # in the sweep, away from where it sampled
+
+
+@palace
+def test_an_adaptive_sweep_gives_a_dense_band_from_a_few_solves(tmp_path, solver):
+    """Palace's adaptive fast sweep: full solves where its greedy sampling puts them, a
+    reduced model good to the tolerance, then S at all 41 frequencies. The slab's S11
+    passes through a dip and S21 turns through its phase across the band, so a reduced
+    model too small would show."""
+    import time
+
+    start = time.perf_counter()
+    run = _guide(tmp_path, solver, slab=True, both=True, freqs=DENSE, adaptive=1e-6)
+    took = time.perf_counter() - start
+    steps = run.results.steps
+    assert [s.value for s in steps] == pytest.approx(DENSE)
+    worst = {"1-1": 0.0, "2-1": 0.0, "2-2": 0.0}
+    for step in steps:
+        s11, s21 = _slab(step.value)
+        for pair, want in (("1-1", s11), ("2-1", s21), ("2-2", s11)):
+            worst[pair] = max(worst[pair], abs(_s(step.fields, pair) - want))
+    samples = step.fields["adaptive_samples"].values[0]
+    print(f"palace adaptive, {len(DENSE)} frequencies in {took:.0f} s: worst S11 off "
+          f"{worst['1-1']:.2e}, S21 {worst['2-1']:.2e}, S22 {worst['2-2']:.2e}; "
+          f"full solves per port {samples}")  # fmt: skip
+    assert worst["1-1"] < 3e-4 and worst["2-1"] < 6e-4 and worst["2-2"] < 4e-4
+    assert max(samples) < len(DENSE) / 2
+    assert list(step.fields["adaptive_converged"].values[0]) == [1.0, 1.0]
+    # the reduced model against full solves on the same mesh, between its samples
+    (tmp_path / "full").mkdir()
+    full = _guide(tmp_path / "full", solver, slab=True, both=True, freqs=BETWEEN)
+    by_f = {round(s.value): s for s in steps}
+    rom = max(abs(_s(by_f[round(s.value)].fields, pair) - _s(s.fields, pair))
+              for s in full.results.steps for pair in ("1-1", "2-1", "1-2", "2-2"))  # fmt: skip
+    print(f"palace adaptive against full solves at {[f / 1e9 for f in BETWEEN]} GHz: {rom:.2e}")
+    assert rom < 3e-8  # 7.0e-9 measured, at a tolerance of 1e-6

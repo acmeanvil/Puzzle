@@ -344,6 +344,13 @@ $$S_{11} = \frac{A + B / Z_1 - C Z_1 - D}{\Delta} e^{-2 j \beta_1 z_0}, \qquad S
   within 7.9e-3 at 15 GHz, just above its cut-off, where the mesh's error in β is
   magnified (held to 2e-3 and 9e-3), 3.6e-4 and 4.5e-3 at 16 GHz. TE10's S21 would be
   0.74 to 1.96 off.
+- The adaptive sweep: the slab at 41 frequencies, 8 to 12 GHz every 100 MHz, with an
+  adaptive tolerance of 1e-6. Palace solved the full model 13 times for port 1's
+  excitation and 6 for port 2's (82 without it), both converged. Every frequency is as
+  close to the ABCD solution as a full solve (S11 2.3e-4, S21 5.0e-4, S22 3.5e-4 at
+  worst, held as above), and at 8.7, 9.6 and 11.1 GHz, between its samples, S agrees
+  with full solves on the same mesh within 7.0e-9 (held to 3e-8). 45 s against 143 s for
+  the full sweep, the container's start included.
 
 ## See also
 

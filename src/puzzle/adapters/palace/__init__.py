@@ -65,6 +65,21 @@ class PalaceAdapter(SolverAdapter):
                 description="The relative residual each mode is converged to.",
                 power=True,
             ),
+            SolverSetting(
+                "adaptive_tolerance", "Adaptive sweep tolerance", "Solver.Driven.AdaptiveTol",
+                "number", 0.0, steps=frozenset({"frequency_domain"}),
+                description="Above 0, a frequency sweep solves the full model at as few "
+                "frequencies as it needs to build a reduced model good to this relative "
+                "error, then evaluates that at every frequency asked for: a dense sweep for "
+                "the cost of a few solves. 0 solves every frequency.",
+            ),
+            SolverSetting(
+                "adaptive_samples", "Adaptive sweep samples", "Solver.Driven.AdaptiveMaxSamples",
+                "integer", 20, steps=frozenset({"frequency_domain"}),
+                description="The most full solves the adaptive sweep takes per excited port "
+                "if its tolerance isn't met first.",
+                power=True,
+            ),
         ]  # fmt: skip
 
     def write_input(self, project: Project, study: Study, mesh: Mesh, workdir: Path,

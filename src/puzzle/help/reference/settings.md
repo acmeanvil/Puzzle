@@ -356,6 +356,20 @@ The polynomial order of Palace's Nédélec elements, whatever the mesh's own ord
 
 The relative residual each mode is converged to.
 
+<!-- key: setting:palace:adaptive_tolerance -->
+### Adaptive sweep tolerance
+
+`adaptive_tolerance`, the solver's `Solver.Driven.AdaptiveTol`; a number; default 0.0; for frequency_domain.
+
+Above 0, a frequency sweep solves the full model at as few frequencies as it needs to build a reduced model good to this relative error, then evaluates that at every frequency asked for: a dense sweep for the cost of a few solves. 0 solves every frequency.
+
+<!-- key: setting:palace:adaptive_samples -->
+### Adaptive sweep samples
+
+`adaptive_samples`, the solver's `Solver.Driven.AdaptiveMaxSamples`; an integer; default 20; for frequency_domain; shown at the power-user level.
+
+The most full solves the adaptive sweep takes per excited port if its tolerance isn't met first.
+
 <!-- key: setting:pynite -->
 ## PyNite
 

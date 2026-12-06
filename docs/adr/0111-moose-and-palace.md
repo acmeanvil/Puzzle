@@ -717,4 +717,20 @@ cut-off where the mesh's error in β is magnified by (k_c/β)², and 4.5e-3 at 1
 TE10's S21 would be 0.74 to 1.96 off. A voltage path through the middle crosses TE20's
 null, so its ports take no direction.
 
-Not yet: the adaptive (reduced-order) sweep.
+The adaptive sweep (2026-12-06): Palace's own solver settings `adaptive_tolerance`
+(`Solver.Driven.AdaptiveTol`; 0, the default, writes nothing and solves every
+frequency) and `adaptive_samples` (`AdaptiveMaxSamples`, 20). Above 0 Palace samples
+greedily, solving the full model where its reduced model's error estimate is largest,
+until two samples in a row certify the tolerance, then evaluates the reduced model at
+every frequency of the step. A setting rather than a step's, as it is Palace's alone
+(ADR 0023); refused outside a frequency-domain step and with fewer than two
+frequencies. The reader takes each excitation's sample count and whether it converged
+from `solver.log` (global fields `adaptive_samples`, `adaptive_converged`), and a run
+that met its cap first warns `adaptive_sweep` (`waves.sweep_warnings`). Measured
+(`test_palace_wave_ports.py`): the slab at 41 frequencies, tolerance 1e-6, 13 and 6 full
+solves for its two excitations (the second reuses the first's basis), every frequency as
+close to the ABCD solution as the full sweep, the reduced model within 7.0e-9 of full
+solves between its samples, 45 s against 143 s.
+
+Step 5 is complete for what was planned; circuit synthesis from the reduced model
+(Palace's `AdaptiveCircuitSynthesis`) and Floquet ports are later work.

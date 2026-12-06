@@ -16,7 +16,10 @@ quarter period later, where a lossless mode has it.
 Driven and transient solves (ADR 0111 step 5) are read from `port-S.csv`, `port-V.csv`,
 `port-I.csv` and `domain-E.csv`, their columns found by name (`|S[i][j]| (dB)`,
 `Re{V[i][j]} (V)`, or `V[i] (V)` with one excitation), and the snapshots by the times
-or frequencies their `.pvd` lists (`_driven`, `_transient`).
+or frequencies their `.pvd` lists (`_driven`, `_transient`). An adaptive sweep's rows
+are the reduced model's at every frequency asked for; its full solves per excited port
+and whether each met the tolerance come from `solver.log` (`adaptive_summary`) as the
+global fields `adaptive_samples` and `adaptive_converged`.
 """
 
 from __future__ import annotations
@@ -139,6 +142,26 @@ def _energies(out: Path, row: int, excitation: int | None) -> dict:
     return fields
 
 
+def adaptive_summary(log: str) -> tuple[list[int], list[bool]]:
+    """Each excitation's full solves in an adaptive sweep and whether its reduced model
+    met the tolerance, in excitation order, from Palace's "Adaptive sampling converged
+    with N frequency samples:" lines (a cap reached before the tolerance is reported as
+    'reached "AdaptiveMaxSamples"' first)."""
+    import re
+
+    counts, met = [], []
+    capped = False
+    for line in log.splitlines():
+        if 'reached "AdaptiveMaxSamples"' in line:
+            capped = True
+        m = re.search(r"Adaptive sampling(.*?) (\d+) frequency samples:", line)
+        if m:
+            counts.append(int(m.group(2)))
+            met.append("converged" in m.group(1) and not capped)
+            capped = False
+    return counts, met
+
+
 def _driven(workdir: Path, case: dict) -> Results:
     """A step per frequency (Hz). `s_parameters` |S_ij| and `s_phase` (degrees), i the
     port answering and j the one excited (components "i-j"), from `port-S.csv`; the
@@ -182,6 +205,15 @@ def _driven(workdir: Path, case: dict) -> Results:
     folder = out / "paraview" / "driven"
     first = folder / f"excitation_{excited[0]}"
     shots = _snapshots(first if first.is_dir() else folder)
+    sweep = {}  # an adaptive sweep's full solves per excited port and whether it converged
+    log = workdir / "solver.log"
+    if case.get("adaptive") and log.exists():
+        counts, met = adaptive_summary(log.read_text(encoding="utf-8", errors="replace"))
+        if len(counts) == len(excited):
+            ports_ = [str(j) for j in excited]
+            sweep = {"adaptive_samples": _global("adaptive_samples", ports_, counts),
+                     "adaptive_converged": _global("adaptive_converged", ports_,
+                                                   [float(m) for m in met])}  # fmt: skip
     steps = []
     for r, f_hz in enumerate(case["frequencies"]):
         mag = [10 ** (s_rows[r, db[p]] / 20) for p in pairs]
@@ -212,6 +244,7 @@ def _driven(workdir: Path, case: dict) -> Results:
             peak = [abs(complex(rows[r, re_[p]], rows[r, im_[p]])) for p in keys]
             fields[key] = _global(key, [f"{i}-{j}" for i, j in keys], peak)
         fields.update(_energies(out, r, excited[0] if len(excited) > 1 else None))
+        fields.update(sweep)
         shot = next((p for t, p in shots if abs(t * 1e9 - f_hz) <= 1e-6 * f_hz), None)
         if shot is not None:
             fields.update(_wave_fields(shot, known, complex_=True))

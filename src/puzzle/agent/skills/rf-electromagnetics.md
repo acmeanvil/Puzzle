@@ -51,7 +51,17 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
     5e-5; `test_palace_ports.py`). Wave ports are refused in a `modal` step.
   - A `frequency_domain` step: a sweep, `frequencies` ("2e9, 5e9") or
     `start_frequency`/`end_frequency`/`points`/`spacing`, all Hz; `frames` (default
-    20; 0 none) is how many frequencies keep their fields.
+    20; 0 none) is how many frequencies keep their fields. A dense sweep (a filter's
+    passband, a resonance): set Palace's solver settings `adaptive_tolerance` (e.g.
+    1e-6; 0, the default, solves every frequency) and optionally `adaptive_samples`
+    (most full solves per excited port, default 20) in `solver_settings.palace`. Palace
+    then solves where its greedy sampling puts them and gives every frequency from a
+    reduced model good to that tolerance. Two frequencies or more; `frequency_domain`
+    only (refused elsewhere). The results carry `adaptive_samples` (full solves per
+    excited port) and `adaptive_converged` (1/0); a run that hit the cap first warns
+    `adaptive_sweep`: raise the samples or loosen the tolerance. Benchmark: the
+    WR-90 slab at 41 frequencies, 13 + 6 full solves instead of 82, within 7e-9 of full
+    solves between its samples, 45 s against 143 s (`test_palace_wave_ports.py`).
   - A `transient` step: `time_step`, `end_time` (s); `excitation` the pulse's shape
     (`modulated_gaussian`, `gaussian`, `differentiated_gaussian`, `sinusoidal`, `ramp`,
     `smooth_step`), `excitation_frequency` (Hz: modulated and sinusoidal) and

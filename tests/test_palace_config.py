@@ -85,6 +85,51 @@ def test_a_target_index_is_written_as_palaces_target():
         entry(target_index=-1.0)
 
 
+def test_an_adaptive_sweep_is_written_only_when_asked():
+    from puzzle.adapters.palace.config import adaptive
+
+    assert adaptive({"adaptive_tolerance": 0.0, "adaptive_samples": 20}, 41) == {}
+    assert adaptive({"adaptive_tolerance": 1e-6, "adaptive_samples": 30}, 41) == {
+        "AdaptiveTol": 1e-6, "AdaptiveMaxSamples": 30}  # fmt: skip
+    with pytest.raises(InputError, match="two frequencies"):
+        adaptive({"adaptive_tolerance": 1e-6}, 1)
+
+
+def test_an_adaptive_sweeps_samples_are_read_from_the_log():
+    from puzzle.adapters.palace.output import adaptive_summary
+
+    log = "\n".join([
+        "Greedy iteration 11 (n = 24): error = 1.161e-07, memory = 2/2 (certified)",
+        "Adaptive sampling converged with 13 frequency samples:",
+        ' Sampled frequencies (GHz): 8.000e+00, 1.200e+01',
+        'Adaptive sampling reached "AdaptiveMaxSamples" = 4 before converging to '
+        '"AdaptiveTol" = 1.0e-06',
+        "Adaptive sampling stopped with 4 frequency samples:",
+    ])  # fmt: skip
+    assert adaptive_summary(log) == ([13, 4], [True, False])
+
+
+def test_an_adaptive_sweep_short_of_its_tolerance_is_warned():
+    from puzzle import waves
+    from puzzle.model.schema import Study
+    from puzzle.results.model import Field, Results, StepResult
+
+    def run(met):
+        one = np.array([0])
+        fields = {"adaptive_samples": Field("adaptive_samples", "global", ["1", "2"], one,
+                                            np.array([[13.0, 4.0]])),
+                  "adaptive_converged": Field("adaptive_converged", "global", ["1", "2"],
+                                              one, np.array([met]))}  # fmt: skip
+        return Results("palace", [StepResult(1, "frequency_domain", 8e9, fields=fields)])
+
+    import uuid
+
+    study = Study(name="s", component=uuid.uuid4(), solver="palace")
+    assert waves.sweep_warnings(study, run([1.0, 1.0])) == []
+    (w,) = waves.sweep_warnings(study, run([1.0, 0.0]))
+    assert w.code == "adaptive_sweep" and "port 2 (4 solves)" in w.message
+
+
 def test_a_bent_face_is_refused():
     pts = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0.5]], float)
     with pytest.raises(InputError, match="flat"):
