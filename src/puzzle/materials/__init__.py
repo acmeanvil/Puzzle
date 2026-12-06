@@ -69,7 +69,9 @@ def _load(paths: tuple[Path, ...]) -> dict[str, dict]:
         kind = {k: entry.pop(k) for k in ("type", "group") if k in entry}  # how it is grouped
         sources = entry.pop("sources", [])
         # what is not a property: models, fatigue data and a family, as a library file's
-        other = {k: entry.pop(k) for k in ("models", "fatigue", "parent") if k in entry}
+        other = {
+            k: entry.pop(k) for k in ("models", "fatigue", "parent", "composition") if k in entry
+        }
         tables = {
             prop: {
                 "unit": t["unit"],
@@ -155,7 +157,7 @@ def resolve(lib: dict[str, dict], key: str) -> dict:
         for part in ("properties", "tables", "info", "models", "solver_keywords", "fatigue"):
             out[part] = {**out[part], **e.get(part, {})}
         out["sources"] = list(dict.fromkeys([*out["sources"], *e.get("sources", [])]))
-        for field in ("name", "description", "parent"):
+        for field in ("name", "description", "parent", "composition"):  # whole, not merged
             if field in e:
                 out[field] = e[field]
     out["parent"] = lib[key].get("parent")
@@ -264,6 +266,7 @@ def material_from_entry(e: dict) -> Material:
         models=e.get("models", {}),
         solver_keywords=dict(e.get("solver_keywords", {})),
         fatigue=e.get("fatigue", {}),
+        composition=e.get("composition"),
     )
 
 

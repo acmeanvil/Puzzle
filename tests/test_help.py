@@ -334,6 +334,7 @@ def test_theory_notes_cite_their_sources_and_are_reached_from_a_guide():
 # solve (CLI, GUI renders, exports, progress, runtimes), not a benchmark.
 NOT_BENCHMARKS = {
     "test_agent_workflow.py",
+    "test_radiation_runtimes.py",  # ADR 0112: NJOY, OpenMC and Cardinal run (no answer checked)
     "test_container_stop.py",
     "test_calculix_smoke.py",
     "test_cli_runs.py",

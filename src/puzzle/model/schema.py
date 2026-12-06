@@ -491,6 +491,44 @@ class FatigueData(BaseModel):
         return not self.sn_curves and self.strain_life is None
 
 
+class Composition(BaseModel):
+    """What a material is made of (ADR 0112 decision 3), for radiation transport: elements
+    ("Fe", with natural abundances) or nuclides ("Fe56", "U235", "Am242_m1"), each with a
+    fraction by weight or by atom (normalised where used, so percentages do too);
+    `enrichment`: the U-235 weight percent of a fuel's uranium given as the element "U";
+    `source`: where the numbers come from (a specification's nominal values, a certificate).
+    Density is the material's `density` property."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    basis: Literal["weight", "atom"] = "weight"
+    fractions: dict[str, float] = Field(min_length=1)
+    enrichment: float | None = Field(default=None, gt=0, le=100)
+    source: str = ""
+
+    @field_validator("fractions")
+    @classmethod
+    def _known_and_positive(cls, value: dict[str, float]) -> dict[str, float]:
+        from puzzle.model.elements import parse
+
+        for name, fraction in value.items():
+            parse(name)
+            if not fraction > 0:
+                raise ValueError(f"{name}: a fraction must be above zero, not {fraction}")
+        return value
+
+    @model_validator(mode="after")
+    def _enrichment_needs_uranium(self) -> Composition:
+        if self.enrichment is not None and "U" not in self.fractions:
+            raise ValueError("enrichment is of uranium given as the element U")
+        return self
+
+    def normalised(self) -> dict[str, float]:
+        """Each component's share, summing to one, on the composition's basis."""
+        total = sum(self.fractions.values())
+        return {k: v / total for k, v in self.fractions.items()}
+
+
 class Material(ProjectObject):
     """A material owned by the project.
 
@@ -512,6 +550,7 @@ class Material(ProjectObject):
     # {"calculix": "*CREEP, LAW=NORTON ..."}. The adapter places them or refuses.
     solver_keywords: dict[str, str] = Field(default_factory=dict)
     fatigue: FatigueData = Field(default_factory=FatigueData)
+    composition: Composition | None = None  # ADR 0112: radiation transport needs it
 
 
 class SizeControl(BaseModel):

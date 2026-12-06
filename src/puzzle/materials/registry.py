@@ -127,6 +127,10 @@ MODELS = {
 }
 
 
+# Not a property but a requirement like one (ADR 0112): Material.composition.
+COMPOSITION = "composition"
+
+
 def needs_for(
     physics: str, steps: set[str], present: set[str] = frozenset(), thermal_strain: bool = False
 ) -> set[str]:
@@ -154,6 +158,8 @@ def needs_for(
         need.add("relative_permittivity")
     elif physics == "electric_currents":
         need.add("electrical_conductivity")
+    elif physics == "radiation_transport":  # ADR 0112: what it is made of, and how dense
+        need |= {"density", COMPOSITION}
     return need
 
 
@@ -226,9 +232,14 @@ def missing(material, wanted: set[str]) -> list[str]:
     models = getattr(material, "models", None)
     if models is not None and models.hyperelasticity is not None:
         wanted = set(wanted) - {"youngs_modulus", "poissons_ratio"}
-    return sorted(k for k in wanted if k not in material.properties and k not in material.tables)
+    have = set(material.properties) | set(material.tables)
+    if getattr(material, "composition", None) is not None:
+        have.add(COMPOSITION)
+    return sorted(k for k in wanted if k not in have)
 
 
 def label(key: str) -> str:
+    if key == COMPOSITION:
+        return "Composition"
     p = BY_KEY.get(key)
     return p.label if p else key.replace("_", " ")

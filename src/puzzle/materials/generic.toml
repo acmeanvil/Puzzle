@@ -16,6 +16,7 @@ type = "Metal"
 group = "Carbon Steel"
 description = "Generic mild carbon structural steel, with the strengths of the common 250 MPa yield grades. Room values and tables from the EN 1993-1-2 carbon steel formulas; a reference entry: pick a named grade for design. Its strain-life fatigue data is ASTM A36's"
 sources = ["EN 1993-1-2:2005 (Eurocode 3 Part 1-2), clause 3.4 and Table 3.1: carbon steel thermal and mechanical properties at elevated temperature", "Strengths: the minimums common to mild structural steel plate and shapes, 250 MPa yield and 400 MPa tensile; compressive yield taken equal to the tensile yield"]
+composition = { basis = "weight", fractions = { Fe = 98.829, C = 0.105, Mn = 0.75, P = 0.0175, S = 0.0175, N = 0.006, Cu = 0.275 }, source = "EN 10025-2 S275JR ladle analysis, t <= 16 mm; nominal: each specified range's midpoint, half of each specified maximum, Fe the balance" }
 density = { value = 7850, unit = "kg/m^3" }
 youngs_modulus = { value = 210, unit = "GPa" }
 poissons_ratio = { value = 0.30 }
@@ -193,6 +194,7 @@ type = "Metal"
 group = "Stainless Steel"
 description = "Austenitic stainless steel (S30400), annealed"
 sources = ["ASTM A240/A240M type 304: Fy 30 ksi (205 MPa), Fu 75 ksi (515 MPa) minimum", "AISC 370-21 Section A3.1: E = 28,000 ksi (193 000 MPa) for austenitic stainless steel"]
+composition = { basis = "weight", fractions = { Fe = 70.2475, Cr = 19, Ni = 9.25, Mn = 1, Si = 0.375, N = 0.05, C = 0.04, P = 0.0225, S = 0.015 }, source = "ASTM A240/A240M S30400; nominal: each specified range's midpoint, half of each specified maximum, Fe the balance" }
 density = { value = 8000, unit = "kg/m^3" }
 youngs_modulus = { value = 193, unit = "GPa" }
 poissons_ratio = { value = 0.29 }
@@ -210,6 +212,7 @@ type = "Metal"
 group = "Stainless Steel"
 description = "Duplex stainless steel (S32205), annealed"
 sources = ["ASTM A240/A240M S32205: Fy 65 ksi (450 MPa), Fu 95 ksi (655 MPa) minimum", "AISC 370-21 Section A3.1: E = 29,000 ksi (200 000 MPa) for duplex stainless steel"]
+composition = { basis = "weight", fractions = { Fe = 67.04, Cr = 22.5, Ni = 5.5, Mo = 3.25, Mn = 1, Si = 0.5, N = 0.17, C = 0.015, P = 0.015, S = 0.01 }, source = "ASTM A240/A240M S32205; nominal: each specified range's midpoint, half of each specified maximum, Fe the balance" }
 density = { value = 7800, unit = "kg/m^3" }
 youngs_modulus = { value = 200, unit = "GPa" }
 poissons_ratio = { value = 0.30 }
@@ -225,6 +228,7 @@ type = "Metal"
 group = "Stainless Steel"
 description = "Lean duplex stainless steel (S32101), annealed plate"
 sources = ["ASTM A240/A240M S32101 over 0.187 in.: Fy 65 ksi (450 MPa), Fu 94 ksi (650 MPa) minimum", "AISC 370-21 Section A3.1: E = 29,000 ksi (200 000 MPa) for duplex stainless steel"]
+composition = { basis = "weight", fractions = { Fe = 70.295, Cr = 21.5, Mn = 5, Ni = 1.525, Si = 0.5, Mo = 0.45, Cu = 0.45, N = 0.225, C = 0.02, P = 0.02, S = 0.015 }, source = "ASTM A240/A240M S32101; nominal: each specified range's midpoint, half of each specified maximum, Fe the balance" }
 density = { value = 7800, unit = "kg/m^3" }
 youngs_modulus = { value = 200, unit = "GPa" }
 poissons_ratio = { value = 0.30 }
@@ -240,6 +244,7 @@ type = "Metal"
 group = "Aluminum"
 description = "Precipitation-hardened aluminium alloy"
 sources = ["Aluminum Design Manual 2015, Table A.3.4, 6061-T6 extrusions: Ftu 38 ksi (262 MPa), Fty 35 ksi (241 MPa), Fcy 35 ksi (241 MPa)"]
+composition = { basis = "weight", fractions = { Al = 97.305, Mg = 1, Si = 0.6, Fe = 0.35, Cu = 0.275, Cr = 0.195, Zn = 0.125, Mn = 0.075, Ti = 0.075 }, source = "ASTM B209 alloy 6061 (others each 0.05, total 0.15 max, left out); nominal: each specified range's midpoint, half of each specified maximum, Al the balance" }
 density = { value = 2700, unit = "kg/m^3" }
 youngs_modulus = { value = 68.9, unit = "GPa" }
 poissons_ratio = { value = 0.33 }
@@ -258,6 +263,7 @@ name = "Titanium Ti-6Al-4V"
 type = "Metal"
 group = "Titanium"
 description = "Alpha-beta titanium alloy, annealed"
+composition = { basis = "weight", fractions = { Ti = 89.5025, Al = 6.125, V = 4, Fe = 0.2, O = 0.1, C = 0.04, N = 0.025, H = 0.0075 }, source = "ASTM B265 Grade 5; nominal: each specified range's midpoint, half of each specified maximum, Ti the balance" }
 density = { value = 4430, unit = "kg/m^3" }
 youngs_modulus = { value = 113.8, unit = "GPa" }
 poissons_ratio = { value = 0.342 }
@@ -272,6 +278,7 @@ name = "Copper"
 type = "Metal"
 group = "Copper"
 description = "Electrolytic tough-pitch copper (C11000)"
+composition = { basis = "weight", fractions = { Cu = 99.97, O = 0.03 }, source = "C11000: Cu (with Ag) 99.90 min; oxygen as typical of electrolytic tough pitch; other impurities left out" }
 density = { value = 8960, unit = "kg/m^3" }
 youngs_modulus = { value = 117, unit = "GPa" }
 poissons_ratio = { value = 0.34 }
@@ -286,6 +293,7 @@ name = "Air"
 type = "Fluid"
 group = "Gas"
 description = "Dry air at 20 °C and 1 atm"
+composition = { basis = "weight", fractions = { N = 75.5268, O = 23.1781, Ar = 1.2827, C = 0.0124 }, source = "Dry air near sea level (NIST, compositions of materials for X-ray and gamma attenuation)" }
 density = { value = 1.204, unit = "kg/m^3" }
 dynamic_viscosity = { value = 1.81e-5, unit = "Pa*s" }
 thermal_conductivity = { value = 0.0257, unit = "W/(m*K)" }
@@ -299,6 +307,7 @@ name = "Water"
 type = "Fluid"
 group = "Liquid"
 description = "Liquid water at 20 °C"
+composition = { basis = "atom", fractions = { H = 2, O = 1 }, source = "H2O" }
 density = { value = 998.2, unit = "kg/m^3" }
 dynamic_viscosity = { value = 1.002e-3, unit = "Pa*s" }
 thermal_conductivity = { value = 0.598, unit = "W/(m*K)" }
@@ -315,6 +324,7 @@ name = "Helium"
 type = "Fluid"
 group = "Gas"
 description = "Helium gas at 20 °C and 1 atm"
+composition = { basis = "atom", fractions = { He = 1 }, source = "He" }
 density = { value = 0.1664, unit = "kg/m^3" }
 dynamic_viscosity = { value = 1.96e-5, unit = "Pa*s" }
 thermal_conductivity = { value = 0.153, unit = "W/(m*K)" }
@@ -328,6 +338,7 @@ name = "Nitrogen"
 type = "Fluid"
 group = "Gas"
 description = "Nitrogen gas at 20 °C and 1 atm"
+composition = { basis = "atom", fractions = { N = 1 }, source = "N2" }
 density = { value = 1.165, unit = "kg/m^3" }
 dynamic_viscosity = { value = 1.76e-5, unit = "Pa*s" }
 thermal_conductivity = { value = 0.0258, unit = "W/(m*K)" }
@@ -341,6 +352,7 @@ name = "Carbon dioxide"
 type = "Fluid"
 group = "Gas"
 description = "Carbon dioxide gas at 20 °C and 1 atm"
+composition = { basis = "atom", fractions = { C = 1, O = 2 }, source = "CO2" }
 density = { value = 1.839, unit = "kg/m^3" }
 dynamic_viscosity = { value = 1.47e-5, unit = "Pa*s" }
 thermal_conductivity = { value = 0.0162, unit = "W/(m*K)" }
@@ -354,6 +366,7 @@ name = "Argon"
 type = "Fluid"
 group = "Gas"
 description = "Argon gas at 20 °C and 1 atm"
+composition = { basis = "atom", fractions = { Ar = 1 }, source = "Ar" }
 density = { value = 1.661, unit = "kg/m^3" }
 dynamic_viscosity = { value = 2.23e-5, unit = "Pa*s" }
 thermal_conductivity = { value = 0.0175, unit = "W/(m*K)" }
@@ -367,6 +380,7 @@ name = "Neon"
 type = "Fluid"
 group = "Gas"
 description = "Neon gas at 20 °C and 1 atm"
+composition = { basis = "atom", fractions = { Ne = 1 }, source = "Ne" }
 density = { value = 0.8387, unit = "kg/m^3" }
 dynamic_viscosity = { value = 3.13e-5, unit = "Pa*s" }
 thermal_conductivity = { value = 0.0486, unit = "W/(m*K)" }
@@ -380,6 +394,7 @@ name = "Hydrogen"
 type = "Fluid"
 group = "Gas"
 description = "Hydrogen gas (normal: 3:1 ortho:para) at 20 °C and 1 atm"
+composition = { basis = "atom", fractions = { H = 1 }, source = "H2" }
 density = { value = 0.08376, unit = "kg/m^3" }
 dynamic_viscosity = { value = 8.80e-6, unit = "Pa*s" }
 thermal_conductivity = { value = 0.178, unit = "W/(m*K)" }
@@ -393,6 +408,7 @@ name = "Sea water"
 type = "Fluid"
 group = "Liquid"
 description = "Sea water of salinity 35 g/kg at 20 °C and 1 atm (TEOS-10; Sharqawy et al. 2010)"
+composition = { basis = "weight", fractions = { O = 85.88, H = 10.8, Cl = 1.935, Na = 1.078, Mg = 0.128, S = 0.0905, Ca = 0.0412, K = 0.0399, Br = 0.0067 }, source = "Salinity 35 g/kg: 965 g of water with the major ions of standard sea water (Millero et al. 2008 reference composition), per kg" }
 density = { value = 1024.8, unit = "kg/m^3" }
 dynamic_viscosity = { value = 1.08e-3, unit = "Pa*s" }
 thermal_conductivity = { value = 0.596, unit = "W/(m*K)" }
@@ -420,6 +436,7 @@ name = "PTFE"
 type = "Polymer"
 group = "Plastic, Unfilled"
 description = "Polytetrafluoroethylene, unfilled: a dielectric and thermal insulator"
+composition = { basis = "atom", fractions = { C = 1, F = 2 }, source = "(CF2)n" }
 density = { value = 2200, unit = "kg/m^3" }
 youngs_modulus = { value = 0.5, unit = "GPa" }
 poissons_ratio = { value = 0.46 }

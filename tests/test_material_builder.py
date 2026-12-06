@@ -18,7 +18,7 @@ ADAPTERS = Path(__file__).parents[1] / "src" / "puzzle" / "adapters"
 
 
 NOT_PROPERTIES = ("name", "description", "sources", "tables", "type", "group", "models",
-                  "fatigue", "parent")  # fmt: skip
+                  "fatigue", "parent", "composition")  # fmt: skip
 
 
 def test_every_property_the_adapters_read_is_registered():

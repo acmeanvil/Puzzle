@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
 from puzzle.gui.theme import current as tokens
 from puzzle.gui.theme import role
 from puzzle.materials.registry import BY_KEY, GROUPS, MODELS, PROPERTIES, completeness
+from puzzle.materials.registry import label as property_label
 
 KEY = Qt.ItemDataRole.UserRole
 
@@ -507,6 +508,7 @@ class MaterialEditor(QWidget):
         self.tabs.addTab(self._properties_tab(), "Properties")
         self.tabs.addTab(self._models_tab(), "Models")
         self.tabs.addTab(self._fatigue_tab(), "Fatigue")
+        self.tabs.addTab(self._composition_tab(), "Composition")
         self.keywords = QPlainTextEdit()
         self.tabs.addTab(self._keywords_tab(), "Solver keywords")
         self.sources = QPlainTextEdit()
@@ -863,6 +865,83 @@ class MaterialEditor(QWidget):
         column.addWidget(self.keywords, 1)
         return page
 
+    def _composition_tab(self) -> QWidget:
+        """What the material is made of (ADR 0112 decision 3): elements or nuclides with
+        their fractions, for radiation transport (density is on the Properties tab)."""
+        page = QWidget()
+        column = QVBoxLayout(page)
+        note = QLabel(
+            "For radiation transport: one component per line, an element (Fe: natural "
+            "abundances) or a nuclide (U235, Am242_m1), then its fraction or percentage "
+            "(normalised when used). Density is on the Properties tab."
+        )
+        note.setWordWrap(True)
+        role(note, "muted")
+        form = QFormLayout()
+        self.comp_basis = QComboBox()
+        self.comp_basis.addItem("By weight", "weight")
+        self.comp_basis.addItem("By atom", "atom")
+        self.comp_enrichment = QLineEdit()
+        self.comp_enrichment.setPlaceholderText("U-235 weight percent of its uranium (fuels)")
+        self.comp_source = QLineEdit()
+        self.comp_source.setPlaceholderText("Where the numbers come from")
+        form.addRow("Fractions", self.comp_basis)
+        form.addRow("Enrichment (%)", self.comp_enrichment)
+        form.addRow("Source", self.comp_source)
+        self.comp_text = QPlainTextEdit()
+        self.comp_text.setPlaceholderText("Fe 70.4\nCr 19\nNi 9.25\n...")
+        self.comp_basis.currentIndexChanged.connect(lambda _: self.on_change())
+        for w in (self.comp_enrichment, self.comp_source):
+            w.textChanged.connect(lambda _: self.on_change())
+        self.comp_text.textChanged.connect(self.on_change)
+        column.addWidget(note)
+        column.addLayout(form)
+        column.addWidget(self.comp_text, 1)
+        return page
+
+    def _show_composition(self, comp) -> None:
+        for w in (self.comp_basis, self.comp_enrichment, self.comp_source, self.comp_text):
+            w.blockSignals(True)
+        self.comp_basis.setCurrentIndex(self.comp_basis.findData(comp.basis if comp else "weight"))
+        self.comp_enrichment.setText(f"{comp.enrichment:g}" if comp and comp.enrichment else "")
+        self.comp_source.setText(comp.source if comp else "")
+        lines = [f"{k} {v:.6g}" for k, v in comp.fractions.items()] if comp else []
+        self.comp_text.setPlainText("\n".join(lines))
+        for w in (self.comp_basis, self.comp_enrichment, self.comp_source, self.comp_text):
+            w.blockSignals(False)
+
+    def _composition(self):
+        """The edited composition, or None when no components are given."""
+        from puzzle.model.schema import Composition
+
+        fractions: dict[str, float] = {}
+        for n, line in enumerate(self.comp_text.toPlainText().splitlines(), 1):
+            parts = line.replace(",", " ").replace(":", " ").split()
+            if not parts:
+                continue
+            if len(parts) != 2:
+                raise ValueError(f"Composition line {n}: give a component and its fraction")
+            try:
+                fractions[parts[0]] = _number(parts[1])
+            except ValueError:
+                raise ValueError(f"Composition line {n}: '{parts[1]}' is not a number") from None
+        if not fractions:
+            return None
+        text = self.comp_enrichment.text().strip()
+        try:
+            enrichment = _number(text) if text else None
+        except ValueError:
+            raise ValueError(f"Composition: enrichment '{text}' is not a number") from None
+        try:
+            return Composition(
+                basis=self.comp_basis.currentData(),
+                fractions=fractions,
+                enrichment=enrichment,
+                source=self.comp_source.text().strip(),
+            )
+        except Exception as exc:  # noqa: BLE001 - the schema's check, in words
+            raise ValueError(f"Composition: {_first_error(exc)}") from None
+
     def _show_keywords(self) -> None:
         self.keywords.blockSignals(True)
         self.keywords.setPlainText(self.keyword_texts.get(self.keyword_solver.currentData(), ""))
@@ -925,6 +1004,7 @@ class MaterialEditor(QWidget):
         self._curve_label()
         self.keyword_texts = dict(material.solver_keywords)
         self._show_keywords()
+        self._show_composition(getattr(material, "composition", None))
         self.sn = [c.model_dump(mode="json") for c in material.fatigue.sn_curves]
         for c in self.sn:
             c["points"] = [tuple(p) for p in c["points"]]
@@ -1023,10 +1103,13 @@ class MaterialEditor(QWidget):
                 models=MaterialModels(**models),
                 solver_keywords={k: v for k, v in self.keyword_texts.items() if v.strip()},
                 fatigue=self._fatigue(),
+                composition=self._composition(),
             )
         except ValueError as exc:
             raise ValueError(
-                str(exc) if str(exc).startswith(("S-N", "Strain")) else _first_error(exc)
+                str(exc)
+                if str(exc).startswith(("S-N", "Strain", "Composition"))
+                else _first_error(exc)
             ) from None
         except Exception as exc:  # noqa: BLE001 - schema checks, in their own words
             raise ValueError(_first_error(exc)) from None
@@ -1177,7 +1260,7 @@ class MaterialEditor(QWidget):
             if r["refused"]:
                 status = "Refuses " + ", ".join(MODELS[m].lower() for m in r["refused"])
             elif r["missing"]:
-                status = "Needs " + ", ".join(BY_KEY[k].label.lower() for k in r["missing"])
+                status = "Needs " + ", ".join(property_label(k).lower() for k in r["missing"])
             else:
                 status = "Complete"
             if "status" in r:

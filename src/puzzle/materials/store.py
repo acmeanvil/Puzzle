@@ -43,6 +43,8 @@ def entry_of(material: Material, parent: str | None = None) -> dict:
         "solver_keywords": data["solver_keywords"],
         "fatigue": {k: v for k, v in data["fatigue"].items() if v},
     }
+    if data.get("composition"):  # ADR 0112
+        entry["composition"] = data["composition"]
     if parent:
         entry["parent"] = parent
     return entry
