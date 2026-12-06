@@ -144,6 +144,19 @@ def test_a_pressed_block_sticks(tmp_path, solver):
     assert r.sticking_share > 0.95
 
 
+def test_moose_refuses_a_held_frictional_source(tmp_path):
+    """The stack's cap held on its symmetry planes, its bottom the frictional contact's
+    source: MOOSE's Newton went singular there, so the writer refuses it before solving."""
+    from puzzle.errors import PuzzleError
+
+    contact = Contact(name="Interface", type="frictional", friction=0.3, source="Cap/Bottom",
+                      target="Base/Top")  # fmt: skip
+    project, study = _stack(tmp_path, "moose", contact, order=1)
+    with pytest.raises(PuzzleError, match="can't hold a node") as caught:
+        run_study(project, study.id, tmp_path, tmp_path / "run", timeout_s=60)
+    assert caught.value.code == "unsupported"
+
+
 @over("calculix")
 def test_the_contact_tools_results_tab(tmp_path, solver, si_units):
     """The Results tab lists the stack's contact with its force, and shows the pressure

@@ -559,8 +559,22 @@ MPa and N (the mesh scaled by a `TransformGenerator`, moduli, tractions and pres
 MPa, prescribed displacements in mm, c in MPa/mm; forces stay in N), the same stack
 converged in seven iterations; `moose.json` records the scale and the reader takes it
 back off (coordinates, displacements, stresses, multipliers). Penalty friction
-(`mortar_penalty`) chattered instead and is not used. Frictional contact in a study
-solving heat beside the structure is refused for now (the heat isn't scaled). The
+(`mortar_penalty`) chattered instead and is not used. Beside heat (the same day, the
+maintainer: scale the heat too), the heat is written in the same system
+(`inputfile.Units`: force × length is mJ, so conductivity × s l², flux and film and
+contact conductances × s l, density × s/l², specific heat × l², electrical conductivity ×
+s l²; temperatures and volts kept), the closed flag's threshold in MPa, and MOOSE's
+automatic scaling on (the temperature's equations in mW beside the structure's in N:
+the stack expanding against friction chattered 50 iterations without it, 17 with it).
+A frictional source face holding a support is refused (`_check_held_sources`, as
+Code_Aster's): the stack's cap on its symmetry planes went singular at Newton's third
+iteration whatever c_tangential or line search, and converged in 10 without them;
+frictionless contacts take it. Benchmarks in `test_gap_conductance.py`:
+`test_heat_crosses_a_frictional_contact` (the pressure conductance, the metals' ν/E
+alike so nothing slides: the jump +1.9e-5 of q/h) and
+`test_friction_holds_against_thermal_expansion` (α on, against CalculiX on the same mesh:
+the cap's spread −0.73 %, the force friction carries −0.08 %, the jump −1.6e-4);
+`test_contact_results.py` `test_moose_refuses_a_held_frictional_source`. The
 reader gives `contact_shear` from the two tangential multipliers and sticking where it
 is below 99 % of μ p. Benchmarks: the sliding cap (`test_contact.py`
 `test_sliding_friction_obeys_coulomb`) 0.2999 on tet4 (12 s; 0.3003 on tet10 in 6 min;

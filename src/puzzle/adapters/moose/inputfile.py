@@ -5,12 +5,14 @@ One physics per input so far, as the single-physics adapters: static structural 
 strain, or finite strain under large deflection), steady and transient heat. Everything
 SI. Stresses are projected to the nodes by MOOSE (`material_output_family = LAGRANGE`),
 reactions saved from the stress divergence's residual (`save_in`), as CalculiX's RF:
-the force the supports put on the body.
+the force the supports put on the body. A study with frictional contact is written in
+mm, MPa and N instead, heat and currents included (`Units`).
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -51,9 +53,43 @@ CLOSED = 1e-9
 # MOOSE's mortar friction holds constants sized for engineering units: steel in Pa and m
 # diverged at Newton's second iteration whatever c was (as did MOOSE's own 3D frictional
 # test with its moduli scaled to steel's), and converged in seven in mm and MPa. A study
-# with frictional contact writes the structure so (forces stay in N: MPa mm² = N) and
-# the reader scales back (`moose.json` "scale").
+# with frictional contact writes the whole model so (forces stay in N: MPa mm² = N; heat
+# and currents follow, `Units`) and the reader scales back (`moose.json` "scale").
 MM, MPA = 1e3, 1e-6
+
+
+@dataclass(frozen=True)
+class Units:
+    """The units written, per SI unit: `length` per m, `stress` per Pa (1, 1 in SI;
+    1e3, 1e-6 in mm and MPa). Force is stress × length², energy force × length, seconds
+    and kelvins unchanged, so in mm, N and s energy is mJ, power mW, mass tonnes. Volts
+    are kept, so a current is power per volt."""
+
+    length: float = 1.0
+    stress: float = 1.0
+
+    @property
+    def conductivity(self) -> float:  # W/(m K): power / (length K)
+        return self.stress * self.length**2
+
+    @property
+    def flux(self) -> float:  # W/m², and W/(m² K) for film and contact conductances
+        return self.stress * self.length
+
+    @property
+    def density(self) -> float:  # kg/m³: mass is force s² / length
+        return self.stress / self.length**2
+
+    @property
+    def specific_heat(self) -> float:  # J/(kg K)
+        return self.length**2
+
+    @property
+    def electrical_conductivity(self) -> float:  # S/m: (power / volt) / (volt length)
+        return self.stress * self.length**2
+
+
+SI = Units()
 
 
 def _number(x: float) -> str:
@@ -164,14 +200,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                              code="unsupported")  # fmt: skip
     touching = _touching(comp) if "solid_mechanics" in solved else []
     friction = any(c.type == "frictional" for c in touching)
-    if friction and len(solved) > 1:
-        raise InputError(
-            "MOOSE solves frictional contact in a study of the structure alone so far (it is "
-            "written in mm and MPa, the heat isn't): solve the heat in its own study and "
-            "transfer the temperature, or run this study on CalculiX",
-            code="unsupported",
-        )
+    _check_held_sources(touching, features, mesh)
     length, stress = (MM, MPA) if friction else (1.0, 1.0)
+    units = Units(length, stress)
     # heat across an interface at h (ADR 0111): any contact with a conductance
     conducting = [c for c in comp.contacts if c.conducts and c.thread is None
                   ] if "heat_transfer" in solved else []  # fmt: skip
@@ -228,10 +259,10 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         moving = (bool(step.settings.get("geometric_nonlinearity", False))
                   if "solid_mechanics" in solved else None)  # fmt: skip
         _heat(inp, project, comp, step, [f for f in features if f.type in HEAT], names, order,
-              bodies_only, displaced=moving)  # fmt: skip
+              bodies_only, displaced=moving, units=units)  # fmt: skip
     if "electric_currents" in solved:
         own = [f for ph in comp.physics if ph.type == "electric_currents" for f in ph.features]
-        _currents(inp, project, comp, own, names, order, joule=joule)
+        _currents(inp, project, comp, own, names, order, joule=joule, units=units)
     if "solid_mechanics" in solved:
         large = _solid(inp, project, comp, step, [f for f in features if f.type in SOLID],
                        mesh, names, order, thermal=coupled, length=length,
@@ -240,9 +271,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     stiffest = max((_properties(project.get(a.material, Material)).get("youngs_modulus", 0.0)
                     for a in comp.materials), default=0.0)  # fmt: skip
     _gap_heat(inp, conducting, touching, names, order, displaced=large,
-              closed_above=CLOSED * stiffest)  # fmt: skip
+              closed_above=CLOSED * stiffest * stress, units=units)  # fmt: skip
     _executioner(inp["Executioner"], step, large or bool(touching), contact=bool(touching),
-                 friction=friction)  # fmt: skip
+                 friction=friction, balanced=friction and len(solved) > 1)  # fmt: skip
     inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
     (workdir / f"{JOB}.i").write_text(inp.text(), encoding="utf-8", newline="\n")
     run = ["set -e"]
@@ -264,11 +295,14 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
 
 
 def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
-                 friction: bool = False) -> None:  # fmt: skip
+                 friction: bool = False, balanced: bool = False) -> None:  # fmt: skip
     """Steady, or Transient (heat alone: a structure is quasi-static). Contact: Newton
     without a line search, which fights the complementarity's kinks. Friction: MOOSE's
     mortar friction reads the slip velocity, which a Steady executioner refuses, so a
-    static step is one pseudo-time step of 1 s (the velocity is then the slip)."""
+    static step is one pseudo-time step of 1 s (the velocity is then the slip).
+    `balanced`: friction beside heat, its equations in mW and the structure's in N; the
+    stack expanding against friction chattered 50 iterations without MOOSE's automatic
+    scaling and converged in 17 with it."""
     transient = step.type == "transient"
     ex.set(type="Transient" if transient or friction else "Steady")
     if friction and not transient:
@@ -288,6 +322,8 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
            nl_max_its=50 if nonlinear else 10)  # fmt: skip
     if contact:
         ex.set(line_search="none")
+    if balanced:
+        ex.set(automatic_scaling=True)
 
 
 def _solid(inp: Input, project, comp, step, features, mesh, names, order,
@@ -363,6 +399,28 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
     return large
 
 
+def _check_held_sources(touching, features, mesh: Mesh) -> None:
+    """A frictional contact's source nodes can't also be held: the tangential multiplier
+    and the support then say the same thing, and Newton's matrix went singular (the
+    stack's cap on its symmetry planes: 3e16 at the third iteration, whatever c_tangential
+    or line search; converged in 10 without them). Frictionless ones take it (the stack's
+    benchmarks hold them so). As Code_Aster's friction (`comm._check_friction`)."""
+    held = [f for f in features if f.type in ("fixed", "displacement")]
+    for c in touching:
+        if c.type != "frictional":
+            continue
+        source = mesh.groups[c.source].node_ids
+        clash = [f.selection for f in held
+                 if np.intersect1d(source, mesh.groups[f.selection].node_ids).size]  # fmt: skip
+        if clash:
+            raise InputError(
+                f"contact '{c.name}': its source face {c.source} shares nodes with supports "
+                f"on {', '.join(dict.fromkeys(clash))}; with friction MOOSE can't hold a node "
+                "by both. Hold those parts away from the interface, swap source and target, "
+                "or run the study on CalculiX",
+                code="unsupported", path=c.name, details={"conflicts": clash})  # fmt: skip
+
+
 def _touching(comp) -> list:
     """The frictionless and frictional contacts MOOSE writes (bonded ones are meshed
     conformally: shared nodes, nothing to write)."""
@@ -411,7 +469,7 @@ def _contacts(inp: Input, project, comp, touching, mesh, names, scale: float = 1
 
 
 def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
-              closed_above=0.0) -> None:  # fmt: skip
+              closed_above=0.0, units: Units = SI) -> None:  # fmt: skip
     """Heat across each contact with a conductance h (ADR 0111): MOOSE's mortar
     `ModularGapConductanceConstraint`, a multiplier (the flux) on the source's face, with
     `GapFluxModelSimple` at k = h in a study of heat alone, plus
@@ -458,15 +516,16 @@ def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
             models.append(f"gap{i}_touching")
             inp["UserObjects"].block(
                 f"gap{i}_touching", type="GapFluxModelPressureDependentConduction",
-                contact_pressure=flag, scaling_coefficient=c.conductance.to_si(),
+                contact_pressure=flag, scaling_coefficient=c.conductance.to_si() * units.flux,
                 **pressed)  # fmt: skip
         elif c.conductance is not None:
             # its flux is k ΔT / max(gap, min_gap), k a gas's conductivity: with min_gap
             # 1 m past any gap between touching faces, k = h × 1 m gives h ΔT
             models.append(f"gap{i}")
+            gap = GAP_SCALE * units.length
             inp["UserObjects"].block(f"gap{i}", type="GapFluxModelSimple",
                                      temperature="temperature",
-                                     k=c.conductance.to_si() * GAP_SCALE, min_gap=GAP_SCALE,
+                                     k=c.conductance.to_si() * units.flux * gap, min_gap=gap,
                                      boundary=names[c.target], **where)  # fmt: skip
         if c.conductance_per_pressure is not None:
             # s k_h p / H_h ΔT (harmonic means; zero where p <= 0): k = H = 1 leaves s p ΔT,
@@ -475,7 +534,8 @@ def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
             inp["UserObjects"].block(
                 f"gap{i}_pressed", type="GapFluxModelPressureDependentConduction",
                 contact_pressure=f"c{mech}_normal_lm",
-                scaling_coefficient=c.conductance_per_pressure.to_si(), **pressed)  # fmt: skip
+                scaling_coefficient=c.conductance_per_pressure.to_si() * units.flux
+                / units.stress, **pressed)  # fmt: skip
         inp["Constraints"].block(
             f"gap{i}", type="ModularGapConductanceConstraint", variable=f"gap{i}_flux",
             secondary_variable="temperature", gap_flux_models=models,
@@ -487,7 +547,7 @@ def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
 
 
 def _heat(inp: Input, project, comp, step, features, names, order, block=None,
-          displaced: bool | None = None) -> None:  # fmt: skip
+          displaced: bool | None = None, units: Units = SI) -> None:  # fmt: skip
     """Conduction; `block`: the bodies, when contact adds lower-dimensional blocks;
     `displaced`: on the deformed mesh or not, said when there are displacements."""
     heat = next(ph for ph in comp.physics if ph.type == "heat_transfer")
@@ -516,13 +576,13 @@ def _heat(inp: Input, project, comp, step, features, names, order, block=None,
                              "for MOOSE yet", code="unsupported")  # fmt: skip
         p = _properties(m)
         (k,) = _need(m, p, "thermal_conductivity")
-        values = {"thermal_conductivity": k}
+        values = {"thermal_conductivity": k * units.conductivity}
         if transient:
             rho, cp = _need(m, p, "density", "specific_heat")
-            values["specific_heat"] = cp
+            values["specific_heat"] = cp * units.specific_heat
             materials.block(f"density{i}", type="GenericConstantMaterial",
                             block=names[a.selection], prop_names="density",
-                            prop_values=rho)  # fmt: skip
+                            prop_values=rho * units.density)  # fmt: skip
         materials.block(f"conduction{i}", type="HeatConductionMaterial",
                         block=names[a.selection], **values)  # fmt: skip
     bcs = inp["BCs"]
@@ -533,14 +593,15 @@ def _heat(inp: Input, project, comp, step, features, names, order, block=None,
                       value=f.values["T"].to_si())  # fmt: skip
         elif f.type == "heat_flux":  # into the body: k dT/dn (outward) = q
             bcs.block(f"t{k}", type="NeumannBC", variable="temperature", boundary=where,
-                      value=f.values["q"].to_si())  # fmt: skip
+                      value=f.values["q"].to_si() * units.flux)  # fmt: skip
         elif f.type == "convection":
             bcs.block(f"t{k}", type="ConvectiveHeatFluxBC", variable="temperature",
                       boundary=where, T_infinity=f.values["T_inf"].to_si(),
-                      heat_transfer_coefficient=f.values["h"].to_si())  # fmt: skip
+                      heat_transfer_coefficient=f.values["h"].to_si() * units.flux)  # fmt: skip
 
 
-def _currents(inp: Input, project, comp, features, names, order, joule: bool) -> None:
+def _currents(inp: Input, project, comp, features, names, order, joule: bool,
+              units: Units = SI) -> None:  # fmt: skip
     """Direct current: div(sigma grad V) = 0 in the conductors; `joule`: sigma |grad V|^2
     heats the temperature solved beside it (ADR 0111 step 4)."""
     inp["Variables"].block("potential", order=order, family="LAGRANGE")
@@ -556,7 +617,7 @@ def _currents(inp: Input, project, comp, features, names, order, joule: bool) ->
         (sigma,) = _need(m, _properties(m), "electrical_conductivity")
         materials.block(f"electric{i}", type="ADGenericConstantMaterial",
                         block=names[a.selection], prop_names="electrical_conductivity",
-                        prop_values=sigma)  # fmt: skip
+                        prop_values=sigma * units.electrical_conductivity)  # fmt: skip
     bcs = inp["BCs"]
     for k, f in enumerate(features, start=1):
         value = 0.0 if f.type == "ground" else f.values["V"].to_si() if "V" in f.values else 0.0

@@ -134,10 +134,10 @@ pressure, penetration, sliding and gap. Its buttons draw the fields on the sourc
   column before making anything.
 - Frictionless or frictional contact in a study run by Elmer or FEniCSx: refused
   ([unsupported](help:problem:unsupported)). Use CalculiX, Code_Aster or MOOSE, or bond.
-- Frictional contact on MOOSE in a study solving heat beside the structure: refused.
-  Solve the heat in its own study and transfer the temperature, or use CalculiX. On
-  MOOSE, keep frictional contacts on first-order meshes: quadratic ones are as
-  accurate but many times slower.
+- A support on a frictional contact's source face on MOOSE (a symmetry plane through
+  it, say): refused, since MOOSE can't hold a node both ways. Hold the parts away from
+  the interface, swap source and target, or use CalculiX. On MOOSE, keep frictional
+  contacts on first-order meshes: quadratic ones are as accurate but many times slower.
 - Frictional contact on Code_Aster needs a first-order mesh and no support on the
   source face's nodes. Otherwise set the recipe's element order to 1, swap the sides,
   or run on CalculiX.

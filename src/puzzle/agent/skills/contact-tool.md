@@ -123,7 +123,10 @@ crosses only where the faces touch (both solvers): an open gap passes nothing.
   runs too (Coulomb, `contact_shear` and stick or slip per node), written in mm and MPa
   for MOOSE's sake and read back in SI; the sliding cap's shear over normal 0.2999 for μ
   0.3, a stuck one equal to a bond within 0.15 %. Use first-order meshes there (tet10
-  took 6 min against 12 s). Not in a study solving heat beside the structure: refused.
+  took 6 min against 12 s). Beside heat too (thermal expansion, a conductance): the
+  heat is written in the same units; a stack expanding against friction matched
+  CalculiX within 0.73 %. A support on the source face's nodes is refused (singular):
+  hold the parts away from the interface or swap the sides.
 
 ## Weak springs
 

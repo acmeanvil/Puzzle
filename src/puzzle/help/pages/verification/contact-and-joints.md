@@ -21,6 +21,8 @@ checked here beyond what they refuse.
 | Heat across a tie | linear profile | CalculiX | 0.05 K | passes |
 | Heat across a contact's conductance | q/h, in series | CalculiX, MOOSE | 2 mK; 1 mK | MOOSE exact, CalculiX its printed digits |
 | Conductance following the contact pressure | q/(h0 + a p), pressed stack | CalculiX, MOOSE | 1e-4 | +5.1e-6, +1.4e-5 |
+| The same across a frictional contact | q/(h0 + a p) | MOOSE (in mm and MPa) | 1e-4 | +1.9e-5 |
+| Expansion against friction | CalculiX on the same mesh | MOOSE | 1.5 % spread; 0.5 % force | −0.73 %, −0.08 % |
 | Frictionless and no-separation stack | springs in series, ν p L/E | CalculiX, Code_Aster | 0.2 %; 1 % | CalculiX exact, Code_Aster 0.3 % |
 | Sliding block | F_t = μ F_n | CalculiX, Code_Aster, MOOSE | 1 % (2 % per node) | 0.300 on both; MOOSE 0.2999 |
 | Sticking block | as a bond | MOOSE (against CalculiX's tie) | 2 % | 0.07 %, 0.14 % |
@@ -109,6 +111,16 @@ measured CalculiX +5.1e-6 and +9.0e-6, MOOSE +1.4e-5 and +1.9e-5 (its contact mu
 scatters within 0.5 % of p node to node, and h with it). `test_an_open_interface` holds
 the faces 10 µm apart: heat crosses only where the faces touch, so both solvers pass
 nothing and the whole 80 K drop is at the gap (measured to 1e-3 K on each).
+
+MOOSE writes a study with frictional contact in mm, MPa and N, the heat in the same
+system. `test_heat_crosses_a_frictional_contact` repeats the jump across a frictional
+contact (μ 0.3, the cap held sideways by friction alone, its Poisson's ratio set so both
+blocks spread alike and nothing slides): measured +1.9e-5, held to 1e-4.
+`test_friction_holds_against_thermal_expansion` gives both metals their expansion: the
+hot aluminium grows more than the steel, the face slides at μ p, and MOOSE is compared
+with CalculiX on the same first-order mesh. Measured: the cap's spread at its top
+−0.73 % (held to 1.5 %), the force friction carries −0.08 % (0.5 %), the temperature
+jump −1.6e-4 (5e-4).
 
 ## Two blocks pressed, pulled and dragged
 
