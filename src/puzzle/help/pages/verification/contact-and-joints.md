@@ -22,7 +22,8 @@ checked here beyond what they refuse.
 | Heat across a contact's conductance | q/h, in series | CalculiX, MOOSE | 2 mK; 1 mK | MOOSE exact, CalculiX its printed digits |
 | Conductance following the contact pressure | q/(h0 + a p), pressed stack | CalculiX, MOOSE | 1e-4 | +5.1e-6, +1.4e-5 |
 | Frictionless and no-separation stack | springs in series, ν p L/E | CalculiX, Code_Aster | 0.2 %; 1 % | CalculiX exact, Code_Aster 0.3 % |
-| Sliding block | F_t = μ F_n | CalculiX, Code_Aster | 1 % (2 % per node) | 0.300 on both |
+| Sliding block | F_t = μ F_n | CalculiX, Code_Aster, MOOSE | 1 % (2 % per node) | 0.300 on both; MOOSE 0.2999 |
+| Sticking block | as a bond | MOOSE (against CalculiX's tie) | 2 % | 0.07 %, 0.14 % |
 | No separation pulled | springs in series | CalculiX, Code_Aster | 0.5 % | 517.97, 518.56 N (518.79) |
 | Rough contact | opens; sticks as bonded | CalculiX, Code_Aster | 1e-3; 2 % | 0.2 %, 0.8 % |
 | Contact pressure through a stack | p A = 2000 N | CalculiX, Code_Aster, MOOSE | 0.1 % | 2000.04 N, 2000.0 N; MOOSE −0.006 % on five element types |
@@ -143,7 +144,9 @@ $$F_t = \mu F_n$$
 
 `test_sliding_friction_obeys_coulomb` allows 1 %. Code_Aster's friction runs on a
 first-order mesh with the base 2 mm wider than the cap (its slave face must lie inside
-the master); CalculiX on the quadratic mesh without the overhang.
+the master); CalculiX on the quadratic mesh without the overhang; MOOSE on the
+first-order mesh without it: 0.2999 (0.3003 on quadratic tetrahedra, which took six
+minutes against twelve seconds).
 
 `tests/integration/test_contact_results.py` reads the same runs through the contact
 results (ADR 0056): `test_contact_pressure_through_a_stack` asks the frictionless
@@ -155,7 +158,10 @@ tetrahedra and `test_moose_carries_the_stack_on_each_element` on tet4, hex8, hex
 hex27, every node within 1 %: −0.006 % of the force on each, nodes within 0.2 % on
 first order and 0.7 % on second (ADR 0111). `test_a_sliding_block_slides_everywhere`
 holds frictional over normal force to μ within 2 %, under 2 % of the area sticking and
-the largest slip 10 µm within 20 %; both measured 0.300.
+the largest slip 10 µm within 20 %; both measured 0.300, MOOSE too (8.3 µm the largest
+slip, none sticking). `test_a_pressed_block_sticks` (MOOSE) presses 1 µm and drags
+0.3 µm with μ = 2: every node sticks, and the cap carries what CalculiX's tie carries on
+the same mesh within 2 % (28.41 N along and −556.0 N normal against 28.39 and −555.2).
 `tests/integration/test_contact_in_a_part.py` builds the stack as one STEP part of two
 bodies, which the mesher joins and then parts at the contact: 2000 N within 0.1 % and
 the whole face in contact (CalculiX).

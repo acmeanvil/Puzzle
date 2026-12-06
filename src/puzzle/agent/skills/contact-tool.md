@@ -119,8 +119,11 @@ crosses only where the faces touch (both solvers): an open gap passes nothing.
   point contact (a cylinder or ball on a plate, `contact_nonconforming`) runs on a
   first-order mesh only: set `element_order` to 1 and refine the contact zone. Its
   nodal pressures on a line contact scatter about ±8 %; read means or forces, not one
-  node. Its gap and slip are Puzzle's, from the deformed geometry. Frictional is
-  refused.
+  node. Its gap and slip are Puzzle's, from the deformed geometry. Frictional contact
+  runs too (Coulomb, `contact_shear` and stick or slip per node), written in mm and MPa
+  for MOOSE's sake and read back in SI; the sliding cap's shear over normal 0.2999 for μ
+  0.3, a stuck one equal to a bond within 0.15 %. Use first-order meshes there (tet10
+  took 6 min against 12 s). Not in a study solving heat beside the structure: refused.
 
 ## Weak springs
 

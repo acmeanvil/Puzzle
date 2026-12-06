@@ -296,10 +296,13 @@ def test_frictionless_stack_is_uniaxial(tmp_path, solver, kind):
     assert szz[near].mean() < 0.02 and szz[near].max() < near_max and sxx[near].max() < sxx_near
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 def test_sliding_friction_obeys_coulomb(tmp_path, solver):
     """Press the cap down 1 um and drag its top 10 um sideways: the whole interface
     slides, so the tangential reaction is mu times the normal one.
+
+    Measured 2026-12-06: CalculiX 0.3000 (538.5 N normal), MOOSE 0.2999 on tet4 (549.5 N,
+    12 s), 0.3003 on tet10 (542.6 N, 6 min).
 
     The cap is held only at its top (no condition on its interface nodes). For Code_Aster
     the base overhangs the cap, so the slave face lies inside the master one, and the
@@ -322,7 +325,8 @@ def test_sliding_friction_obeys_coulomb(tmp_path, solver):
     contact = Contact(
         name="Interface", type="frictional", friction=mu, source="Cap/Bottom", target="Base/Top"
     )
-    order = 1 if solver == "code_aster" else 2
+    # MOOSE on tet4 (12 s; tet10 gave 0.3003 in 6 min)
+    order = 1 if solver in ("code_aster", "moose") else 2
     # Code_Aster's friction needs the slave face inside the master one; CalculiX's
     # surface-to-surface penalty inverted an element with that overhang, and needs none.
     overhang = 0.002 if solver == "code_aster" else 0.0

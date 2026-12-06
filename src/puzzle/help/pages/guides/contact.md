@@ -39,10 +39,10 @@ body… splits it if you would rather work part by part.
 
 | Type | What it does | Written by |
 | --- | --- | --- |
-| Bonded | glued: no gap, no sliding | CalculiX, Code_Aster; Elmer, FEniCSx conformal |
+| Bonded | glued: no gap, no sliding | CalculiX, Code_Aster; Elmer, FEniCSx, MOOSE conformal |
 | No separation | never opens, slides freely; linear, so one solve | CalculiX, Code_Aster |
-| Frictionless | may open and slide | CalculiX, Code_Aster |
-| Frictional | may open; slides past μ (required) | CalculiX, Code_Aster |
+| Frictionless | may open and slide | CalculiX, Code_Aster, MOOSE |
+| Frictional | may open; slides past μ (required) | CalculiX, Code_Aster, MOOSE |
 | Rough | may open; never slides while closed | CalculiX, Code_Aster |
 
 - A bonded contact is **conformal** by default: the parts share nodes and nothing is
@@ -117,7 +117,7 @@ In a heat study, a bonded contact conducts perfectly. A contact that can open
 
 ## How to read contact results
 
-After a run on CalculiX or Code_Aster, the Contact tool's **Results** tab gives each
+After a run on CalculiX, Code_Aster or MOOSE, the Contact tool's **Results** tab gives each
 contact's normal and frictional force, area in contact and sticking, and its largest
 pressure, penetration, sliding and gap. Its buttons draw the fields on the source faces:
 [contact pressure](help:result:contact_pressure),
@@ -133,7 +133,11 @@ pressure, penetration, sliding and gap. Its buttons draw the fields on the sourc
 - A gap tolerance typed in the wrong unit finds false pairs across gaps. Read the gap
   column before making anything.
 - Frictionless or frictional contact in a study run by Elmer or FEniCSx: refused
-  ([unsupported](help:problem:unsupported)). Use CalculiX or Code_Aster, or bond.
+  ([unsupported](help:problem:unsupported)). Use CalculiX, Code_Aster or MOOSE, or bond.
+- Frictional contact on MOOSE in a study solving heat beside the structure: refused.
+  Solve the heat in its own study and transfer the temperature, or use CalculiX. On
+  MOOSE, keep frictional contacts on first-order meshes: quadratic ones are as
+  accurate but many times slower.
 - Frictional contact on Code_Aster needs a first-order mesh and no support on the
   source face's nodes. Otherwise set the recipe's element order to 1, swap the sides,
   or run on CalculiX.

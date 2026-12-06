@@ -449,7 +449,8 @@ pressure −0.16 % of Lamé's, all of the face in contact, the bore's hoop stres
 Hertz's line contact half-width within 1.5 elements, the binned pressure within 3 % of
 Hertz's across the zone, the highest node +7.1 % (dual multipliers scatter ±8 % node to
 node on tetrahedra's faces; tolerance 8 % there, 5 % on CalculiX). Frictional contact
-is written (`model = coulomb`) but not claimed until benchmarked.
+is written (`model = coulomb`) but not claimed until benchmarked (claimed 2026-12-06,
+below).
 
 **Second-order meshes and hexahedra (2026-12-05, the maintainer: try hex20 and hex27,
 and the multiplier basis along the way)**: the press fit on MOOSE, mean pressure against
@@ -544,3 +545,26 @@ in on the driven); a coupling is a data wire between them coloured by what passe
 and a wire between components or to a physics no coupling joins says why. The
 cantilever's schematic has two more nodes (the review's 55-node project is now 57).
 `tests/test_couplings.py`.
+
+**Frictional contact on MOOSE (2026-12-06, the maintainer: frictional contact next)**:
+claimed. MOOSE's mortar friction reads the slip velocity, which a Steady executioner
+refuses, so a static step with a frictional contact is one implicit-Euler step of 1 s
+(the velocity is the slip; no cut-backs, since the loads are the same at any time). In
+Pa and m it diverged at Newton's second iteration whatever c_normal and c_tangential
+were (1 to 1.5e14), on tet4, tet10 and hex8, with MUMPS or SuperLU, NEWTON or PJFNK,
+automatic scaling or not, ramped or not; MOOSE's own 3D frictional test
+(`frictional-mortar-3d-action.i`) diverged the same way once its moduli were scaled to
+steel's, so its friction law holds constants sized for engineering units. Written in mm,
+MPa and N (the mesh scaled by a `TransformGenerator`, moduli, tractions and pressures in
+MPa, prescribed displacements in mm, c in MPa/mm; forces stay in N), the same stack
+converged in seven iterations; `moose.json` records the scale and the reader takes it
+back off (coordinates, displacements, stresses, multipliers). Penalty friction
+(`mortar_penalty`) chattered instead and is not used. Frictional contact in a study
+solving heat beside the structure is refused for now (the heat isn't scaled). The
+reader gives `contact_shear` from the two tangential multipliers and sticking where it
+is below 99 % of μ p. Benchmarks: the sliding cap (`test_contact.py`
+`test_sliding_friction_obeys_coulomb`) 0.2999 on tet4 (12 s; 0.3003 on tet10 in 6 min;
+CalculiX 0.3000), `test_contact_results.py` `test_a_sliding_block_slides_everywhere`
+(none sticking, slip 8.3 µm of the 10 µm drag) and `test_a_pressed_block_sticks` (μ 2,
+dragged 0.3 µm: 28.41 N along and −556.0 N normal against CalculiX's tie on the same mesh,
+28.39 and −555.2, all of it sticking).

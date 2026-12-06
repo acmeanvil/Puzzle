@@ -84,7 +84,7 @@ def _stack_carries_pa(tmp_path, solver, recipe=None):
         assert np.mean(p.values) == pytest.approx(PRESSURE, rel=0.02)
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 def test_a_sliding_block_slides_everywhere(tmp_path, solver):
     mu = 0.3
     zero = Quantity(value=0, unit="m")
@@ -96,7 +96,7 @@ def test_a_sliding_block_slides_everywhere(tmp_path, solver):
     ]  # fmt: skip
     contact = Contact(name="Interface", type="frictional", friction=mu, source="Cap/Bottom",
                       target="Base/Top")  # fmt: skip
-    order, overhang = (1, 0.002) if solver == "code_aster" else (2, 0.0)
+    order, overhang = {"code_aster": (1, 0.002), "moose": (1, 0.0)}.get(solver, (2, 0.0))
     run, comp = _run(tmp_path, solver, contact, features, overhang=overhang, order=order)
     step = run.results.steps[-1]
     [r] = contact_results(step, comp, run.mesh)
@@ -107,6 +107,41 @@ def test_a_sliding_block_slides_everywhere(tmp_path, solver):
     assert r.tangential_force / r.normal_force == pytest.approx(mu, rel=0.02)
     assert r.sticking_share < 0.02 and (status[status > 0] == 1).mean() > 0.95
     assert r.max_sliding == pytest.approx(10e-6, rel=0.2)
+
+
+@over("moose")
+def test_a_pressed_block_sticks(tmp_path, solver):
+    """Friction well above what the drag needs (mu 2, pressed 1 um and dragged 0.3 um):
+    no node slips, so the cap carries what a bonded interface carries (CalculiX's tie on
+    the same mesh), and every closed node sticks. Measured 2026-12-06 on tet4: 28.41 N
+    along and −556.0 N normal against the tie's 28.39 and −555.2, all of it sticking."""
+    from puzzle.results.query import total
+
+    zero = Quantity(value=0, unit="m")
+    features = [
+        Feature(type="fixed", selection="Base/Bottom"),
+        Feature(type="displacement", selection="Base/SymY", values={"y": zero}),
+        Feature(type="displacement", selection="Cap/Top", values={
+            "x": Quantity(value=0.3, unit="um"), "y": zero, "z": Quantity(value=-1, unit="um")}),
+    ]  # fmt: skip
+    stuck = Contact(name="Interface", type="frictional", friction=2.0, source="Cap/Bottom",
+                    target="Base/Top")  # fmt: skip
+    (tmp_path / "stuck").mkdir()
+    run, comp = _run(tmp_path / "stuck", solver, stuck, features, order=1)
+    [r] = contact_results(run.results.steps[-1], comp, run.mesh)
+    fx, _, fz = total(run.results, run.mesh, "reaction_force", "Cap/Top")["total"]
+    bonded = Contact(name="Interface", type="bonded", meshing="nonconformal",
+                     source="Cap/Bottom", target="Base/Top")  # fmt: skip
+    (tmp_path / "bonded").mkdir()
+    tied, _ = _run(tmp_path / "bonded", "calculix", bonded, features, order=1)
+    bx, _, bz = total(tied.results, tied.mesh, "reaction_force", "Cap/Top")["total"]
+    print(
+        f"{solver}: {fx:.4g}/{fz:.4g} N, CalculiX's tie {bx:.4g}/{bz:.4g} N; sticking "
+        f"{r.sticking_share:.3f}, shear/normal {r.tangential_force / r.normal_force:.3f}"
+    )
+    assert fx == pytest.approx(bx, rel=0.02) and fz == pytest.approx(bz, rel=0.02)
+    assert abs(fx) > 0.02 * abs(fz)  # really dragged
+    assert r.sticking_share > 0.95
 
 
 @over("calculix")

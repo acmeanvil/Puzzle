@@ -167,7 +167,7 @@ Solve steps per job: 1.
 | --- | --- |
 | features | convection, displacement, electric_potential, fixed, force, ground, heat_flux, pressure, temperature |
 | planned physics | solid_mechanics: modal, transient |
-| contacts | bonded_conformal, frictionless |
+| contacts | bonded_conformal, frictional, frictionless |
 | couplings | joule_heating, thermal_expansion |
 | dimensions | 3d |
 | time schemes | backward_euler, bdf2, crank_nicolson |

@@ -39,29 +39,44 @@ def _bodies(variables, count: int, known) -> tuple[np.ndarray, np.ndarray] | Non
     return body, known["body"]
 
 
-def _contacts(fields: dict, contacts: list[dict], data: dict, k: int, ids, known) -> None:
-    """Each mortar contact's normal multiplier (its contact pressure, Pa) on its source
-    nodes, all contacts in one `contact_pressure` field, and the status from it (closed
-    where pressed: sliding, as a frictionless contact does). The gap is Puzzle's own,
-    from the deformed geometry (`post.contact.finish`)."""
-    rows_ids, pressure = [], []
+def _contacts(fields: dict, contacts: list[dict], data: dict, k: int, ids, known,
+              stress: float = 1.0) -> None:  # fmt: skip
+    """Each mortar contact's normal multiplier (its contact pressure, Pa; written in
+    units of `stress` per Pa) on its source nodes, all contacts in one
+    `contact_pressure` field, and the status from it: closed where pressed, sliding as
+    a frictionless contact does; a frictional one's tangential multipliers (two in 3D)
+    are its `contact_shear`, sticking below `post.contact.STICK` of mu p. The gap and
+    slip are Puzzle's own, from the deformed geometry (`post.contact.finish`)."""
+    from puzzle.post.contact import STICK
+
+    rows_ids, pressure, shear, mus = [], [], [], []
+    where = {int(n): i for i, n in enumerate(ids)}
     for c in contacts:
         lm = data.get(f"{c['name']}_normal_lm")
         if lm is None:
             continue
         nodes = known[f"contact_{c['name']}"]
-        where = {int(n): i for i, n in enumerate(ids)}
         rows = [where[int(n)] for n in nodes if int(n) in where]
         rows_ids.append(ids[rows])
-        pressure.append(lm[k][rows])
+        pressure.append(lm[k][rows] / stress)
+        t1 = data.get(f"{c['name']}_tangential_lm")
+        t2 = data.get(f"{c['name']}_tangential_3d_lm")
+        tau = np.hypot(t1[k][rows] if t1 is not None else 0.0,
+                       t2[k][rows] if t2 is not None else 0.0) / stress  # fmt: skip
+        shear.append(np.broadcast_to(tau, (len(rows),)))
+        mus.append(np.full(len(rows), float(c.get("friction") or 0.0)))
     if not rows_ids:
         return
     node_ids = np.concatenate(rows_ids)
-    p = np.concatenate(pressure)
     node_ids, first = np.unique(node_ids, return_index=True)
-    p = p[first]
-    status = (p > 0).astype(float)
-    for name, values in (("contact_pressure", np.maximum(p, 0.0)), ("contact_status", status)):
+    p = np.concatenate(pressure)[first]
+    tau = np.concatenate(shear)[first]
+    mu = np.concatenate(mus)[first]
+    status = np.where(p > 0, np.where((mu > 0) & (tau < STICK * mu * p), 2.0, 1.0), 0.0)
+    out = [("contact_pressure", np.maximum(p, 0.0)), ("contact_status", status)]
+    if (mu > 0).any():
+        out.append(("contact_shear", tau))
+    for name, values in out:
         fields[name] = Field(name, "node", [""], node_ids, values[:, None])
 
 
@@ -75,7 +90,10 @@ def read(workdir: Path) -> Results:
     known = np.load(workdir / "nodes.npz")
     with netcdf_file(str(path), "r", mmap=False) as f:
         v = f.variables
-        points = np.column_stack([np.asarray(v[f"coord{a}"][:], float) for a in "xyz"])
+        # written in mm and MPa under friction (`inputfile.MM`, `MPA`); forces in N either way
+        scale = info.get("scale", {})
+        length, stress = float(scale.get("length", 1.0)), float(scale.get("stress", 1.0))
+        points = np.column_stack([np.asarray(v[f"coord{a}"][:], float) for a in "xyz"]) / length
         times = np.asarray(v["time_whole"][:], float)
         nodal = {name: i for i, name in enumerate(_names(v, "name_nod_var"), start=1)}
         data = {name: np.asarray(v[f"vals_nod_var{i}"][:], float) for name, i in nodal.items()}
@@ -89,13 +107,14 @@ def read(workdir: Path) -> Results:
             continue
         fields: dict[str, Field] = {}
 
-        for prefix, key in (("disp", "displacement"), ("force", "reaction_force")):
+        for prefix, key, unit in (("disp", "displacement", length),
+                                  ("force", "reaction_force", 1.0)):  # fmt: skip
             names = [f"{prefix}_{a}" for a in "xyz"]
             if all(n in data for n in names):
-                values = np.column_stack([data[n][k] for n in names])
+                values = np.column_stack([data[n][k] for n in names]) / unit
                 fields[key] = Field(key, "node", ["x", "y", "z"], ids, values)
         if all(f"stress_{c}" in data for c in STRESS):
-            values = np.column_stack([data[f"stress_{c}"][k] for c in STRESS])
+            values = np.column_stack([data[f"stress_{c}"][k] for c in STRESS]) / stress
             fields["stress"] = Field("stress", "node", ["xx", "yy", "zz", "xy", "yz", "zx"],
                                      ids, values)  # fmt: skip
         if "potential" in data:  # electric currents (ADR 0111 step 4)
@@ -104,6 +123,6 @@ def read(workdir: Path) -> Results:
         if "temperature" in data:
             fields["temperature"] = Field("temperature", "node", [""], ids,
                                           data["temperature"][k][:, None])  # fmt: skip
-        _contacts(fields, info.get("contacts", []), data, k, ids, known)
+        _contacts(fields, info.get("contacts", []), data, k, ids, known, stress)
         steps.append(StepResult(1, kind, 1.0 if steady else float(t), fields=fields))
     return Results("moose", steps)

@@ -43,11 +43,17 @@ SCHEMES = {"backward_euler": "implicit-euler", "bdf2": "bdf2", "crank_nicolson":
 STRESS = ("xx", "yy", "zz", "xy", "yz", "xz")
 # mortar contact, its multiplier the pressure, on tet4/tet10/hex8/hex20/hex27 (ADR 0111
 # step 4: test_press_fit.py, test_hertz.py, test_contact_results.py)
-CONTACTS = frozenset({"bonded_conformal", "frictionless"})
+CONTACTS = frozenset({"bonded_conformal", "frictionless", "frictional"})
 GAP_SCALE = 1.0  # m: GapFluxModelSimple's min_gap, so its conductivity / gap is h
 # a face is closed where the contact pressure passes this × the stiffest E (200 Pa on
 # steel): an open gap's multiplier scatters below 1 Pa
 CLOSED = 1e-9
+# MOOSE's mortar friction holds constants sized for engineering units: steel in Pa and m
+# diverged at Newton's second iteration whatever c was (as did MOOSE's own 3D frictional
+# test with its moduli scaled to steel's), and converged in seven in mm and MPa. A study
+# with frictional contact writes the structure so (forces stay in N: MPa mm² = N) and
+# the reader scales back (`moose.json` "scale").
+MM, MPA = 1e3, 1e-6
 
 
 def _number(x: float) -> str:
@@ -157,6 +163,15 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
             raise InputError(f"MOOSE writes {f.type} without an amplitude or local axes so far",
                              code="unsupported")  # fmt: skip
     touching = _touching(comp) if "solid_mechanics" in solved else []
+    friction = any(c.type == "frictional" for c in touching)
+    if friction and len(solved) > 1:
+        raise InputError(
+            "MOOSE solves frictional contact in a study of the structure alone so far (it is "
+            "written in mm and MPa, the heat isn't): solve the heat in its own study and "
+            "transfer the temperature, or run this study on CalculiX",
+            code="unsupported",
+        )
+    length, stress = (MM, MPA) if friction else (1.0, 1.0)
     # heat across an interface at h (ADR 0111): any contact with a conductance
     conducting = [c for c in comp.contacts if c.conducts and c.thread is None
                   ] if "heat_transfer" in solved else []  # fmt: skip
@@ -201,6 +216,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
 
     inp = Input()
     inp["Mesh"].block("file", type="FileMeshGenerator", file="mesh.msh")
+    if length != 1.0:
+        inp["Mesh"].block("scaled", type="TransformGenerator", input="file", transform="SCALE",
+                          vector_value=f"'{length} {length} {length}'")  # fmt: skip
     order = _order(mesh)
     large = False
     bodies_only = [names[s] for s in bodies] if (touching or conducting) else None
@@ -216,13 +234,15 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         _currents(inp, project, comp, own, names, order, joule=joule)
     if "solid_mechanics" in solved:
         large = _solid(inp, project, comp, step, [f for f in features if f.type in SOLID],
-                       mesh, names, order, thermal=coupled)  # fmt: skip
-        _contacts(inp, project, comp, touching, mesh, names)
+                       mesh, names, order, thermal=coupled, length=length,
+                       stress=stress)  # fmt: skip
+        _contacts(inp, project, comp, touching, mesh, names, stress / length)
     stiffest = max((_properties(project.get(a.material, Material)).get("youngs_modulus", 0.0)
                     for a in comp.materials), default=0.0)  # fmt: skip
     _gap_heat(inp, conducting, touching, names, order, displaced=large,
               closed_above=CLOSED * stiffest)  # fmt: skip
-    _executioner(inp["Executioner"], step, large or bool(touching), contact=bool(touching))
+    _executioner(inp["Executioner"], step, large or bool(touching), contact=bool(touching),
+                 friction=friction)  # fmt: skip
     inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
     (workdir / f"{JOB}.i").write_text(inp.text(), encoding="utf-8", newline="\n")
     run = ["set -e"]
@@ -231,8 +251,11 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     (workdir / "run.sh").write_text("\n".join(run) + "\n", encoding="utf-8", newline="\n")
     (workdir / "moose.json").write_text(
         json.dumps({"physics": sorted(solved), "step": step.type,
+                    "scale": {"length": length, "stress": stress},
                     # each contact's multipliers, read back on its source's nodes
-                    "contacts": [{"name": f"c{i}", "friction": c.type == "frictional",
+                    "contacts": [{"name": f"c{i}",
+                                  "friction": float(c.friction or 0.0)
+                                  if c.type == "frictional" else 0.0,
                                   "source": names[c.source]}
                                  for i, c in enumerate(touching, start=1)]}),
         encoding="utf-8",
@@ -240,11 +263,17 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     return workdir / "run.sh"
 
 
-def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False) -> None:
+def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
+                 friction: bool = False) -> None:  # fmt: skip
     """Steady, or Transient (heat alone: a structure is quasi-static). Contact: Newton
-    without a line search, which fights the complementarity's kinks."""
+    without a line search, which fights the complementarity's kinks. Friction: MOOSE's
+    mortar friction reads the slip velocity, which a Steady executioner refuses, so a
+    static step is one pseudo-time step of 1 s (the velocity is then the slip)."""
     transient = step.type == "transient"
-    ex.set(type="Transient" if transient else "Steady")
+    ex.set(type="Transient" if transient or friction else "Steady")
+    if friction and not transient:
+        # no cut-backs: the loads are the same at any time, so a smaller step is no easier
+        ex.set(scheme="implicit-euler", dt=1.0, end_time=1.0, num_steps=1, dtmin=1.0)
     if transient:
         dt, end, _n = time_settings(step)
         scheme = step.settings.get("time_scheme", "backward_euler")
@@ -262,9 +291,10 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False) -> None:
 
 
 def _solid(inp: Input, project, comp, step, features, mesh, names, order,
-           thermal: bool = False) -> bool:  # fmt: skip
+           thermal: bool = False, length: float = 1.0, stress: float = 1.0) -> bool:  # fmt: skip
     """The structure; `thermal`: its strain less alpha (T - T_ref) from the temperature
-    solved beside it (ADR 0111 step 4, thermal expansion). True when nonlinear."""
+    solved beside it (ADR 0111 step 4, thermal expansion). `length` and `stress`: the
+    units written per metre and per pascal (`MM`, `MPA`). True when nonlinear."""
     if step.type != "stationary":
         raise InputError(f"MOOSE writes static structural steps so far, not {step.type}",
                          code="unsupported")  # fmt: skip
@@ -294,7 +324,8 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
         p = _properties(m)
         e, nu = _need(m, p, "youngs_modulus", "poissons_ratio")
         materials.block(f"elasticity{i}", type="ComputeIsotropicElasticityTensor",
-                        block=names[a.selection], youngs_modulus=e, poissons_ratio=nu)  # fmt: skip
+                        block=names[a.selection], youngs_modulus=e * stress,
+                        poissons_ratio=nu)  # fmt: skip
         materials.block(f"stress{i}", type="ComputeFiniteStrainElasticStress" if large
                         else "ComputeLinearElasticStress", block=names[a.selection])  # fmt: skip
         if thermal:  # alpha is Puzzle's secant coefficient from the reference temperature
@@ -314,20 +345,20 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
             for a in axes:
                 if a in f.values:
                     bcs.block(f"bc{k}_{a}", type="DirichletBC", variable=f"disp_{a}",
-                              boundary=where, value=f.values[a].to_si())  # fmt: skip
+                              boundary=where, value=f.values[a].to_si() * length)  # fmt: skip
         elif f.type == "force":  # spread as a traction over the face's area
             area = surface_area(mesh.groups[f.selection], mesh)
             for a in axes:
                 value = f.values[a].to_si() if a in f.values else 0.0
                 if value:
                     bcs.block(f"bc{k}_{a}", type="NeumannBC", variable=f"disp_{a}",
-                              boundary=where, value=value / area)  # fmt: skip
+                              boundary=where, value=value / area * stress)  # fmt: skip
     pressures = [(k, f) for k, f in enumerate(features, start=1) if f.type == "pressure"]
     if pressures:  # the Pressure action: one BC per displacement, against the outward normal
         bcs.section("Pressure")
         for k, f in pressures:
-            bcs.block(f"p{k}", boundary=names[f.selection], factor=f.values["p"].to_si(),
-                      use_displaced_mesh=large)  # fmt: skip
+            bcs.block(f"p{k}", boundary=names[f.selection],
+                      factor=f.values["p"].to_si() * stress, use_displaced_mesh=large)  # fmt: skip
         bcs.close()
     return large
 
@@ -339,13 +370,14 @@ def _touching(comp) -> list:
             and c.thread is None]  # fmt: skip
 
 
-def _contacts(inp: Input, project, comp, touching, mesh, names) -> None:
+def _contacts(inp: Input, project, comp, touching, mesh, names, scale: float = 1.0) -> None:
     """Mortar contact (ADR 0111 step 4) on first- and second-order tetrahedra and
     hexahedra (the press fit and the stack on each): the source face secondary, the
     target primary; the normal Lagrange multiplier is the contact pressure at the
     source's nodes, read back as `contact_pressure`. The complementarity's scale
     c_normal turns a gap into a pressure: E over the source face's element size, so both
-    terms are alike."""
+    terms are alike (`scale`: Pa/m to the units written). Friction: Coulomb's with the
+    same scale on the slip."""
     if not touching:
         return
     from puzzle.contact_check import nonconforming, surface
@@ -363,8 +395,8 @@ def _contacts(inp: Input, project, comp, touching, mesh, names) -> None:
                 "the mesh recipe's element order to 1 (and refine the contact), or run the "
                 "study on CalculiX", code="unsupported", details=line)  # fmt: skip
 
-    stiffest = max(_properties(project.get(a.material, Material)).get("youngs_modulus", 0.0)
-                   for a in comp.materials)  # fmt: skip
+    stiffest = scale * max(_properties(project.get(a.material, Material)).get("youngs_modulus",
+                           0.0) for a in comp.materials)  # fmt: skip
     block = inp["Contact"]
     for i, c in enumerate(touching, start=1):
         face = surface(mesh, c.source)
