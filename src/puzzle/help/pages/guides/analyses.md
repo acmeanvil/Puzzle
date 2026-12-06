@@ -136,6 +136,25 @@ heat a conductor by the current through it: the physics Electric currents (an el
 potential and a ground on faces, the rest insulated) with heat transfer and the Joule
 heating coupling. Elmer needs each material's density for it.
 
+<!-- key: form:couplings -->
+## How to solve two physics together (couplings)
+
+1. Select the component.
+2. Model → Physics and loads → Couplings… (or right-click the component's Couplings
+   folder, which shows once it has two physics).
+3. Tick the couplings to solve together: thermal expansion (heat transfer → solid
+   mechanics), Joule heating (electric currents → heat transfer). Each says which
+   solvers solve it together. A physics a coupling needs is added if the component
+   lacks it; give it its loads afterwards.
+4. OK makes the change in one step: one undo takes it back.
+
+In the schematic, a component with two or more physics shows each as a node, with a
+socket for each coupling they allow. Drag from the driving physics' socket (heat
+transfer's Thermal expansion) to the other's to couple them; right-click the coloured
+wire, Stop solving them together, to remove it. Couplings that no solver solves
+together yet (electromagnetic force, non-isothermal flow) aren't offered: pass the field
+on with a transfer instead.
+
 ## Options worth knowing
 
 - 2D models (plane stress, plane strain, axisymmetric about Y) run the same analyses on

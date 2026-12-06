@@ -1,11 +1,12 @@
-"""A schematic of 55 nodes for the review's measurements (ADR 0090 package 13).
+"""A schematic of 57 nodes for the review's measurements (ADR 0090 package 13).
 
-The cantilever example (12 nodes) with a run stored for each of its three studies (3
-results nodes), then ten chains of four operators on the Tip load run: a Number (the
-limit), a Result summary (the largest deformation), a Check of one against the other
-and a Formula of the summary: 40 operator nodes, 55 in all. Runs are stored as a solve
-stores them (a two-tet mesh with a displacement field) under each study's run key now,
-so every study is up to date until the model changes.
+The cantilever example (14 nodes: since ADR 0111 its heat and structure physics are
+nodes too) with a run stored for each of its three studies (3 results nodes), then ten
+chains of four operators on the Tip load run: a Number (the limit), a Result summary
+(the largest deformation), a Check of one against the other and a Formula of the
+summary: 40 operator nodes, 57 in all (55 when the review measured it). Runs are stored
+as a solve stores them (a two-tet mesh with a displacement field) under each study's
+run key now, so every study is up to date until the model changes.
 """
 
 from __future__ import annotations

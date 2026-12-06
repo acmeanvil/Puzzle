@@ -95,8 +95,10 @@ def test_use_wires_show_sharing_with_a_count(bracket):
     assert users == {"Thermal", "Static", "Modal"}
     assert comp.used_by == 3
     into = [w for w in s.wires if w.kind == "use" and w.target == comp.id]
-    # and its loads and supports, nodes of their own (ADR 0071 decision 8)
-    assert {s.nodes[w.source].kind for w in into} == {"geometry", "mesh", "material", "feature"}
+    # and its loads and supports, nodes of their own (ADR 0071 decision 8), and its two
+    # physics (ADR 0111: couplings are wires between them)
+    assert {s.nodes[w.source].kind for w in into} == {"geometry", "mesh", "material", "feature",
+                                                     "physics"}  # fmt: skip
     study_in = next(w for w in s.wires if w.kind == "use" and s.nodes[w.target].kind == "study")
     assert study_in.target_port == "component"
     assert any("used by Modal, Static, Thermal" in line for line in s.flow_lines())

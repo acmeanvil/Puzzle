@@ -1330,6 +1330,11 @@ class SchematicPanel(QWidget):
             if nid == node.id:
                 continue
             target = item.node
+            if source.kind == "physics":  # ADR 0111: only its partner's coupling socket
+                found = target.port(port) if target.kind == "physics" else None
+                if found is not None and found.side == "in" and target.object == source.object:
+                    out[nid] = {port}
+                continue
             if target.kind == "operator" and given is not None:
                 op = project.objects.get(UUID(target.object))
                 if op is not None:
@@ -1412,6 +1417,9 @@ class SchematicPanel(QWidget):
             return
         source, port = unfold(item.node, port)  # a folded cluster: its member's port
         into, key = unfold(target.node, target.input_near(point))
+        if source.kind == "physics" or into.kind == "physics":  # ADR 0111: a coupling
+            self.couple(source, into)
+            return
         if into.kind == "operator":  # ADR 0062: into one of its inputs
             self.wire_operator(source, port, into, key)
             return
@@ -1425,6 +1433,23 @@ class SchematicPanel(QWidget):
             self.make_transfer(source, port, into)
             return
         self.link(source, into)  # any other reference (ADR 0071 decision 8)
+
+    def couple(self, source: sch.Node, target: sch.Node):
+        """A wire from one physics node to another: the coupling between them added, as
+        the Couplings form would; anything else says why not and changes nothing."""
+        from puzzle.schematic import links
+
+        if source.kind != "physics" or target.kind != "physics":
+            self.window.statusBar().showMessage(
+                "A physics node joins another physics of its component, to solve them "
+                "together", 8000)  # fmt: skip
+            return None
+        cmds, why = links.coupling_wire(self.window.session.project, source.object,
+                                        source.path, target.object, target.path)  # fmt: skip
+        if not cmds:
+            self.window.statusBar().showMessage(why[:1].upper() + why[1:], 8000)
+            return None
+        return self.window.submit_batch(cmds) if len(cmds) > 1 else self.window.submit(cmds[0])
 
     def study_from(self, component: sch.Node):
         """A wire dragged out of a component onto the empty canvas: the New study form
@@ -1661,11 +1686,12 @@ class SchematicPanel(QWidget):
         from puzzle.schematic import links
 
         menu = QMenu(self.canvas)
-        if a.kind == "feature":  # a load's wire into its component: the load itself
+        if a.kind in ("feature", "physics"):  # a load's (a physics') wire: the thing itself
             from puzzle.gui.menus import remove
 
             comp = self.window.session.project.objects.get(_uuid_of(a.object))
-            action = menu.addAction(f"Remove {a.label}")
+            what = a.label if a.kind == "feature" else f"the physics {a.label.lower()}"
+            action = menu.addAction(f"Remove {what}")
             action.triggered.connect(lambda: remove(self.window, comp, a.path))
             if at is not None:
                 menu.exec(at)
@@ -2100,14 +2126,15 @@ class SchematicPanel(QWidget):
             return ("run", node.object)
         if node.kind == "group":
             return ("group", node.object)
-        if node.kind == "feature":  # a load or support: its own item in the tree
-            return ("feature", node.object, node.path)
+        if node.kind in ("feature", "physics"):  # its own item in the tree
+            return (node.kind, node.object, node.path)
         return ("derived" if node.kind == "result" else "object", node.object)
 
     def open_node(self, node: sch.Node) -> None:
         """A double-click: open it where it is edited."""
         w = self.window
-        kind, obj = self._tree_key(node)
+        key = self._tree_key(node)
+        kind, obj = key[:2]
         target = self.schematic.nodes.get(node.id)
         if node.kind == "file" and target is not None:
             node = next((self.schematic.nodes[x.target] for x in self.schematic.wires
@@ -2128,7 +2155,7 @@ class SchematicPanel(QWidget):
             w.plots.show_operator(w.session.project.objects.get(UUID(obj)))
         else:
             w.left_tabs.setCurrentIndex(0)
-            w.select_in_tree((kind, obj))
+            w.select_in_tree(key)
 
     def menu_for(self, node: sch.Node, at) -> None:
         """The tree's own menu for the node's object, so every action there is here."""

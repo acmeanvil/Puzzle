@@ -196,6 +196,7 @@ COMPONENT_FOLDERS = (
     ("geometry", "Geometry", ("part", "shell", "beam")),
     ("materials", "Material assignments", ("assignment",)),
     ("fasteners", "Fasteners", ("connector", "weld")),
+    ("couplings", "Couplings", ("coupling",)),  # ADR 0111: shown with two physics or more
 )
 PHYSICS_FOLDERS = (
     ("contacts", "Contacts", ("contact",)),
@@ -617,7 +618,12 @@ class ModelTree(QTreeWidget):
 
                     mark(s_item, True, "its bodies are hidden in the view")
         elif isinstance(obj, Component):
-            folders = {k: self._folder(item, oid, oid, k) for k, *_ in COMPONENT_FOLDERS}
+            folders = {k: self._folder(item, oid, oid, k) for k, *_ in COMPONENT_FOLDERS
+                       if k != "couplings" or len(obj.physics) > 1 or obj.couplings}  # fmt: skip
+            for i, name in enumerate(obj.couplings):  # ADR 0111
+                self._add(folders["couplings"], label(name),
+                          Node("coupling", oid, f"couplings.{i}", label(name),
+                               f"coupling:{name}"))  # fmt: skip
             for i, p in enumerate(obj.parts):
                 text = f"Part {p.name}: {names.get(str(p.geometry), '?')}"
                 part_item = self._add(folders["geometry"], text,

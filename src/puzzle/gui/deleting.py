@@ -17,7 +17,7 @@ from puzzle.commands.model import Delete, Edit, EditOp
 
 # Items inside an object that a remove op takes away.
 INNER = ("feature", "assignment", "contact", "part", "connector", "beam_section",
-         "shell_section", "physics", "selection", "operation", "step")  # fmt: skip
+         "shell_section", "physics", "selection", "operation", "step", "coupling")  # fmt: skip
 OBJECTS = ("object", "derived", "probe")
 
 

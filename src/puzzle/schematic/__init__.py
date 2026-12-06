@@ -100,6 +100,7 @@ KIND_WORDS = {
     "bolt_type": "Bolt type",
     "construction": "Construction",
     "probe": "Result tool",
+    "physics": "Physics",  # a component's, when it has two or more (ADR 0111)
 }
 # What flows along a data wire, for its colour (as Blender colours sockets by type).
 FLOWS = ("temperature", "displacement", "stress", "pressure", "velocity", "other")
@@ -459,6 +460,7 @@ def build(
                         subtitle=" · ".join(p.name for p in c.parts), rows=rows,
                         badge=_joints(c)))  # fmt: skip
         in_features = _feature_nodes(c, node, out, use)  # ADR 0071: loads and supports
+        _physics_nodes(c, node, out)  # ADR 0111: couplings as wires between them
         for ref in c.dependencies():
             if ref not in in_features:  # a load's own references go to its node
                 use(str(ref), str(c.id))
@@ -1175,6 +1177,42 @@ def _feature_nodes(comp: Component, node: Node, out: Schematic, use) -> set:
                     use(str(ref), feat.id)
                     held.add(ref)
     return {UUID(r) if not isinstance(r, UUID) else r for r in held} - {UUID(o) for o in others}
+
+
+def physics_id(comp: Component, physics: str) -> str:
+    return f"physics:{comp.id}:{physics}"
+
+
+def _physics_nodes(comp: Component, node: Node, out: Schematic) -> None:
+    """A component with two or more physics shows each as a node wired into it, with a
+    socket for every coupling its physics allow (ADR 0111): out on the physics that
+    drives, in on the one driven; a coupling the component holds is a data wire between
+    them, coloured by what passes, and drawing one between the sockets adds it."""
+    from puzzle.couplings import CARRIES
+    from puzzle.model.schema import COUPLED_PHYSICS
+
+    if len(comp.physics) < 2:
+        return
+    present = {ph.type for ph in comp.physics}
+    for i, ph in enumerate(comp.physics):
+        made = Node(physics_id(comp, ph.type), "physics", MODELS, words(ph.type),
+                    subtitle=comp.name, object=str(comp.id), path=f"physics.{i}")  # fmt: skip
+        made.state = node.state
+        for name, (first, second) in COUPLED_PHYSICS.items():
+            if {first, second} <= present and ph.type in (first, second):
+                side = "out" if ph.type == first else "in"
+                other = words(second if side == "out" else first).lower()
+                made.ports.append(Port(f"coupling:{name}", words(name), side, CARRIES[name],
+                                       help=f"{words(name)}: {'to' if side == 'out' else 'from'}"
+                                       f" {other}, solved together"))  # fmt: skip
+        out.nodes[made.id] = made
+        out.wires.append(Wire(made.id, node.id, "use"))
+    for name in comp.couplings:
+        first, second = COUPLED_PHYSICS[name]
+        if {first, second} <= present:
+            key = f"coupling:{name}"
+            out.wires.append(Wire(physics_id(comp, first), physics_id(comp, second), "data",
+                                  key, key, words(name), CARRIES[name], str(comp.id)))  # fmt: skip
 
 
 def _uuids(data) -> list[str]:

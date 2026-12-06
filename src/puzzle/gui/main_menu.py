@@ -592,6 +592,10 @@ def _model(window, menu: QMenu) -> None:
     features = _sub(loads, MENU_TITLE)
     physics.aboutToShow.connect(lambda: _fill_physics(window, physics))
     features.aboutToShow.connect(lambda: _fill_features(window, features))
+    from puzzle.gui.couplings import edit_couplings
+
+    _add(loads, "Couplings…", _with_component(window, lambda c: edit_couplings(window, c)),
+         "Physics solved together in one run: thermal expansion, Joule heating")  # fmt: skip
 
     from puzzle.gui.symmetry_dialog import (
         add_plane,

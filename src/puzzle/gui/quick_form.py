@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -50,7 +51,7 @@ from puzzle.gui.theme import role
 class Ask:
     key: str
     label: str
-    kind: str = "choice"  # "choice", "text", "multiline" or "folder"
+    kind: str = "choice"  # "choice", "text", "multiline", "folder" or "tick" (a bool)
     choices: list | Callable[[dict], list] = field(default_factory=list)
     default: Any = None
     help: str = ""
@@ -123,6 +124,12 @@ class QuickForm(QDialog):
             w.textChanged.connect(lambda: self._changed())
             self.widgets[a.key] = w
             self.form.addRow(a.label, w)
+        elif a.kind == "tick":  # its label beside the box, the box's text the answer
+            w = QCheckBox(a.label)
+            w.setChecked(bool(a.default))
+            w.toggled.connect(lambda _=False: self._changed())
+            self.widgets[a.key] = w
+            self.form.addRow("", w)
         elif a.kind == "folder":
             w = QLineEdit("" if a.default is None else str(a.default))
             w.textChanged.connect(lambda _=None: self._changed())
@@ -174,7 +181,8 @@ class QuickForm(QDialog):
                 if a.shown is not None:
                     visible = bool(a.shown(self.values(all_fields=True)))
                     self.form.setRowVisible(w if a.kind != "folder" else w.parentWidget(), visible)
-                if a.follow is not None and a.key not in self.typed and a.kind != "choice":
+                if a.follow is not None and a.key not in self.typed and a.kind not in (
+                        "choice", "tick"):  # fmt: skip
                     w.setText(a.follow(self.values(all_fields=True)))
         finally:
             self._building = False
@@ -195,6 +203,8 @@ class QuickForm(QDialog):
                 value = w.currentData()
             elif a.kind == "multiline":
                 value = w.toPlainText().strip()
+            elif a.kind == "tick":
+                value = w.isChecked()
             else:
                 value = w.text().strip()
             if all_fields or a.shown is None or a.shown(out | {a.key: value}):
@@ -213,6 +223,8 @@ class QuickForm(QDialog):
             w.setCurrentIndex(index)
         elif self.asks[key].kind == "multiline":
             w.setPlainText(str(value))
+        elif self.asks[key].kind == "tick":
+            w.setChecked(bool(value))
         else:
             self.typed.add(key)
             w.setText(str(value))
@@ -244,12 +256,16 @@ def with_stored(choices: list, value, shown: str | None = None) -> list:
     return [*choices, (label, value)]
 
 
-def ask_form(window, title: str, asks: list[Ask], intro: str = "", check=None) -> dict | None:
-    """The values of a one-dialog form, or None if cancelled (or blocked by `check`)."""
+def ask_form(window, title: str, asks: list[Ask], intro: str = "", check=None,
+             help_key: str = "") -> dict | None:  # fmt: skip
+    """The values of a one-dialog form, or None if cancelled (or blocked by `check`);
+    `help_key` is where F1 in it lands (ADR 0083)."""
     from puzzle.gui.timing import action
 
     with action(f"opening {title}"):  # building it, not the time you spend in it
         dialog = QuickForm(title, asks, intro, check, window)
+    if help_key:
+        dialog.setProperty("help", help_key)
     if not window.run_dialog(dialog):
         return None
     if check is not None and check(dialog.values()):

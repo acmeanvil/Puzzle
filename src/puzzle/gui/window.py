@@ -2369,6 +2369,12 @@ class MainWindow(QMainWindow):
         if obj is None:
             self.properties.show_text({"project": s.project.name} if node.kind == "project" else {})
             return
+        if node.kind == "coupling" and isinstance(obj, Component):  # ADR 0111: in words
+            from puzzle.couplings import describe
+
+            name = obj.couplings[int(node.path.split(".")[1])]
+            self.properties.show_text(describe(obj, name))
+            return
         from puzzle.gui.choices import choices
         from puzzle.model.schema import Operator
 
@@ -3785,11 +3791,12 @@ class MainWindow(QMainWindow):
         reply = QMessageBox.question(self, title, text)
         return reply == QMessageBox.StandardButton.Yes
 
-    def ask_form(self, title: str, asks: list, intro: str = "", check=None) -> dict | None:
+    def ask_form(self, title: str, asks: list, intro: str = "", check=None,
+                 help_key: str = "") -> dict | None:  # fmt: skip
         """Every question an action has, in one dialog (`gui.quick_form`)."""
         from puzzle.gui.quick_form import ask_form
 
-        return ask_form(self, title, asks, intro, check)
+        return ask_form(self, title, asks, intro, check, help_key)
 
     def ask_save_path(self, title: str, default: str, filters: str) -> str | None:
         """Where to save a file (tests replace this)."""

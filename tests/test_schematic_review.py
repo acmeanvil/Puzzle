@@ -78,7 +78,7 @@ def test_a_build_without_evaluating_works_nothing_out(tmp_path, monkeypatch):
     real = ev.outputs
     monkeypatch.setattr(ev, "outputs", lambda ctx, op: calls.append(op.name) or real(ctx, op))
     built = sch.build(s.project, runs, states, root=root, store=store, evaluate=False)
-    assert calls == [] and len(built.nodes) == 55
+    assert calls == [] and len(built.nodes) == 57
     ops = [n for n in built.nodes.values() if n.kind == "operator"]
     assert len(ops) == 40 and all(n.value_state == "working" for n in ops)
     sch.fill(built, sch.values(s.project, store, root=root))  # the worker's half
@@ -373,7 +373,7 @@ def test_a_refresh_at_55_nodes_is_under_100_ms(window, app):
     and 15 ms."""
     w = window
     panel = w.schematic
-    assert len(panel.schematic.nodes) == 55
+    assert len(panel.schematic.nodes) == 57
     store, project = w._store(), w.session.project
     runs = store.runs()
     times = []
@@ -467,7 +467,7 @@ def test_several_selected_go_with_one_delete_and_one_undo(window, app):
         o.name for o in w.session.project.of_type(Operator)
     }
     panel.key((Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier))
-    assert len(panel.selection()) == 55
+    assert len(panel.selection()) == 57
 
 
 def test_ctrl_c_and_ctrl_v_paste_a_chain_beside_it(window, app):

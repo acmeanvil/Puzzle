@@ -65,6 +65,7 @@ VALUES = {
     "rbf": "Radial basis functions",
     # ADR 0085: the explicit step and its precision
     "explicit": "Explicit dynamics",
+    "non_isothermal_flow": "Non-isothermal flow",  # ADR 0111: a coupling
 }
 
 

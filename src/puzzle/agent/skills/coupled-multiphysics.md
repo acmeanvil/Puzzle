@@ -41,7 +41,13 @@ or a conductor heated by the current through it.
 ## Steps
 
 1. Add the physics to one component and the coupling to its `couplings` (an Edit of
-   the component), in one `submit` batch.
+   the component), in one `submit` batch: `{"command": "edit", "object": "<component>",
+   "ops": [{"op": "append", "path": "physics", "value": {"type": "electric_currents"}},
+   {"op": "set", "path": "couplings", "value": ["thermal_expansion", "joule_heating"]}]}`
+   (`set` replaces the whole list: keep the couplings already there). The user does the
+   same with Model → Physics and loads → Couplings… (tick boxes), or in the schematic by
+   a wire from one physics node's coupling socket to the other's; `schematic` lists the
+   physics as nodes of kind `physics` and each coupling as a data wire between them.
 2. A study with solver `moose` and one `stationary` step with no physics set.
 3. Run it; read `temperature`, `displacement`, `stress`, `electric_potential`,
    `current_density` and `terminal_current` with the result tools.
@@ -50,6 +56,8 @@ or a conductor heated by the current through it.
 
 - Two physics in one step without their coupling: refused (`unsupported`), saying which
   coupling is missing.
+- `electromagnetic_force` and `non_isothermal_flow` are in the schema but no solver
+  solves them together yet: use a transfer (Lorentz force to a structural body force).
 - Reading J at a node where two conductors meet: it is the mean of both sides (the
   normal part is continuous, the tangential part is not); `terminal_current` is exact.
 - Temperature tables: MOOSE takes single values so far (Elmer and FEniCSx take the

@@ -340,6 +340,13 @@ def data_wire_removal(project, wire, owner_id: str, feature_path: str = ""):
         return ([{**edit, "ops": [{"op": "set", "path": f"{feature_path}.values.{key}",
                                    "value": value}]}],
                 f"{key} stops following {q.parameter}")  # fmt: skip
+    if port.startswith("coupling:") and owner.kind == "component":  # ADR 0111
+        name = port.removeprefix("coupling:")
+        if name not in owner.couplings:
+            return [], "that coupling is gone"
+        path = f"couplings.{owner.couplings.index(name)}"
+        return ([{**edit, "ops": [{"op": "remove", "path": path}]}],
+                f"Stop solving them together ({_words(name).lower()})")  # fmt: skip
     if port.startswith("field:"):
         return ([{**edit, "ops": [{"op": "remove", "path": port.removeprefix("field:")}]}],
                 "Stop using the field here")  # fmt: skip
@@ -350,6 +357,33 @@ def data_wire_removal(project, wire, owner_id: str, feature_path: str = ""):
     if owner.kind == "result":
         return [], "a derived result's cases are chosen in its form"
     return [], "remove it where it is set"
+
+
+def coupling_wire(project, source_object: str, source_path: str, target_object: str,
+                  target_path: str) -> tuple[list[dict], str]:  # fmt: skip
+    """A wire drawn from one physics node to another (ADR 0111): (commands, what it
+    does) adding the coupling between them, or ([], why not)."""
+    from puzzle import couplings
+
+    if source_object != target_object:
+        return [], ("a coupling joins two physics of one component; between components "
+                    "or studies, pass the field on with a transfer")  # fmt: skip
+    comp = project.objects.get(parse(source_object))
+    if comp is None:
+        return [], "the component is gone"
+    try:
+        a, b = (comp.physics[int(p.split(".")[1])].type for p in (source_path, target_path))
+    except (IndexError, ValueError):
+        return [], "that physics is gone"
+    name = couplings.between(a, b)
+    if name is None:
+        return [], f"no coupling joins {_words(a).lower()} and {_words(b).lower()}"
+    if name in comp.couplings:
+        return [], f"{_words(a)} and {_words(b).lower()} are already solved together"
+    if not couplings.solvers_for(name):
+        return [], f"no solver solves {_words(name).lower()} together yet: use a transfer"
+    cmds = couplings.commands(comp, [*comp.couplings, name])
+    return cmds, f"Solve {_words(a).lower()} and {_words(b).lower()} together"
 
 
 def source_kinds() -> set[str]:

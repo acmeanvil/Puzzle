@@ -82,6 +82,10 @@ def _folder_menu(window, add, menu, obj, node: Node) -> None:
             add("Add shell thickness…", lambda: add_shell_thickness(window, obj))
     elif node.key == "materials":
         add("Assign material…", lambda: assign_material(window, obj))
+    elif node.key == "couplings":  # ADR 0111
+        from puzzle.gui.couplings import edit_couplings
+
+        add("Couplings…", lambda: edit_couplings(window, obj))
     elif node.key == "fasteners":
         from puzzle.gui.fastener_dialog import add_fastener, fasteners_from_holes
 
@@ -243,6 +247,12 @@ def build_menu(window: MainWindow, node: Node) -> QMenu | None:
         add("Duplicate…", lambda: copy_component(window, obj))
         menu.addSeparator()
         add("Delete", window.delete_selected)
+    elif isinstance(obj, Component) and node.kind == "coupling":  # ADR 0111
+        from puzzle.gui.couplings import edit_couplings
+
+        add("Couplings…", lambda: edit_couplings(window, obj))
+        menu.addSeparator()
+        add("Remove", lambda: remove(window, obj, node.path))
     elif isinstance(obj, Component) and node.kind == "physics":
         index = int(node.path.split(".")[1])
         from puzzle.gui.load_form import MENU_TITLE, fill_menu

@@ -173,7 +173,7 @@ No new study kind. The model already says what is coupled:
 
 Names, never keys; one form per thing made (CLAUDE.md's conventions).
 
-- **Couplings**: Model → Physics → Couplings… and a Couplings folder under the
+- **Couplings**: Model → Physics and loads → Couplings… and a Couplings folder under the
   component: one form listing the couplings its physics allow, tick boxes with each
   one's values. In the schematic a coupling is a wire between two physics of a
   component, drawn and removed through `schematic/links.py`.
@@ -508,3 +508,22 @@ gap's multiplier scatters below 1 Pa), scaled by h0; `test_an_open_interface` ho
 at the whole 80 K drop, and the pressed answers are unchanged (h0 alone 3.5e-9, h0 + a p
 1.4e-5). In a study of heat alone the faces don't move and h0 acts over the whole
 contact on both (held 10 µm apart: CalculiX +7.5e-5, MOOSE +8.0e-5 of q/h0).
+
+**Step 4, the Couplings form and wires (2026-12-05)**: `puzzle/couplings.py` says each
+coupling in the user's words (what it does, the two physics it joins, the solvers whose
+capability matrix claims it) and turns a choice into one Edit, the physics a new
+coupling needs appended in the same batch. Model → Physics and loads → Couplings… is
+one form of tick boxes (`gui/couplings.py`; `QuickForm` gained a `tick` field and
+`ask_form` a `help_key`), offering only couplings some solver solves together
+(the form's intro names electromagnetic force and non-isothermal flow as a transfer's
+work for now). The
+tree shows a Couplings folder under a component with two physics or more, an item per
+coupling (Properties in words, Remove, deleted with the rest). In the schematic a
+component with two physics or more shows each as a node of kind `physics`, wired into
+the component, with a socket for every coupling they allow (out on the driving physics,
+in on the driven); a coupling is a data wire between them coloured by what passes
+(temperature for thermal expansion). Drawing from one socket to the other adds it
+(`links.coupling_wire`), removing the wire takes it away (`links.data_wire_removal`),
+and a wire between components or to a physics no coupling joins says why. The
+cantilever's schematic has two more nodes (the review's 55-node project is now 57).
+`tests/test_couplings.py`.
