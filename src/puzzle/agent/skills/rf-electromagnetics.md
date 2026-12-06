@@ -151,7 +151,9 @@ normalised to each port's mode, and each frequency's port impedances as comment 
 - Expecting one mode when the box has two equal ones: degenerate pairs are reported
   separately, a few kHz apart.
 - A port's direction along the face's long side, or a port face that isn't from one
-  conductor to the other: Palace then puts the resistance in the wrong place.
+  conductor to the other: Palace then puts the resistance in the wrong place. The view
+  draws each port's direction as an arrow across its face, labelled "Port n" in the
+  numbering S uses: a render (where the client has one) shows both at a glance.
 - A port whose R isn't the line's impedance when you want a matched end: S11 then
   measures that mismatch, not the structure. A wave port has no R: it is matched to its
   mode, which is why it suits waveguides and other non-TEM lines.

@@ -136,6 +136,9 @@ FEATURES = {
     "neumann": "equation",
     # electromagnetic waves (ADR 0111): metal walls as walls, open space as an outlet
     "perfect_conductor": "wall", "surface_impedance": "wall", "absorbing_boundary": "outlet",
+    # ports: a lumped port a source across a gap, a wave port where a guide comes in;
+    # Palace's surface current a sheet of current, as a coil's
+    "lumped_port": "voltage", "wave_port": "inlet", "surface_current": "coil",
 }  # fmt: skip
 # Model tree sections (gui/tree.py SECTIONS) -> icon.
 SECTIONS = {

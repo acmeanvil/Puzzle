@@ -685,5 +685,15 @@ quarter waves f_n = (2n−1)v/4l with Q = π(n−½)/ln(1/Γ) for R > Z0, half w
 with Q = πn/ln(1/|Γ|) for R < Z0. Measured at R = 5000 and 1 Ω, three modes each (1 mm
 tets, order 2): f within 2.3e-7, Q within 4.6e-5, Q_ext within 2.8e-6.
 
-Not yet: S-parameters as operator series, port symbols in the view, a wave port's
+Port symbols in the view (2026-12-06, `post/symbols.py` beside ADR 0035's): a port's face
+tinted purple and labelled "Port n · R Ω" or "Port n · mode m" (then " · excited" when it is), n the
+numbering Palace's input and S take (`_port_numbers`: lumped and wave ports together,
+in the order of the features); its direction (a lumped port's, a wave port's E where
+given; a surface current's flow) an arrow across the face from its centre, turned into
+the face's plane, as long as most of the face (`Glyphs.length`) and lifted just off the
+tint, red when excited and a darker purple when not. Labels go through the view's
+marks (`Viewport._symbol_marks`), so they follow the Supports and loads toggle and are
+dropped with the scene. `tests/test_gui_symbols.py`.
+
+Not yet: S-parameters as operator series, a wave port's
 `Target` (modes far from the default ranking) and the adaptive (reduced-order) sweep.

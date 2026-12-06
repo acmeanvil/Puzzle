@@ -105,3 +105,39 @@ def test_a_traction_and_a_body_force_point_along_themselves(window):
     assert len(traction.points) > 1 and np.allclose(traction.directions, [0, 0, -1])
     body = glyphs["Body force on Bar/Body"]
     assert len(body.points) == 1 and np.allclose(body.directions, [[0, 1, 0]])
+
+
+def test_ports_are_numbered_and_point_across_their_faces(window):
+    """ADR 0111: a port's face tinted and labelled in the solver's numbering (lumped and
+    wave together), its direction an arrow along the face, red when excited."""
+    from puzzle.model.schema import Physics
+    from puzzle.post.symbols import PURPLE, RED
+
+    w = window
+    comp = w.session.project.of_type(Component)[0]
+    mesh = w.meshes[str(comp.id)]
+    q = lambda v, unit="": Quantity(value=v, unit=unit)  # noqa: E731
+    comp.physics.append(Physics(type="electromagnetic_waves", features=[
+        Feature(type="perfect_conductor", selection="Bar/Body"),
+        Feature(type="lumped_port", selection="Bar/Root",
+                values={"R": q(75, "ohm"), "excited": q(1), "z": q(1)}),
+        Feature(type="wave_port", selection="Bar/Tip", values={"mode": q(2), "y": q(1)}),
+    ]))  # fmt: skip
+    glyphs = symbols(comp, mesh, lambda s: w._entities_of(comp, s))
+    labels = {g.label: g for g in glyphs if g.label}
+    assert set(labels) == {"Port 1 · 75 Ω · excited", "Port 2 · mode 2"}
+    assert all(g.kind == "tint" and g.colour == PURPLE for g in labels.values())
+    across = {g.feature: g for g in glyphs if g.kind == "across"}
+    root, tip = across["Lumped port on Bar/Root"], across["Wave port on Bar/Tip"]
+    assert root.colour == RED and tip.colour not in (RED, PURPLE)  # darker than its tint
+    assert np.allclose(root.directions, [[0, 0, 1]]) and np.allclose(tip.directions, [[0, 1, 0]])
+    # the label at the face's centre, the arrow centred just off it, across most of it
+    at = labels["Port 1 · 75 Ω · excited"].label_at
+    assert np.linalg.norm(root.points[0] - at) < 0.05 * root.length
+    face = mesh.coords[np.isin(mesh.node_ids, mesh.groups["Bar/Root"].node_ids)]
+    assert 0.6 < root.length / np.ptp(face[:, 2]) < 1.0
+
+    w.viewport.show_symbols(glyphs)
+    assert {"Port 1 · 75 Ω · excited", "Port 2 · mode 2"} <= set(w.viewport.shown["marks"])
+    w.viewport.view_bar.actions_by_name["symbols"].trigger()  # hidden with the symbols
+    assert not {"Port 1 · 75 Ω · excited"} & set(w.viewport.shown["marks"])

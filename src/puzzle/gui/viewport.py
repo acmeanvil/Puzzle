@@ -1007,6 +1007,7 @@ class Viewport(QWidget):
         its face `entities` when it was made after meshing) and picked faces marked."""
         self.result_state, self.probes, self._mark_actors = None, [], []
         self.glyphs, self._glyph_actors, self.pins = [], [], []
+        self._symbol_marks = []
         self._bolt_marks = []
         self._clear_labels()
         self._update_click()
@@ -1478,6 +1479,7 @@ class Viewport(QWidget):
         `post.quantities.catalog`) chooses one of the results the field gives; `clim`
         fixes the colour scale (SI), so several views can share one."""
         self.pins = []  # labels belong to the scene they were made for
+        self._symbol_marks = []  # a port's label too
         self._bolt_marks = []
         steps = [s for s in results.steps if field in s.fields]
         step = steps[step_index] if steps else pick_step(results, field)
@@ -1696,6 +1698,12 @@ class Viewport(QWidget):
         self.shown["symbols"] = (
             [(g.feature, g.kind, len(g.points) or len(g.faces)) for g in self.glyphs] if on else []
         )
+        # labelled symbols (ports, ADR 0111) pin their text through the marks
+        self._symbol_marks = [
+            (np.asarray(g.label_at, float), g.label, _t().marked)
+            for g in self.glyphs if on and g.label and g.label_at is not None
+        ]  # fmt: skip
+        self._draw_marks()
         if self.plotter is None:
             return
         import pyvista as pv
@@ -1736,6 +1744,10 @@ class Viewport(QWidget):
                 starts = g.points - g.directions * size
                 geom = pv.Arrow(tip_length=0.3, tip_radius=0.12, shaft_radius=0.04)
                 factor = size
+            elif g.kind == "across":  # along a face (a port's direction), centred on it
+                factor = g.length or size
+                starts = g.points - g.directions * factor * 0.5
+                geom = pv.Arrow(tip_length=0.25, tip_radius=0.08, shaft_radius=0.025)
             else:  # cones press on the face from outside
                 starts = g.points - g.directions * size * 0.25
                 geom = pv.Cone(direction=(1, 0, 0), height=1.0, radius=0.45, resolution=12)
@@ -2286,6 +2298,7 @@ class Viewport(QWidget):
     def _marks(self) -> list[tuple]:
         marks = list(self._extremes) if self.style["extremes"] and self.result_state else []
         marks += getattr(self, "pins", [])
+        marks += getattr(self, "_symbol_marks", [])
         if self.style.get("bolt_labels", True):
             marks += getattr(self, "_bolt_marks", [])
         unit = lambda p: f" {p['unit']}" if p["unit"] else ""  # noqa: E731

@@ -10,7 +10,12 @@ input: one glyph set per feature, drawn on the feature's faces.
 - heat flux: arrows into the face, orange; temperature and convection: the face tinted;
 - flow: inlet arrows into the face, outlet arrows out of it, green; walls and symmetry
   tinted;
-- electromagnetics and custom equations: the face tinted.
+- electromagnetics and custom equations: the face tinted;
+- ports (ADR 0111): the face tinted purple, labelled "Port n" in the numbering the
+  solver gets (lumped and wave ports together, in the order of the features), with an
+  arrow across the face along the port's direction (a lumped port's, conductor to
+  conductor; a wave port's E where given), red when the port is excited; a surface
+  current's arrow along its flow.
 
 Symbols are sized to the model (a fraction of its diagonal), never to the load: sizes
 by value mislead when loads differ by orders of magnitude. At most `per_face` symbols
@@ -96,6 +101,9 @@ class Glyphs:
     radius: float = 0.0  # a tube's (a fastener's)
     opacity: float = 1.0
     edges: bool = False  # outline a tube or hex (a bolt's) with lines
+    label: str = ""  # text pinned at `label_at` (a port's number)
+    label_at: np.ndarray | None = None
+    length: float = 0.0  # an "across" arrow's (most of its face), else the model's size
 
 
 def _face_samples(mesh: Mesh, faces, per_face: int):
@@ -145,6 +153,7 @@ def symbols(
     from puzzle.labels import label
 
     out: list[Glyphs] = []
+    ports = _port_numbers(component)
     n = -1
     for ph in component.physics:
         for f in ph.features:
@@ -154,7 +163,10 @@ def symbols(
             faces = [e for e in entities_of(f.selection) if e[0] == 2]
             name = f"{label(f.type)} on {f.selection}"
             pts, normals = _face_samples(mesh, faces, per_face)
-            if f.type == "fixed":
+            if f.type in ("lumped_port", "wave_port", "surface_current"):
+                every, normals = _face_samples(mesh, faces, 10**9)  # the face's whole extent
+                out += _port_symbols(f, name, faces, every, normals, project, ports.get(id(f)))
+            elif f.type == "fixed":
                 out.append(Glyphs(name, "cone", BLUE, pts, -normals))
             elif f.type == "displacement":
                 frames = _frames(project, f, pts)
@@ -204,6 +216,66 @@ def symbols(
                 out.append(Glyphs(name, "tint", TINTS.get(f.type, GREY), faces=faces))
     if only is None:
         out += _fastener_symbols(component, mesh, project, skip_bolts)
+    return out
+
+
+PORTS = ("lumped_port", "wave_port")
+
+
+def _port_numbers(component) -> dict:
+    """{id(feature): n}: ports numbered as Palace's input numbers them (ADR 0111), lumped
+    and wave together in the order of the features, per physics."""
+    out = {}
+    for ph in component.physics:
+        k = 0
+        for f in ph.features:
+            if f.type in PORTS:
+                k += 1
+                out[id(f)] = k
+    return out
+
+
+def _darker(colour: str, by: float = 0.55) -> str:
+    """#rrggbb scaled toward black."""
+    return "#" + "".join(f"{int(int(colour[i : i + 2], 16) * by):02x}" for i in (1, 3, 5))
+
+
+def _port_symbols(f, name, faces, pts, normals, project, number) -> list[Glyphs]:
+    """A port's face tinted and labelled, and an arrow across it along its direction
+    (turned into the face's plane, from its centre); a surface current's arrow."""
+    if not len(pts):
+        return []
+    centre = pts.mean(axis=0)
+    excited = "excited" in f.values and bool(f.values["excited"].to_si())
+    colour = RED if excited else _darker(PURPLE)  # seen against the purple tint
+    out = []
+    if f.type != "surface_current":
+        text = f"Port {number}"
+        if f.type == "lumped_port":
+            r = f.values["R"].to_si() if "R" in f.values else 50.0
+            text += f" · {r:.4g} Ω"
+        else:
+            mode = int(f.values["mode"].to_si()) if "mode" in f.values else 1
+            text += f" · mode {mode}"
+        if excited:
+            text += " · excited"
+        out.append(Glyphs(name, "tint", PURPLE, faces=faces, label=text, label_at=centre))
+    v = _vector(f.values)
+    if v is not None:
+        if f.axes is not None:
+            v = _frames(project, f, centre[None])[0] @ v
+        normal = normals.mean(axis=0)
+        normal /= np.linalg.norm(normal) or 1.0
+        v = v - (v @ normal) * normal  # across the face
+        if np.linalg.norm(v) > 1e-12:
+            d = v / np.linalg.norm(v)
+            # across most of the face: its element centres' spread along the direction
+            # (an element short of the face's own) plus one element's share
+            along = (pts - centre) @ d
+            spread = float(np.ptp(along)) * (1 + 1 / max(1.0, np.sqrt(len(pts))))
+            lifted = centre + 0.03 * spread * normal  # off the tinted face, to be seen
+            out.append(Glyphs(name, "across", colour, lifted[None], d[None],
+                              length=0.8 * spread))  # fmt: skip
     return out
 
 
