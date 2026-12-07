@@ -26,7 +26,9 @@ solver's default, so no result moves until you set something.
    CalculiX, Code_Aster, Elmer and FEniCSx take the first four. CalculiX takes all the
    load stepping; Code_Aster all but `initial_increment`; the others none (refused). The CFD solvers take few:
    Code_Saturne only `linear_solver` = "iterative"; OpenFOAM `linear_solver` =
-   "iterative" and `tolerance`. Any other shared setting set on a step (even
+   "iterative" and `tolerance`; MOOSE `tolerance` (Newton's nl_rel_tol, its default
+   1e-8 when unset), `max_iterations`, `linear_solver` ("iterative": GMRES on BoomerAMG,
+   static and transient steps, refused beside contact) and `increments`. Any other shared setting set on a step (even
    `linear_solver` = "direct") is a problem there ("does not translate the setting")
    and the run is refused; leave it unset and use the solver's own settings instead.
    A setting that can do nothing in its step is refused too, never dropped (ADR 0090):
@@ -42,8 +44,8 @@ solver's default, so no result moves until you set something.
    `{"calculix": {"solver": "PARDISO"}}`. Examples: CalculiX `solver`; Code_Aster
    `method` (MUMPS, MULT_FRONT, GCPC), `acceleration`; Elmer `linear_method`,
    `preconditioner`; FEniCSx `linear_method` (lu, cg_gamg, ...); Code_Saturne
-   `pressure_solver`, `velocity_solver`; OpenFOAM `p_solver`, `U_solver`. Some are
-   power-user only.
+   `pressure_solver`, `velocity_solver`; OpenFOAM `p_solver`, `U_solver`; MOOSE
+   `linear_tolerance` (l_tol), `automatic_scaling`. Some are power-user only.
 3. **Expert pass-through**, in the study's `expert_settings`, a block per solver of
    `path: value` text. The adapter places each entry in its input file or refuses it;
    it never drops one.
@@ -83,6 +85,10 @@ shoot-out's Code_Aster runs up to date.
    - FEniCSx: PETSc options, `{"ksp_type": "gmres", "pc_type": "hypre"}`.
    - Code_Saturne: setup.xml paths, `path = value` or `path@attribute = value`.
    - OpenFOAM: `{"system/fvSolution/solvers/p/tolerance": "1e-8"}`.
+   - MOOSE: block path and parameter, as its command-line overrides:
+     `{"Executioner/l_max_its": "2000", "Physics/SolidMechanics/QuasiStatic/all/strain":
+     "FINITE"}`; a block the input lacks is made (`Preconditioning/smp/type`), lists
+     quoted (`'lu mumps'`). An unknown name fails the run with MOOSE's own message.
    Or all of steps 3-5 in one call, one undo, values checked first:
    `solver_settings_set(study="<study>", shared={"increments": 20}, solvers={"code_aster":
    {"line_search": "MIXTE"}})`. It sets the shared ones on every solve step they apply

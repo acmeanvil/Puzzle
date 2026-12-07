@@ -4,8 +4,8 @@
   being built: hyperelasticity on CalculiX and Code_Aster, step 0, MOOSE single physics
   (step 2) and Palace eigenmodes (step 3) begun; steps 4 and 5 built in part; step 6
   (MOOSE's large deflection, plasticity, Neo-Hookean) built 2026-12-06; step 2 completed
-  and the way in (New analysis, solver choice, the Advisor) and MOOSE's body loads built
-  2026-12-07
+  and the way in (New analysis, solver choice, the Advisor), MOOSE's body loads, settings
+  and pass-through built 2026-12-07
 - Date: 2026-12-03
 
 ## Context
@@ -954,3 +954,23 @@ to gravity down to 1e-6, the spinning quarter disc's rim −0.007 % of the plane
 closed form, each CalculiX's figure to five digits or more. Unit checks in
 `tests/test_moose_materials.py`. Left in this record for MOOSE: expert pass-through and
 temperature-dependent elastic properties.
+
+## Settings and pass-through on MOOSE (2026-12-07)
+
+Decision 3's settings, written only when set so defaults never move results
+(`inputfile._settings`): the shared `tolerance` (Newton's `nl_rel_tol`, 1e-8 when
+unset), `max_iterations` (`nl_max_its`) and `linear_solver` = iterative (GMRES on
+BoomerAMG, static and transient steps only, refused beside contact, whose saddle-point
+systems AMG doesn't take), beside `increments`; MOOSE's own `linear_tolerance`
+(`l_tol`) and `automatic_scaling` (`settings_schema`). The pass-through
+(`moose/expert.py`) is MOOSE's own command-line override path, `Block/sub/parameter =
+value`: the parameter replaced in that block (never in one under it) or added at its
+end; a block the input lacks is made under the deepest one it has, so a new block can be
+written a parameter at a time. Malformed paths and values (no block, brackets, an open
+quote, two lines) are refused before writing; a name MOOSE doesn't know fails the run
+with its own message. Measured (`tests/integration/test_moose.py`
+`test_settings_and_pass_through_are_written_and_solve`): the iterative cantilever's tip
+equals the direct one's to 2.75e-10, with every setting and override (a new
+`[Preconditioning]` block among them) in `job.i`; `tests/test_moose_expert.py` the
+placing and refusals. Left in this record for MOOSE: temperature-dependent elastic
+properties.

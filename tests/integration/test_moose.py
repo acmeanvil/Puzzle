@@ -201,3 +201,40 @@ def test_heat_and_structure_solved_together_bend_the_bar(tmp_path, solver):
     # deformed one, MOOSE's default beside displacements: 3.3e-6 and 2.0e-4)
     assert lift == pytest.approx(ccx_lift, rel=1e-5)
     assert stretch == pytest.approx(ccx_stretch, rel=1e-6)
+
+
+@moose
+def test_settings_and_pass_through_are_written_and_solve(tmp_path, solver):
+    """ADR 0023 on MOOSE (ADR 0111 decision 3): the shared tolerance, iteration limit and
+    iterative linear solver (GMRES on BoomerAMG), its own linear tolerance, and expert
+    overrides by block path, a new block among them, all in `job.i`; the iterative
+    cantilever's tip equals the direct one's."""
+    from conftest_geometry import bar_project, write_bar_step
+
+    from puzzle.model import Study
+
+    load = Feature(type="force", selection="Bar/Tip",
+                   values={"y": Quantity(value=-FORCE, unit="N")})  # fmt: skip
+    physics = [Physics(type="solid_mechanics",
+                       features=[Feature(type="fixed", selection="Bar/Root"), load])]  # fmt: skip
+    (tmp_path / "direct").mkdir()
+    direct = _tip_deflection(_cantilever(tmp_path / "direct", solver))
+    step = write_bar_step(tmp_path / "bar.step")
+    project, comp = bar_project(step, physics)
+    study = project.add(Study(
+        name="s", component=comp.id, solver=solver,
+        steps=[SolveStep(type="stationary", settings={
+            "linear_solver": "iterative", "tolerance": 1e-9, "max_iterations": 7})],
+        solver_settings={"moose": {"linear_tolerance": 1e-12}},
+        expert_settings={"moose": {"Executioner/l_max_its": "2000",
+                                   "Preconditioning/smp/type": "SMP",
+                                   "Preconditioning/smp/full": "true"}}))  # fmt: skip
+    run = run_study(project, study.id, tmp_path, tmp_path / "run", timeout_s=300)
+    text = next((tmp_path / "run").rglob("job.i")).read_text(encoding="utf-8")
+    for line in ("petsc_options_value = 'gmres hypre boomeramg'", "nl_rel_tol = 1e-09",
+                 "nl_max_its = 7", "l_tol = 1e-12", "l_max_its = 2000",
+                 "[Preconditioning]", "full = true"):  # fmt: skip
+        assert line in text, line
+    got = _tip_deflection(run)
+    print(f"moose: iterative tip {got:.9g} m, direct {direct:.9g} m, {got / direct - 1:+.2e}")
+    assert got == pytest.approx(direct, rel=1e-8)

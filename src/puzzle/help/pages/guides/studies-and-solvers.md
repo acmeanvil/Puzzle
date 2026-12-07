@@ -94,13 +94,17 @@ one.
 1. **Shared settings**, translated by each solver: linear solver (direct or iterative),
    tolerance (1e-6), iterations per increment (50), output every n-th increment, and
    load stepping (increments, initial and minimum increment, fixed increments). MOOSE
-   takes increments alone: a static step's loads go in over that many, ten by default
-   under large deflection or with plastic or hyperelastic materials, an increment cut in
-   half when it fails.
+   takes the linear solver (iterative is GMRES with algebraic multigrid, not beside
+   contact), the tolerance, the iteration limit and increments: a static step's loads go
+   in over that many, ten by default under large deflection or with plastic or
+   hyperelastic materials, an increment cut in half when it fails.
 2. **Each solver's own**: CalculiX's equation solver and cut-backs, Code_Aster's
-   method and line search, Elmer's relaxation, OpenFOAM's solvers...
+   method and line search, Elmer's relaxation, OpenFOAM's solvers, MOOSE's linear
+   tolerance and automatic scaling...
 3. **Expert pass-through** (Settings > Solvers at power-user level): lines placed in
-   the solver's input as given. Each is placed or refused, never dropped.
+   the solver's input as given. Each is placed or refused, never dropped. MOOSE's are
+   a block path and a parameter, `Executioner/l_max_its = 2000`, as its own command line
+   takes them; a block its input lacks is made.
 
 Right-click a study, Save settings as preset…, to keep them; Apply settings preset puts
 a preset on another study. [The solver settings](help:reference/settings) lists every

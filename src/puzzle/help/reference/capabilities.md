@@ -172,7 +172,8 @@ Solve steps per job: 1.
 | time schemes | backward_euler, bdf2, crank_nicolson |
 | material models | hyperelasticity, plasticity |
 | amplitude features | force, pressure |
-| shared settings | increments |
+| shared settings | increments, linear_solver, max_iterations, tolerance |
+| shared settings steps | linear_solver: stationary, transient |
 | contact conductance | constant, pressure |
 
 Solve steps per job: 1.

@@ -322,9 +322,16 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                      large or bool(touching) or increments > 1 or (dynamic and floored),
                      contact=bool(touching), friction=friction,
                      balanced=friction and len(solved) > 1, increments=increments,
-                     absolute=floor, newmark=dynamic)  # fmt: skip
+                     absolute=floor, newmark=dynamic,
+                     settings=_settings(study, step, touching))  # fmt: skip
     inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
-    (workdir / f"{JOB}.i").write_text(inp.text(), encoding="utf-8", newline="\n")
+    text = inp.text()
+    expert = study.expert_settings.get("moose", {})
+    if expert:  # ADR 0023: placed in the input, or refused; never dropped
+        from puzzle.adapters.moose.expert import apply
+
+        text = apply(text, expert)
+    (workdir / f"{JOB}.i").write_text(text, encoding="utf-8", newline="\n")
     run = ["set -e"]
     exe = f"combined-opt -i {JOB}.i --color off"
     # a mode's shape per solve: MOOSE writes the active eigenvector alone (the
@@ -371,7 +378,7 @@ def load_increments(project, comp, step, solved) -> int:
 def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
                  friction: bool = False, balanced: bool = False,
                  increments: int = 1, absolute: float | None = None,
-                 newmark: bool = False) -> None:  # fmt: skip
+                 newmark: bool = False, settings: dict | None = None) -> None:  # fmt: skip
     """Steady, or Transient (`newmark`: a structure's own Newmark steps it, through the
     Dynamic action's aux kernels, so no time scheme is written). Contact: Newton
     without a line search, which fights the complementarity's kinks. Friction: MOOSE's
@@ -379,7 +386,9 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     static step is one pseudo-time step of 1 s (the velocity is then the slip).
     `balanced`: friction beside heat, its equations in mW and the structure's in N; the
     stack expanding against friction chattered 50 iterations without MOOSE's automatic
-    scaling and converged in 17 with it."""
+    scaling and converged in 17 with it. `settings`: the study's, as `_settings` gives
+    them (only those set), over these defaults."""
+    settings = settings or {}
     transient = step.type == "transient"
     stepped = increments > 1 and not transient
     ex.set(type="Transient" if transient or friction or stepped else "Steady")
@@ -404,18 +413,54 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
             raise InputError(f"MOOSE writes {', '.join(SCHEMES)} time schemes, not {scheme}",
                              code="unsupported")  # fmt: skip
         ex.set(scheme=SCHEMES[scheme], dt=dt, end_time=end, dtmin=dt / 1e6)
-    ex.set(solve_type="NEWTON",
-           petsc_options_iname="'-pc_type -pc_factor_mat_solver_type'",
-           petsc_options_value="'lu mumps'",
-           nl_rel_tol=1e-8, nl_abs_tol=max(1e-12, absolute or 0.0), l_tol=1e-10,
-           nl_max_its=50 if nonlinear else 10)  # fmt: skip
+    if settings.get("iterative"):  # GMRES on BoomerAMG, as MOOSE's own large models
+        petsc = {"petsc_options_iname": "'-ksp_type -pc_type -pc_hypre_type'",
+                 "petsc_options_value": "'gmres hypre boomeramg'"}  # fmt: skip
+    else:
+        petsc = {"petsc_options_iname": "'-pc_type -pc_factor_mat_solver_type'",
+                 "petsc_options_value": "'lu mumps'"}  # fmt: skip
+    ex.set(solve_type="NEWTON", **petsc,
+           nl_rel_tol=settings.get("nl_rel_tol", 1e-8),
+           nl_abs_tol=max(1e-12, absolute or 0.0), l_tol=settings.get("l_tol", 1e-10),
+           nl_max_its=settings.get("nl_max_its", 50 if nonlinear else 10))  # fmt: skip
     if contact or nonlinear:
         # contact's kinks; and under large deflection PETSc's backtracking cut each Newton
         # step to a sliver (a follower-loaded cantilever: 0.1 % a step for 50 iterations;
         # five iterations to 1e-9 without it)
         ex.set(line_search="none")
-    if balanced:
+    if "automatic_scaling" in settings:
+        ex.set(automatic_scaling=settings["automatic_scaling"])
+    elif balanced:
         ex.set(automatic_scaling=True)
+
+
+def _settings(study, step, touching) -> dict:
+    """The study's settings MOOSE writes (ADR 0023), only those set, so defaults never
+    move results: the shared `tolerance` (Newton's nl_rel_tol), `max_iterations`
+    (nl_max_its) and `linear_solver` (iterative: GMRES on BoomerAMG; refused beside
+    contact, whose saddle-point systems AMG doesn't take), and MOOSE's own
+    `linear_tolerance` (l_tol) and `automatic_scaling`."""
+    from puzzle.adapters.moose import MooseAdapter
+
+    out: dict = {}
+    given = step.settings
+    if given.get("tolerance") is not None:
+        out["nl_rel_tol"] = float(given["tolerance"])
+    if given.get("max_iterations") is not None:
+        out["nl_max_its"] = int(given["max_iterations"])
+    if given.get("linear_solver") == "iterative":
+        if touching:
+            raise InputError("MOOSE solves contact with the direct linear solver: its "
+                             "saddle-point systems stall an iterative one",
+                             code="unsupported")  # fmt: skip
+        out["iterative"] = True
+    MooseAdapter().solver_settings(study)  # unknown keys and bad values refused
+    own = study.solver_settings.get("moose", {})
+    if own.get("linear_tolerance") is not None:
+        out["l_tol"] = float(own["linear_tolerance"])
+    if own.get("automatic_scaling") is not None:
+        out["automatic_scaling"] = bool(own["automatic_scaling"])
+    return out
 
 
 def _ramp(inp: Input, name: str, value: float) -> str:

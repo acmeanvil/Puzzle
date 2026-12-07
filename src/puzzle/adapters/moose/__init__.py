@@ -56,11 +56,54 @@ class MooseAdapter(SolverAdapter):
         # step 6: Neo-Hookean (Mooney-Rivlin refused), tests/integration/test_hyperelasticity.py;
         # von Mises plasticity, one hardening curve, tests/integration/test_plasticity.py
         material_models=frozenset({"hyperelasticity", "plasticity"}),
-        # step 6: a static step's loads ramped over pseudo-time (inputfile.load_increments)
-        shared_settings=frozenset({"increments"}),
+        # step 6: a static step's loads ramped over pseudo-time (inputfile.load_increments);
+        # Newton's tolerance and limit, GMRES on BoomerAMG (inputfile._settings,
+        # tests/integration/test_moose.py)
+        shared_settings=frozenset({"increments", "tolerance", "max_iterations", "linear_solver"}),
+        # the eigen solve is its own (Krylov-Schur, shift-invert by MUMPS)
+        shared_settings_steps={"linear_solver": frozenset({"stationary", "transient"})},
         # refuse_inputs: transferred and imported fields aren't written yet
         field_features=frozenset(),
     )
+
+    def settings_schema(self) -> list:
+        """MOOSE's own settings (ADR 0023); the shared ones are on each step."""
+        from puzzle.adapters.settings import SolverSetting
+
+        return [
+            SolverSetting(
+                "linear_tolerance", "Linear tolerance", "Executioner/l_tol", "number", 1e-10,
+                power=True,
+                description="Each Newton iteration's linear solve, relative: what an "
+                "iterative linear solver is held to (the direct one meets it at once).",
+            ),
+            SolverSetting(
+                "automatic_scaling", "Automatic scaling", "Executioner/automatic_scaling",
+                "bool", False, power=True,
+                description="Scale each variable's equations to one size, which helps "
+                "Newton when physics of very different sizes are solved together (on "
+                "already beside friction and heat).",
+            ),
+        ]  # fmt: skip
+
+    def expert_help(self) -> str:
+        return (
+            "Block/parameter = value, one per line, as MOOSE's own command-line overrides: "
+            "Executioner/nl_max_its = 30; Physics/SolidMechanics/QuasiStatic/all/strain = "
+            "FINITE; a block the input lacks is made (Preconditioning/smp/type = SMP). "
+            "Lists are quoted: 'lu mumps'."
+        )
+
+    def check_expert(self, entries: dict[str, str]) -> list[str]:
+        from puzzle.adapters.moose.expert import check
+
+        problems = []
+        for path, value in entries.items():
+            try:
+                check(path, value)
+            except InputError as exc:
+                problems.append(f"{self.name}: {exc}")
+        return problems
 
     def write_input(self, project: Project, study: Study, mesh: Mesh, workdir: Path,
                     inputs=()) -> Path:  # fmt: skip

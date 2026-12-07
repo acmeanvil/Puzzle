@@ -310,7 +310,19 @@ Each field's own solve; iterative ones need PETSc (not in the Windows build).
 <!-- key: setting:moose -->
 ## MOOSE
 
-MOOSE has no settings of its own yet.
+<!-- key: setting:moose:linear_tolerance -->
+### Linear tolerance
+
+`linear_tolerance`, the solver's `Executioner/l_tol`; a number; default 1e-10; for every step; shown at the power-user level.
+
+Each Newton iteration's linear solve, relative: what an iterative linear solver is held to (the direct one meets it at once).
+
+<!-- key: setting:moose:automatic_scaling -->
+### Automatic scaling
+
+`automatic_scaling`, the solver's `Executioner/automatic_scaling`; a bool; default False; for every step; shown at the power-user level.
+
+Scale each variable's equations to one size, which helps Newton when physics of very different sizes are solved together (on already beside friction and heat).
 
 <!-- key: setting:opencourant -->
 ## OpenCourant
