@@ -44,10 +44,12 @@ def nominal(model: str, stretch: float) -> float:
     return 2 * (C10 + c01 / stretch) * (stretch - stretch**-2)
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 @pytest.mark.parametrize("model", ["neo_hookean", "mooney_rivlin"])
 @pytest.mark.parametrize("stretch", [1.5, 0.7])
 def test_a_rubber_bar_stretches_as_the_closed_form_says(solver, model, stretch, tmp_path):
+    if solver == "moose" and model == "mooney_rivlin":
+        pytest.skip("MOOSE has no Mooney-Rivlin material: refused (inputfile.neo_hookean)")
     p = rubber_bar(solver, model, stretch)
     study = next(s for s in p.objects.values() if s.name == "Pull")
     run = run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=1800)

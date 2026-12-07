@@ -6,7 +6,10 @@ strain, or finite strain under large deflection), steady and transient heat. Eve
 SI. Stresses are projected to the nodes by MOOSE (`material_output_family = LAGRANGE`),
 reactions saved from the stress divergence's residual (`save_in`), as CalculiX's RF:
 the force the supports put on the body. A study with frictional contact is written in
-mm, MPa and N instead, heat and currents included (`Units`).
+mm, MPa and N instead, heat and currents included (`Units`). Step 6: plasticity on
+MOOSE's classic system (`ComputeMultipleInelasticStress`, incremental strain), Neo-Hookean
+rubber on its Lagrangian one (`new_system`, `cauchy_stress`), the loads of a nonlinear
+static step ramped by t over (0, 1] (`load_increments`, `_ramp`).
 """
 
 from __future__ import annotations
@@ -50,6 +53,11 @@ GAP_SCALE = 1.0  # m: GapFluxModelSimple's min_gap, so its conductivity / gap is
 # a face is closed where the contact pressure passes this × the stiffest E (200 Pa on
 # steel): an open gap's multiplier scatters below 1 Pa
 CLOSED = 1e-9
+# Newton's absolute floor under large deflection and where supports are held through the
+# residual (`_held_by_residual`), × E × (the model's diagonal)²: 2e-5 N on the 100 mm
+# steel bar (forces of 25 kN, converged residuals 2e-10), 8e-5 N on the 200 mm elastica
+# strip (a 33 N load)
+NEWTON_FLOOR = 1e-14
 # MOOSE's mortar friction holds constants sized for engineering units: steel in Pa and m
 # diverged at Newton's second iteration whatever c was (as did MOOSE's own 3D frictional
 # test with its moduli scaled to steel's), and converged in seven in mm and MPa. A study
@@ -263,17 +271,28 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     if "electric_currents" in solved:
         own = [f for ph in comp.physics if ph.type == "electric_currents" for f in ph.features]
         _currents(inp, project, comp, own, names, order, joule=joule, units=units)
+    increments = load_increments(project, comp, step, solved)
     if "solid_mechanics" in solved:
         large = _solid(inp, project, comp, step, [f for f in features if f.type in SOLID],
                        mesh, names, order, thermal=coupled, length=length,
-                       stress=stress)  # fmt: skip
+                       stress=stress, ramped=increments > 1)  # fmt: skip
         _contacts(inp, project, comp, touching, mesh, names, stress / length)
-    stiffest = max((_properties(project.get(a.material, Material)).get("youngs_modulus", 0.0)
-                    for a in comp.materials), default=0.0)  # fmt: skip
+    stiffest = max((_young(project.get(a.material, Material)) for a in comp.materials),
+                   default=0.0)  # fmt: skip
     _gap_heat(inp, conducting, touching, names, order, displaced=large,
               closed_above=CLOSED * stiffest * stress, units=units)  # fmt: skip
-    _executioner(inp["Executioner"], step, large or bool(touching), contact=bool(touching),
-                 friction=friction, balanced=friction and len(solved) > 1)  # fmt: skip
+    # A floor in newtons from the model's stiffness, as Code_Aster's RESI_GLOB_MAXI
+    # (comm._criterion), where the relative test is out of reach: with supports held
+    # through the residual an increment's first residual is their mismatch in metres; and
+    # under large deflection a small increment's is its share of the load (the elastica's
+    # first: 1.6 N, Newton stalled at 2.5e-8 of it against 1e-8)
+    size = float(np.linalg.norm(np.ptp(mesh.coords, axis=0))) * length
+    floored = "solid_mechanics" in solved and (large or _held_by_residual(project, comp))
+    floor = NEWTON_FLOOR * stiffest * stress * size**2 if floored else None
+    _executioner(inp["Executioner"], step, large or bool(touching) or increments > 1,
+                 contact=bool(touching), friction=friction,
+                 balanced=friction and len(solved) > 1, increments=increments,
+                 absolute=floor)  # fmt: skip
     inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
     (workdir / f"{JOB}.i").write_text(inp.text(), encoding="utf-8", newline="\n")
     run = ["set -e"]
@@ -282,6 +301,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     (workdir / "run.sh").write_text("\n".join(run) + "\n", encoding="utf-8", newline="\n")
     (workdir / "moose.json").write_text(
         json.dumps({"physics": sorted(solved), "step": step.type,
+                    "stepped": increments > 1,
                     "scale": {"length": length, "stress": stress},
                     # each contact's multipliers, read back on its source's nodes
                     "contacts": [{"name": f"c{i}",
@@ -294,8 +314,27 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     return workdir / "run.sh"
 
 
+def load_increments(project, comp, step, solved) -> int:
+    """How many pseudo-time increments a static step's loads go in over (ADR 0111 step 6):
+    the step's `increments`, else ten for a material whose answer depends on the path
+    (plasticity), one that stiffens and softens far from its start (hyperelasticity) or a
+    large deflection, as CalculiX's ramp; one (a single solve) otherwise."""
+    if step.type != "stationary" or "solid_mechanics" not in solved:
+        return 1
+    if step.settings.get("increments") is not None:
+        n = int(step.settings["increments"])
+        if n < 1:
+            raise InputError("increments is 1 or more", code="invalid")
+        return n
+    models = [project.get(a.material, Material).models for a in comp.materials]
+    path = any(m.plasticity is not None or m.hyperelasticity is not None for m in models)
+    large = bool(step.settings.get("geometric_nonlinearity", False))
+    return 10 if path or large else 1
+
+
 def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
-                 friction: bool = False, balanced: bool = False) -> None:  # fmt: skip
+                 friction: bool = False, balanced: bool = False,
+                 increments: int = 1, absolute: float | None = None) -> None:  # fmt: skip
     """Steady, or Transient (heat alone: a structure is quasi-static). Contact: Newton
     without a line search, which fights the complementarity's kinks. Friction: MOOSE's
     mortar friction reads the slip velocity, which a Steady executioner refuses, so a
@@ -304,8 +343,12 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     stack expanding against friction chattered 50 iterations without MOOSE's automatic
     scaling and converged in 17 with it."""
     transient = step.type == "transient"
-    ex.set(type="Transient" if transient or friction else "Steady")
-    if friction and not transient:
+    stepped = increments > 1 and not transient
+    ex.set(type="Transient" if transient or friction or stepped else "Steady")
+    if stepped:  # the loads ramped by t over (0, 1]; a failed increment is cut back
+        dt = 1.0 / increments
+        ex.set(scheme="implicit-euler", dt=dt, end_time=1.0, dtmin=dt / 1e3)
+    elif friction and not transient:
         # no cut-backs: the loads are the same at any time, so a smaller step is no easier
         ex.set(scheme="implicit-euler", dt=1.0, end_time=1.0, num_steps=1, dtmin=1.0)
     if transient:
@@ -318,83 +361,228 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     ex.set(solve_type="NEWTON",
            petsc_options_iname="'-pc_type -pc_factor_mat_solver_type'",
            petsc_options_value="'lu mumps'",
-           nl_rel_tol=1e-8, nl_abs_tol=1e-12, l_tol=1e-10,
+           nl_rel_tol=1e-8, nl_abs_tol=max(1e-12, absolute or 0.0), l_tol=1e-10,
            nl_max_its=50 if nonlinear else 10)  # fmt: skip
-    if contact:
+    if contact or nonlinear:
+        # contact's kinks; and under large deflection PETSc's backtracking cut each Newton
+        # step to a sliver (a follower-loaded cantilever: 0.1 % a step for 50 iterations;
+        # five iterations to 1e-9 without it)
         ex.set(line_search="none")
     if balanced:
         ex.set(automatic_scaling=True)
 
 
+def _ramp(inp: Input, name: str, value: float) -> str:
+    """A function `value` × t: a load going in over a stepped static step's pseudo-time."""
+    functions = inp["Functions"]
+    if f"  [{name}]" not in functions.lines:  # one block each (HIT refuses a repeat)
+        functions.block(name, type="ParsedFunction", expression=f"'{_number(value)}*t'")
+    return name
+
+
+def neo_hookean(m: Material, stress: float = 1.0) -> dict[str, float]:
+    """MOOSE's compressible Neo-Hookean (W = mu/2 (I1 - 3) - mu ln J + lambda/2 ln^2 J)
+    from Puzzle's C10 and D1 (W = C10 (I1bar - 3) + (J - 1)^2 / D1, CalculiX's and
+    Code_Aster's): the same small-strain shear modulus mu = 2 C10 and bulk modulus
+    K = 2 / D1, lambda = K - 2 mu / 3. The volumetric parts differ away from J = 1, which
+    a nearly incompressible rubber never goes far from. Mooney-Rivlin has no material in
+    MOOSE, and D1 = 0 (incompressible) no compressible form."""
+    h = m.models.hyperelasticity
+    if h.model != "neo_hookean" or h.c01:
+        raise InputError(f"material '{m.name}': MOOSE writes Neo-Hookean hyperelasticity, "
+                         "not Mooney-Rivlin", code="unsupported")  # fmt: skip
+    if h.d1 <= 0:
+        raise InputError(f"material '{m.name}': MOOSE's Neo-Hookean needs D1 above zero "
+                         "(a compressible material)", code="invalid")  # fmt: skip
+    mu = 2 * h.c10
+    return {"mu": mu * stress, "lambda": (2 / h.d1 - 2 * mu / 3) * stress}
+
+
+def _hardening(inp: Input, m: Material, name: str, stress: float = 1.0) -> dict:
+    """IsotropicPlasticityStressUpdate's yield and hardening from the hardening curve: the
+    flow stress against the equivalent plastic strain as a PiecewiseLinear function (MOOSE
+    hardens by it less the yield stress); one point is perfectly plastic. One curve only:
+    temperature-dependent curves aren't written yet."""
+    curves = m.models.plasticity.curves
+    if len(curves) > 1:
+        raise InputError(f"material '{m.name}': MOOSE writes one hardening curve, not "
+                         "curves by temperature, so far", code="unsupported")  # fmt: skip
+    points = curves[0].points
+    yield_stress = points[0][1] * stress
+    if len(points) == 1:
+        return {"yield_stress": yield_stress, "hardening_constant": 0.0}
+    inp["Functions"].block(name, type="PiecewiseLinear",
+                           x=[float(e) for e, _s in points],
+                           y=[float(s * stress) for _e, s in points])  # fmt: skip
+    return {"yield_stress": yield_stress, "hardening_function": name}
+
+
+def _young(m: Material) -> float:
+    """A material's stiffness for sizing tolerances: its Young's modulus, a rubber's bulk
+    modulus 2/D1 (round-off follows it: the rubber bar squashed to 0.7 stalled at 3e-10 N,
+    above a floor from its small-strain E, 6 C10, 670 times smaller); 0 when it has none."""
+    h = m.models.hyperelasticity
+    if h is not None:
+        return 2 / h.d1 if h.d1 > 0 else 6 * (h.c10 + h.c01)
+    return _properties(m).get("youngs_modulus", 0.0)
+
+
+def _held_by_residual(project, comp) -> bool:
+    """Supports held through the residual rather than put in before Newton's first
+    iteration (MOOSE's preset): for plastic and hyperelastic materials. Preset, a moved
+    face stretched only the elements touching it: the plastic bar's yielded at once and
+    Newton took 37 iterations in an elastic increment, then cut back at yield; the rubber
+    bar's cut back to 4e-4 of the stretch. Held so, the first iteration is the whole
+    model's predictor."""
+    return any(m.models.plasticity is not None or m.models.hyperelasticity is not None
+               for m in (project.get(a.material, Material) for a in comp.materials))  # fmt: skip
+
+
+def _accumulated(inp: Input, plastic_blocks: list[str], order: str) -> None:
+    """The accumulated equivalent plastic strain (CalculiX's PEEQ) at the nodes: the
+    plasticity's own `effective_plastic_strain` into an element variable, projected onto
+    a nodal one (a nodal aux kernel can't read a material property, and the action's
+    output of that name declares the property a second time)."""
+    aux = inp["AuxVariables"]
+    aux.block("plastic_strain_element", order="FIRST", family="MONOMIAL")
+    aux.block("effective_plastic_strain", order=order, family="LAGRANGE")
+    kernels = inp["AuxKernels"]
+    kernels.block("plastic_strain_element", type="MaterialRealAux",
+                  variable="plastic_strain_element", property="effective_plastic_strain",
+                  block=plastic_blocks)  # fmt: skip
+    kernels.block("effective_plastic_strain", type="ProjectionAux",
+                  variable="effective_plastic_strain", v="plastic_strain_element")  # fmt: skip
+
+
 def _solid(inp: Input, project, comp, step, features, mesh, names, order,
-           thermal: bool = False, length: float = 1.0, stress: float = 1.0) -> bool:  # fmt: skip
+           thermal: bool = False, length: float = 1.0, stress: float = 1.0,
+           ramped: bool = False) -> bool:  # fmt: skip
     """The structure; `thermal`: its strain less alpha (T - T_ref) from the temperature
     solved beside it (ADR 0111 step 4, thermal expansion). `length` and `stress`: the
-    units written per metre and per pascal (`MM`, `MPA`). True when nonlinear."""
+    units written per metre and per pascal (`MM`, `MPA`). `ramped`: the loads and
+    prescribed displacements grow with the pseudo-time t (`load_increments`). True when
+    nonlinear."""
     if step.type != "stationary":
         raise InputError(f"MOOSE writes static structural steps so far, not {step.type}",
                          code="unsupported")  # fmt: skip
-    large = bool(step.settings.get("geometric_nonlinearity", False))
+    assigned = [(a, project.get(a.material, Material)) for a in comp.materials]
+    for _a, m in assigned:
+        if [k for k in m.models.used() if k not in ("hyperelasticity", "plasticity")]:
+            raise InputError(f"material '{m.name}': MOOSE writes elastic, plastic and "
+                             "Neo-Hookean materials so far", code="unsupported")  # fmt: skip
+    # hyperelasticity: MOOSE's Lagrangian system (new_system), its stress from F, always
+    # large deflection (as CalculiX's NLGEOM with *HYPERELASTIC)
+    lagrangian = any(m.models.hyperelasticity is not None for _a, m in assigned)
+    plastic = any(m.models.plasticity is not None for _a, m in assigned)
+    if lagrangian and thermal:
+        raise InputError("MOOSE doesn't write thermal expansion of a hyperelastic material "
+                         "yet", code="unsupported")  # fmt: skip
+    if lagrangian and plastic:
+        raise InputError("MOOSE doesn't write hyperelastic and plastic materials in one "
+                         "model yet", code="unsupported")  # fmt: skip
+    large = lagrangian or bool(step.settings.get("geometric_nonlinearity", False))
     axes = ("x", "y", "z")
     inp["GlobalParams"].set(displacements="'disp_x disp_y disp_z'")
     for a in axes:
         inp["Variables"].block(f"disp_{a}", order=order, family="LAGRANGE")
         inp["AuxVariables"].block(f"force_{a}", order=order, family="LAGRANGE")
-    quasi = inp["Physics"].section("SolidMechanics").section("QuasiStatic").section("all")
+    quasi = inp["Physics"].section("SolidMechanics").section("QuasiStatic")
+    if lagrangian:  # its Cauchy stress is `cauchy_stress` (`stress` is the old system's)
+        quasi.set(new_system=True, formulation="TOTAL")
+    quasi.section("all")
     # on the bodies alone: contact adds lower-dimensional blocks with no material
     quasi.set(block=[names[a.selection] for a in comp.materials])
+    prefix = "cauchy_stress" if lagrangian else "stress"
+    outputs = [f"{prefix}_{c}" for c in STRESS]
+    if plastic:  # the accumulated one is read from the plasticity itself (`_accumulated`)
+        outputs += [f"plastic_strain_{c}" for c in STRESS]
     quasi.set(strain="FINITE" if large else "SMALL", add_variables=False,
               save_in="'force_x force_y force_z'",
-              generate_output="'" + " ".join(f"stress_{c}" for c in STRESS) + "'",
+              generate_output="'" + " ".join(outputs) + "'",
               material_output_family="LAGRANGE", material_output_order=order)  # fmt: skip
+    # plasticity's return mapping takes strain increments: small strain written incremental
+    incremental = plastic and not large
+    if incremental:
+        quasi.set(incremental=True)
     if thermal:
         quasi.set(eigenstrain_names="thermal_eigenstrain")
     quasi.close().close().close()
     materials = inp["Materials"]
     reference = reference_temperature(comp) if thermal else None
-    for i, a in enumerate(comp.materials, start=1):
-        m = project.get(a.material, Material)
-        if m.models.used():
-            raise InputError(f"material '{m.name}': MOOSE writes elastic materials so far",
-                             code="unsupported")  # fmt: skip
+    for i, (a, m) in enumerate(assigned, start=1):
         p = _properties(m)
+        if m.models.hyperelasticity is not None:
+            materials.block(f"stress{i}", type="ComputeNeoHookeanStress",
+                            block=names[a.selection], large_kinematics=True,
+                            **neo_hookean(m, stress))  # fmt: skip
+            continue
         e, nu = _need(m, p, "youngs_modulus", "poissons_ratio")
         materials.block(f"elasticity{i}", type="ComputeIsotropicElasticityTensor",
                         block=names[a.selection], youngs_modulus=e * stress,
                         poissons_ratio=nu)  # fmt: skip
-        materials.block(f"stress{i}", type="ComputeFiniteStrainElasticStress" if large
-                        else "ComputeLinearElasticStress", block=names[a.selection])  # fmt: skip
+        where = names[a.selection]
+        if m.models.plasticity is not None:
+            materials.block(f"plasticity{i}", type="IsotropicPlasticityStressUpdate",
+                            block=where, **_hardening(inp, m, f"hardening{i}", stress))  # fmt: skip
+            materials.block(f"stress{i}", type="ComputeMultipleInelasticStress", block=where,
+                            inelastic_models=f"plasticity{i}")  # fmt: skip
+        else:
+            kind = ("ComputeStVenantKirchhoffStress" if lagrangian
+                    else "ComputeFiniteStrainElasticStress" if large or incremental
+                    else "ComputeLinearElasticStress")  # fmt: skip
+            materials.block(f"stress{i}", type=kind, block=where,
+                            **({"large_kinematics": True} if lagrangian else {}))  # fmt: skip
+            if plastic:  # no plastic strain here, so the outputs cover every body
+                materials.block(f"elastic{i}", type="GenericConstantRankTwoTensor",
+                                block=where, tensor_name="plastic_strain",
+                                tensor_values="'0 0 0 0 0 0 0 0 0'")  # fmt: skip
         if thermal:  # alpha is Puzzle's secant coefficient from the reference temperature
             (alpha,) = _need(m, p, "thermal_expansion")
             materials.block(f"expansion{i}", type="ComputeThermalExpansionEigenstrain",
                             block=names[a.selection], temperature="temperature",
                             thermal_expansion_coeff=alpha, stress_free_temperature=reference,
                             eigenstrain_name="thermal_eigenstrain")  # fmt: skip
+    if plastic:
+        _accumulated(inp, [names[a.selection] for a, m in assigned
+                           if m.models.plasticity is not None], order)  # fmt: skip
+    hold = {"preset": False} if _held_by_residual(project, comp) else {}
     bcs = inp["BCs"]
     for k, f in enumerate(features, start=1):
         where = names[f.selection]
         if f.type == "fixed":
             for a in axes:
                 bcs.block(f"bc{k}_{a}", type="DirichletBC", variable=f"disp_{a}",
-                          boundary=where, value=0.0)  # fmt: skip
+                          boundary=where, value=0.0, **hold)  # fmt: skip
         elif f.type == "displacement":
             for a in axes:
                 if a in f.values:
-                    bcs.block(f"bc{k}_{a}", type="DirichletBC", variable=f"disp_{a}",
-                              boundary=where, value=f.values[a].to_si() * length)  # fmt: skip
+                    value = f.values[a].to_si() * length
+                    if ramped and value:
+                        bcs.block(f"bc{k}_{a}", type="FunctionDirichletBC",
+                                  variable=f"disp_{a}", boundary=where,
+                                  function=_ramp(inp, f"bc{k}_{a}", value), **hold)  # fmt: skip
+                    else:
+                        bcs.block(f"bc{k}_{a}", type="DirichletBC", variable=f"disp_{a}",
+                                  boundary=where, value=value, **hold)  # fmt: skip
         elif f.type == "force":  # spread as a traction over the face's area
             area = surface_area(mesh.groups[f.selection], mesh)
             for a in axes:
                 value = f.values[a].to_si() if a in f.values else 0.0
-                if value:
+                if value and ramped:
+                    bcs.block(f"bc{k}_{a}", type="FunctionNeumannBC", variable=f"disp_{a}",
+                              boundary=where,
+                              function=_ramp(inp, f"bc{k}_{a}", value / area * stress))  # fmt: skip
+                elif value:
                     bcs.block(f"bc{k}_{a}", type="NeumannBC", variable=f"disp_{a}",
                               boundary=where, value=value / area * stress)  # fmt: skip
     pressures = [(k, f) for k, f in enumerate(features, start=1) if f.type == "pressure"]
     if pressures:  # the Pressure action: one BC per displacement, against the outward normal
         bcs.section("Pressure")
         for k, f in pressures:
+            ramp = {"function": _ramp(inp, "ramp", 1.0)} if ramped else {}
             bcs.block(f"p{k}", boundary=names[f.selection],
-                      factor=f.values["p"].to_si() * stress, use_displaced_mesh=large)  # fmt: skip
+                      factor=f.values["p"].to_si() * stress, use_displaced_mesh=large,
+                      **ramp)  # fmt: skip
         bcs.close()
     return large
 

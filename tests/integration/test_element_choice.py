@@ -240,7 +240,7 @@ def test_lumped_capacity_has_no_undershoot(tmp_path, solver):
     assert coldest >= 293.15 - 1e-6
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 def test_follower_pressure_under_large_deflection(tmp_path, solver):
     """ADR 0082 decision 6: a cantilever bar pressed on its top face to about a quarter
     of its length's deflection, large deflection on. CalculiX's pressure follows the face
@@ -271,15 +271,15 @@ def test_follower_pressure_under_large_deflection(tmp_path, solver):
           f"(small deflection {-small * 1e3:.4f} mm)")  # fmt: skip
     assert -u[1] < small and u[0] < 0  # it shortens as it bends
     FOLLOWED[solver] = u
-    if len(FOLLOWED) == 2:
-        a, b = FOLLOWED["calculix"], FOLLOWED["code_aster"]
+    if solver != "calculix" and "calculix" in FOLLOWED:
+        a, b = FOLLOWED["calculix"], FOLLOWED[solver]
         assert b[1] == pytest.approx(a[1], rel=0.02) and b[0] == pytest.approx(a[0], rel=0.05)
 
 
 FOLLOWED: dict = {}
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 def test_the_elastica(tmp_path, solver):
     """A thin strip (200 x 10 x 2 mm) as a cantilever under a tip load of fixed
     direction, PL²/EI = 1: Bisshopp & Drucker's elastica (Quart. Appl. Math. 3, 1945)

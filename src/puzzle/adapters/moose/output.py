@@ -113,10 +113,22 @@ def read(workdir: Path) -> Results:
             if all(n in data for n in names):
                 values = np.column_stack([data[n][k] for n in names]) / unit
                 fields[key] = Field(key, "node", ["x", "y", "z"], ids, values)
-        if all(f"stress_{c}" in data for c in STRESS):
-            values = np.column_stack([data[f"stress_{c}"][k] for c in STRESS]) / stress
+        # the Lagrangian system's (hyperelastic materials) is `cauchy_stress`
+        prefix = next((p for p in ("stress", "cauchy_stress")
+                       if all(f"{p}_{c}" in data for c in STRESS)), None)  # fmt: skip
+        if prefix:
+            values = np.column_stack([data[f"{prefix}_{c}"][k] for c in STRESS]) / stress
             fields["stress"] = Field("stress", "node", ["xx", "yy", "zz", "xy", "yz", "zx"],
                                      ids, values)  # fmt: skip
+        if all(f"plastic_strain_{c}" in data for c in STRESS):  # plasticity (step 6)
+            values = np.column_stack([data[f"plastic_strain_{c}"][k] for c in STRESS])
+            fields["plastic_strain"] = Field("plastic_strain", "node",
+                                             ["xx", "yy", "zz", "xy", "yz", "zx"], ids,
+                                             values)  # fmt: skip
+        if "effective_plastic_strain" in data:
+            fields["plastic_strain_equivalent"] = Field(
+                "plastic_strain_equivalent", "node", [""], ids,
+                data["effective_plastic_strain"][k][:, None])  # fmt: skip
         if "potential" in data:  # electric currents (ADR 0111 step 4)
             fields["electric_potential"] = Field("electric_potential", "node", [""], ids,
                                                  data["potential"][k][:, None])  # fmt: skip
@@ -124,5 +136,8 @@ def read(workdir: Path) -> Results:
             fields["temperature"] = Field("temperature", "node", [""], ids,
                                           data["temperature"][k][:, None])  # fmt: skip
         _contacts(fields, info.get("contacts", []), data, k, ids, known, stress)
-        steps.append(StepResult(1, kind, 1.0 if steady else float(t), fields=fields))
+        # a stepped static step (ADR 0111 step 6): a step per increment, its value the
+        # pseudo-time, as CalculiX's increments
+        value = float(t) if not steady or info.get("stepped") else 1.0
+        steps.append(StepResult(1, kind, value, fields=fields))
     return Results("moose", steps)

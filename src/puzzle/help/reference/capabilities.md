@@ -171,6 +171,8 @@ Solve steps per job: 1.
 | couplings | joule_heating, thermal_expansion |
 | dimensions | 3d |
 | time schemes | backward_euler, bdf2, crank_nicolson |
+| material models | hyperelasticity, plasticity |
+| shared settings | increments |
 | contact conductance | constant, pressure |
 
 Solve steps per job: 1.

@@ -93,7 +93,10 @@ one.
 
 1. **Shared settings**, translated by each solver: linear solver (direct or iterative),
    tolerance (1e-6), iterations per increment (50), output every n-th increment, and
-   load stepping (increments, initial and minimum increment, fixed increments).
+   load stepping (increments, initial and minimum increment, fixed increments). MOOSE
+   takes increments alone: a static step's loads go in over that many, ten by default
+   under large deflection or with plastic or hyperelastic materials, an increment cut in
+   half when it fails.
 2. **Each solver's own**: CalculiX's equation solver and cut-backs, Code_Aster's
    method and line search, Elmer's relaxation, OpenFOAM's solvers...
 3. **Expert pass-through** (Settings > Solvers at power-user level): lines placed in
@@ -186,8 +189,8 @@ everything up while installing.
   them.
 - Running a study that has a pending job: that solves it again. Resume it in Jobs.
 - A stall is not a failure: a big factorisation can be quiet for minutes.
-- Load stepping on Elmer or FEniCSx, or a direct linear solver on Code_Saturne or
-  OpenFOAM: refused. Leave the setting unset.
+- Load stepping on Elmer or FEniCSx (or anything but increments on MOOSE), or a direct
+  linear solver on Code_Saturne or OpenFOAM: refused. Leave the setting unset.
 - A setting that can do nothing in its step is refused, never quietly dropped: load
   stepping outside a static structural step, a tolerance or iteration limit in a
   modal, buckling or harmonic step, output thinning where there are no increments.

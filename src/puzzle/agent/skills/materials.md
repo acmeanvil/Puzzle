@@ -87,14 +87,16 @@ In `models`, each a typed block. Values are SI numbers (Pa, W/(m K)), not quanti
   (equivalent plastic strain, true stress in Pa), starting at zero strain (the yield
   stress), strains increasing. CalculiX and Code_Aster, in static and transient steps
   (a yielding CalculiX transient steps automatically; `test_plasticity.py`'s slow pull
-  in time); modal, buckling and harmonic steps use the elastic constants. The
+  in time); modal, buckling and harmonic steps use the elastic constants. MOOSE in
+  static steps (ADR 0111 step 6: one hardening curve, not curves by temperature; small
+  or large deflection; ten load increments unless the step's `increments` says). The
   `plastic_strain` tensor is the mechanical strain's plastic part (thermal strain left
   out, `test_plasticity.py`'s heated bar) and zero on bodies of elastic materials.
 - `orthotropic_elasticity`: `e1`, `e2`, `e3`, `nu12`, `nu13`, `nu23`, `g12`, `g13`,
   `g23`, `axis1`, `axis2`. CalculiX and Code_Aster.
 - `anisotropic_conductivity`: `k1`, `k2`, `k3`, `axis1`, `axis2`. CalculiX and
   Code_Aster.
-- `hyperelasticity` (ADR 0111): Neo-Hookean (`c10`) or Mooney-Rivlin (`c10`, `c01`), Pa, with `d1` in 1/Pa (the bulk modulus is 2/d1: about 1000 times the shear modulus 2 (c10 + c01) for a rubber). CalculiX (`*HYPERELASTIC`) and Code_Aster (`ELAS_HYPER`) in static and transient steps, always solved with large deflection; d1 = 0 (fully incompressible) is refused, as are modal and buckling steps, plasticity or material axes on the same material, and (Code_Aster) thermal expansion. Such a material needs no Young's modulus or Poisson's ratio. Benchmark: a rubber bar stretched to 1.5 and pressed to 0.7, within 0.06 % of the closed form on both.
+- `hyperelasticity` (ADR 0111): Neo-Hookean (`c10`) or Mooney-Rivlin (`c10`, `c01`), Pa, with `d1` in 1/Pa (the bulk modulus is 2/d1: about 1000 times the shear modulus 2 (c10 + c01) for a rubber). CalculiX (`*HYPERELASTIC`) and Code_Aster (`ELAS_HYPER`) in static and transient steps, always solved with large deflection; d1 = 0 (fully incompressible) is refused, as are modal and buckling steps, plasticity or material axes on the same material, and (Code_Aster) thermal expansion. Such a material needs no Young's modulus or Poisson's ratio. MOOSE (ADR 0111 step 6) writes Neo-Hookean only, in static steps, as its compressible `ComputeNeoHookeanStress` with the same shear modulus 2 c10 and bulk modulus 2/d1; it refuses Mooney-Rivlin, thermal expansion and plasticity in the same model. Benchmark: a rubber bar stretched to 1.5 and pressed to 0.7, within 0.06 % of the closed form on CalculiX and Code_Aster.
 
 Elmer and FEniCSx refuse these models, but only for a study that solves the model's
 physics: a plastic steel still serves a heat study there. For the material axes, give
@@ -115,7 +117,7 @@ permittivity) is `{"value": 0.3}`. Tables and models are SI numbers, temperature
 - Editing a project material and expecting the library to change, or the reverse.
 - Forgetting density for a modal study or a gravity load: `incomplete_material`.
 - A table in °C: table temperatures are kelvin (20 °C = 293.15 K).
-- Writing plasticity for a study on Elmer or FEniCSx: it is refused; use CalculiX or
-  Code_Aster.
+- Writing plasticity for a study on Elmer or FEniCSx: it is refused; use CalculiX,
+  Code_Aster or (static steps) MOOSE.
 - Generic values are starting points: say so when a result depends on them, and ask
   for the supplier's data for a real design.

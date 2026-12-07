@@ -84,12 +84,12 @@ temperature-dependent materials setting off.
 
 | Model | What | Solvers |
 | --- | --- | --- |
-| Plasticity | von Mises, isotropic hardening: true stress against equivalent plastic strain | CalculiX, Code_Aster, OpenCourant |
+| Plasticity | von Mises, isotropic hardening: true stress against equivalent plastic strain | CalculiX, Code_Aster, OpenCourant; MOOSE in static steps (one curve, not curves by temperature) |
 | Johnson–Cook | rate-dependent flow stress for impact | OpenCourant |
 | Failure | Johnson–Cook strain to failure; failed elements are deleted | OpenCourant |
 | Orthotropic elasticity | nine constants in the material axes | CalculiX, Code_Aster |
 | Anisotropic conductivity | three conductivities in the material axes | CalculiX, Code_Aster |
-| Hyperelasticity | Neo-Hookean, Mooney-Rivlin (C10, C01, D1 > 0) | CalculiX and Code_Aster, static and transient steps, always with large deflection (ADR 0111); refused elsewhere |
+| Hyperelasticity | Neo-Hookean, Mooney-Rivlin (C10, C01, D1 > 0) | CalculiX and Code_Aster, static and transient steps, always with large deflection (ADR 0111); MOOSE Neo-Hookean only, static steps; refused elsewhere |
 
 - Plasticity's Hardening curve… starts at the yield stress at zero plastic strain, with
   strains increasing. Curve builder… makes one from Ramberg-Osgood, the ASME Annex 3-D
@@ -105,7 +105,8 @@ serves a heat study on Elmer or FEniCSx.
 
 - Forgetting density for a modal study or a gravity load: `incomplete_material`.
 - Editing a project material and expecting the library to change, or the reverse.
-- Plasticity on a study run by Elmer or FEniCSx: refused. Use CalculiX or Code_Aster.
+- Plasticity on a study run by Elmer or FEniCSx: refused. Use CalculiX, Code_Aster or,
+  for static steps, MOOSE.
 - Generic values are starting points. Use the supplier's data for a real design.
 
 ## For agents and scripts

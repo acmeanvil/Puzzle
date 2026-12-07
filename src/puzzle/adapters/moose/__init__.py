@@ -5,7 +5,11 @@ Several physics of one component solved together is what MOOSE is in Puzzle for 
 where benchmarked (`tests/integration/test_moose.py`): static structural (fixed,
 displacement, force, pressure; small strain, or finite strain under large deflection)
 and steady and transient heat (temperature, heat flux, convection; backward Euler,
-BDF2, Crank-Nicolson), elastic and conducting materials with single values.
+BDF2, Crank-Nicolson), elastic and conducting materials with single values. Step 6:
+large deflection, von Mises plasticity (one hardening curve) and Neo-Hookean rubber in
+static steps, their loads ramped over pseudo-time increments
+(`inputfile.load_increments`; `tests/integration/test_element_choice.py`,
+`test_plasticity.py`, `test_hyperelasticity.py`).
 
 It runs from Puzzle's thin image over the official one (`containers/moose`, pinned by
 digest: the login shell its entrypoint gives is what puts MOOSE on the path), or a
@@ -44,6 +48,11 @@ class MooseAdapter(SolverAdapter):
         # step 4: heat and structure in one solve, alpha (T - T_ref) as an eigenstrain
         couplings=frozenset({"thermal_expansion", "joule_heating"}),
         time_schemes=frozenset(inputfile.SCHEMES),
+        # step 6: Neo-Hookean (Mooney-Rivlin refused), tests/integration/test_hyperelasticity.py;
+        # von Mises plasticity, one hardening curve, tests/integration/test_plasticity.py
+        material_models=frozenset({"hyperelasticity", "plasticity"}),
+        # step 6: a static step's loads ramped over pseudo-time (inputfile.load_increments)
+        shared_settings=frozenset({"increments"}),
         # refuse_inputs: transferred and imported fields aren't written yet
         field_features=frozenset(),
     )

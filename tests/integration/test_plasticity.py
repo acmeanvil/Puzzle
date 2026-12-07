@@ -14,15 +14,19 @@ from solvers import over
 from puzzle.solve import run_study
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 def test_a_bar_yields_as_bilinear_hardening_says(solver, tmp_path):
     p = plastic_bar(solver, increments=10)
     study = next(s for s in p.objects.values() if s.name == "Pull")
     results = run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=900).results
     assert [round(s.value, 6) for s in results.steps] == [round(0.1 * i, 6) for i in range(1, 11)]
     last = results.steps[-1].fields
-    # CalculiX's .frd keeps 5 digits; Code_Aster's tables 11.
-    tol = 2e-5 if solver == "calculix" else 1e-8
+    for name in ("stress", "plastic_strain_equivalent"):
+        v = last[name].values[:, 0]
+        print(f"{solver} {name}: {v.min():.8g} .. {v.max():.8g}")
+    # CalculiX's .frd keeps 5 digits; Code_Aster's tables 11; MOOSE's return mapping
+    # stops at its own tolerance.
+    tol = {"calculix": 2e-5, "code_aster": 1e-8}.get(solver, 1e-6)
     assert last["stress"].values[:, 0] == pytest.approx(STRESS, rel=tol)
     assert last["plastic_strain_equivalent"].values[:, 0] == pytest.approx(EP, rel=tol)
     ep = last["plastic_strain"].values
@@ -37,7 +41,7 @@ def test_a_bar_yields_as_bilinear_hardening_says(solver, tmp_path):
     assert first["stress"].values[:, 0] == pytest.approx(200e6, rel=tol)
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 def test_a_bar_drawn_to_large_strain(solver, tmp_path):
     """Large strain plasticity (ADR 0082 decision 6): the bar drawn to 1.3 of its length
     with geometric nonlinearity (CalculiX NLGEOM; Code_Aster GDEF_LOG on its mixed u-p
@@ -66,9 +70,11 @@ def test_a_bar_drawn_to_large_strain(solver, tmp_path):
         f"{solver} drawn to 1.3: stress {got / 1e6:.4f} MPa ({stress / 1e6:.4f}), ep "
         f"{equivalent:.5f} ({ep:.5f}), force {force:.2f} N ({stress * area:.2f})"
     )
-    assert got == pytest.approx(stress, rel=5e-3)
-    assert equivalent == pytest.approx(ep, rel=1e-2)
-    assert force == pytest.approx(stress * area, rel=5e-3)
+    # MOOSE measured −3.5e-5, −8e-5 and −1.5e-5 (2026-12-06)
+    tight = solver == "moose"
+    assert got == pytest.approx(stress, rel=1e-4 if tight else 5e-3)
+    assert equivalent == pytest.approx(ep, rel=2e-4 if tight else 1e-2)
+    assert force == pytest.approx(stress * area, rel=1e-4 if tight else 5e-3)
 
 
 @over("calculix", "code_aster")

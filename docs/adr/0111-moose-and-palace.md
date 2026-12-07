@@ -2,7 +2,8 @@
 
 - Status: Accepted as written (maintainer, 2026-12-03), with the amendment at the end;
   being built: hyperelasticity on CalculiX and Code_Aster, step 0, MOOSE single physics
-  (step 2) and Palace eigenmodes (step 3) begun
+  (step 2) and Palace eigenmodes (step 3) begun; steps 4 and 5 built in part; step 6
+  (MOOSE's large deflection, plasticity, Neo-Hookean) built 2026-12-06
 - Date: 2026-12-03
 
 ## Context
@@ -783,3 +784,54 @@ specular order in the excited polarization also as the plain `s_parameters`. Ben
 (`tests/integration/test_palace_floquet.py`): a 10 mm sheet of εr 4 across a 10 mm cell
 against the closed-form plane-wave slab, normal (both ports) and 30° TE and TM: within
 4e-5 at 5 GHz, 3e-4 at 8 GHz and 2e-3 at 12 GHz, the specular power 1 to five digits.
+
+## Step 6, MOOSE's materials and large deflection (2026-12-06)
+
+Load stepping: a static structural step on MOOSE goes in `increments` pseudo-time steps
+(the shared setting, now in MOOSE's `shared_settings`; ten by default under large
+deflection or with a plastic or hyperelastic material, one otherwise), Transient with
+implicit Euler over t in (0, 1], dt = 1/n, cut in half on a failure; forces, prescribed
+displacements and pressure grow as `ParsedFunction` v t (`inputfile._ramp`); the reader
+labels each increment by t (`moose.json` "stepped"). Measured on the way:
+
+- PETSc's backtracking line search cut each Newton step under large deflection to a
+  sliver (the follower-loaded cantilever's residual fell 0.1 % an iteration for 50);
+  without it, five iterations to 1e-9. Every nonlinear structural solve is written
+  `line_search = none`, as contact already was.
+- A prescribed displacement put in before the first iteration (MOOSE's `preset`)
+  stretches only the elements at the moved face: the plastic bar's yielded at once and
+  an elastic increment took 37 iterations, then cut back at yield; the rubber bar cut back
+  to 4e-4 of its stretch. Plastic and hyperelastic models hold their supports through
+  the residual instead (`preset = false`, `_held_by_residual`), so the first iteration
+  is the whole model's predictor (two iterations an elastic increment).
+- Held so, an increment's first residual is the supports' mismatch in metres, and under
+  large deflection a small increment's is its share of the load (the elastica's first,
+  1.6 N, stalled at 2.5e-8 of it against 1e-8): the relative test is out of reach. An
+  absolute floor `NEWTON_FLOOR` 1e-14 × the stiffest modulus × the model's diagonal² is
+  written there, as Code_Aster's RESI_GLOB_MAXI; a rubber's modulus is its bulk 2/D1
+  (round-off follows it: the squashed bar stalled at 3e-10 N above a floor from 6 C10).
+  A step-size test was tried and passed an increment with 6e3 N left: refused.
+
+Large deflection keeps MOOSE's finite strain (`ComputeFiniteStrainElasticStress`):
+with the line search off it converges as the Lagrangian system did on the same case.
+Plasticity: `IsotropicPlasticityStressUpdate` in `ComputeMultipleInelasticStress`, the
+hardening curve a `PiecewiseLinear` of plastic strain (one point perfectly plastic;
+curves by temperature refused), small strain written incremental; `plastic_strain` from
+the action, the accumulated `effective_plastic_strain` (CalculiX's PEEQ) projected to
+the nodes through an element variable (`_accumulated`: a nodal aux kernel can't read a
+property, and the action's output of that name declares it twice); elastic bodies beside
+get a zero plastic strain. Hyperelasticity: Neo-Hookean only, on MOOSE's Lagrangian
+system (`new_system`, `formulation = TOTAL`, its stress `cauchy_stress`, elastic bodies
+beside it St Venant-Kirchhoff), `ComputeNeoHookeanStress` with μ = 2 C10 and
+λ = 2/D1 − 2μ/3 (`inputfile.neo_hookean`): the same shear and bulk moduli, the
+volumetric parts differing away from J = 1. Mooney-Rivlin (no material in MOOSE), D1 = 0,
+thermal expansion of a rubber and rubber beside plasticity are refused.
+
+Benchmarks, against the closed forms and CalculiX as before:
+`tests/integration/test_element_choice.py` follower pressure −27.2224 mm down (CalculiX
+−27.2247), the elastica 0.3004 L and 0.0560 L (as CalculiX and Code_Aster);
+`test_plasticity.py` the bar 1 % past yield 254.3641 MPa and εp 0.0087282 at every node
+(held to 1e-6), drawn to 1.3: stress −3.5e-5, εp −8e-5, force −1.5e-5 (held to 1e-4,
+2e-4, 1e-4); `test_hyperelasticity.py` Neo-Hookean stretched to 1.5 −0.014 %, squashed
+to 0.7 −0.065 % (0.1 %). Unit checks in `tests/test_moose_materials.py`. Transient
+structural steps on MOOSE stay planned.
