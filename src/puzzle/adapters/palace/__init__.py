@@ -11,7 +11,9 @@ Lumped ports (ADR 0111 step 5) driven over a frequency sweep (`frequency_domain`
 Palace's `Driven`: S-parameters) or by a pulse in time (`transient`, `Transient`),
 benchmarked on a parallel-plate line (`tests/integration/test_palace_ports.py`); wave
 ports in the frequency domain, benchmarked on a rectangular waveguide, empty and with a
-dielectric slab (`tests/integration/test_palace_wave_ports.py`).
+dielectric slab (`tests/integration/test_palace_wave_ports.py`); Floquet ports on a
+periodic unit cell, a plane wave at any incidence, benchmarked on a dielectric slab
+(`tests/integration/test_palace_floquet.py`).
 
 It runs from Puzzle's image (`containers/palace`, built from a pinned release) or a
 user's own install (`PUZZLE_PALACE_PATH`): `run.sh` runs `palace -np P config.json`,
@@ -47,6 +49,9 @@ class PalaceAdapter(SolverAdapter):
         contacts=frozenset({"bonded_conformal"}),
         # refuse_inputs: transferred and imported fields aren't written
         field_features=frozenset(),
+        # ADR 0111: a unit cell's periodic pairs with Floquet ports
+        # (tests/integration/test_palace_floquet.py)
+        cyclic=frozenset({"electromagnetic_waves"}),
     )
 
     def settings_schema(self) -> list:

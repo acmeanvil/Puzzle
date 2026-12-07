@@ -28,8 +28,9 @@ transient structure needs at least one support, or the run is refused as `uncons
 
 The supports and loads symbols in the view show where each acts (the view toolbar's
 Supports and loads button hides them). A port's face is tinted purple and labelled with
-its number, the one its S-parameters go by (lumped and wave ports counted together in
-the order of the features), its resistance or mode, and whether it is excited; an arrow
+its number, the one its S-parameters go by (lumped, wave and Floquet ports counted
+together in the order of the features), its resistance, mode or polarization (and an
+excited Floquet port's angle), and whether it is excited; an arrow
 across the face shows its direction, red when the port is excited. A surface current
 gets the same arrow along its flow.
 

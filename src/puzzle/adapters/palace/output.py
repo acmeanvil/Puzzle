@@ -19,7 +19,8 @@ Driven and transient solves (ADR 0111 step 5) are read from `port-S.csv`, `port-
 or frequencies their `.pvd` lists (`_driven`, `_transient`). An adaptive sweep's rows
 are the reduced model's at every frequency asked for; its full solves per excited port
 and whether each met the tolerance come from `solver.log` (`adaptive_summary`) as the
-global fields `adaptive_samples` and `adaptive_converged`.
+global fields `adaptive_samples` and `adaptive_converged`. Floquet ports' S per
+diffraction order comes from `port-floquet-S.csv` (`floquet_fields`).
 """
 
 from __future__ import annotations
@@ -206,6 +207,60 @@ def circuit_fields(out: Path, log: str) -> dict:
     return fields
 
 
+FLOQUET = r"\|S\[P(\d+)\((-?\d+);(-?\d+)\)(TE|TM)\]\[(\d+)\]\| \(dB\)"
+
+
+def floquet_columns(names: list[str]) -> dict:
+    """{(i, m, n, pol, j): column of |S| in dB} from `port-floquet-S.csv`'s names: port i's
+    diffraction order (m, n) in polarization pol, answering excitation j; the phase is the
+    next column."""
+    import re
+
+    out = {}
+    for k, name in enumerate(names):
+        found = re.fullmatch(FLOQUET, name)
+        if found:
+            i, m, n, pol, j = found.groups()
+            out[(int(i), int(m), int(n), pol, int(j))] = k
+    return out
+
+
+def floquet_fields(out: Path, case: dict) -> list[dict]:
+    """Per frequency, Floquet ports' S (ADR 0111) from `port-floquet-S.csv`:
+    `floquet_s_parameters` |S| and `floquet_s_phase` (degrees), components
+    "i(m,n)POL-j" (port i's order (m, n) in TE or TM, excitation j), for every order
+    that propagates somewhere in the sweep (0 where it doesn't: Palace writes nan for
+    an evanescent order); and the specular order in the excited port's own polarization
+    as plain `s_parameters`/`s_phase` "i-j", the S of a plane wave in and out. A
+    circular excitation has no such entry (its answer is in TE and TM)."""
+    path = out / "port-floquet-S.csv"
+    if not path.exists():
+        return []
+    names, rows = _columns(path)
+    cols = floquet_columns(names)
+    kept = sorted((key for key, k in cols.items() if np.isfinite(rows[:, k]).any()),
+                  key=lambda c: (c[4], c[0], c[1], c[2], c[3]))  # fmt: skip
+    pols = {k + 1: p.get("polarization") for k, p in enumerate(case["ports"])
+            if p.get("kind") == "floquet"}  # fmt: skip
+    plain = [key for key in kept if key[1] == key[2] == 0 and key[0] in pols
+             and pols.get(key[4]) == key[3]]  # fmt: skip
+    steps = []
+    for row in rows:
+        db = np.array([row[cols[key]] for key in kept])
+        deg = np.array([row[cols[key] + 1] for key in kept])
+        live = np.isfinite(db) & np.isfinite(deg)
+        mag = np.where(live, 10 ** (np.where(live, db, 0.0) / 20), 0.0)
+        deg = np.where(live, deg, 0.0)
+        comps = [f"{i}({m},{n}){p}-{j}" for i, m, n, p, j in kept]
+        fields = {"floquet_s_parameters": _global("floquet_s_parameters", comps, mag),
+                  "floquet_s_phase": _global("floquet_s_phase", comps, deg)}  # fmt: skip
+        index = {key: k for k, key in enumerate(kept)}
+        fields["_plain"] = {(key[0], key[4]): (mag[index[key]], deg[index[key]])
+                            for key in plain}  # fmt: skip
+        steps.append(fields)
+    return steps
+
+
 def _driven(workdir: Path, case: dict) -> Results:
     """A step per frequency (Hz). `s_parameters` |S_ij| and `s_phase` (degrees), i the
     port answering and j the one excited (components "i-j"), from `port-S.csv`; the
@@ -217,14 +272,17 @@ def _driven(workdir: Path, case: dict) -> Results:
     port has a voltage along its path and no current); energies; E and B (the first
     excited port's solve) where kept. Palace's own tables stay in `postpro/`."""
     out = workdir / "postpro"
-    if not (out / "port-S.csv").exists():
+    floquet = floquet_fields(out, case)  # ADR 0111: Floquet ports' own table
+    if not (out / "port-S.csv").exists() and not floquet:
         raise FileNotFoundError(f"no postpro/port-S.csv in {workdir} (see solver.log)")
     known = np.load(workdir / "nodes.npz")
     excited = list(case["excited"])
     single = excited[0] if len(excited) == 1 else None
-    names, s_rows = _columns(out / "port-S.csv")
-    db = _indexed(names, r"\|SIDX\| \(dB\)", single)
-    arg = _indexed(names, r"arg\(SIDX\) \(deg\.\)", single)
+    db, arg, s_rows = {}, {}, np.zeros((len(case["frequencies"]), 0))
+    if (out / "port-S.csv").exists():  # lumped and wave ports
+        names, s_rows = _columns(out / "port-S.csv")
+        db = _indexed(names, r"\|SIDX\| \(dB\)", single)
+        arg = _indexed(names, r"arg\(SIDX\) \(deg\.\)", single)
     pairs = sorted(db, key=lambda p: (p[1], p[0]))
     kinds = {k + 1: p.get("kind", "lumped") for k, p in enumerate(case["ports"])}
     resistance = {k + 1: p["R"] for k, p in enumerate(case["ports"]) if p["R"] is not None}
@@ -264,10 +322,16 @@ def _driven(workdir: Path, case: dict) -> Results:
     for r, f_hz in enumerate(case["frequencies"]):
         mag = [10 ** (s_rows[r, db[p]] / 20) for p in pairs]
         phase = [s_rows[r, arg[p]] for p in pairs]
-        s = {p: m * np.exp(1j * np.radians(a)) for p, m, a in zip(pairs, mag, phase, strict=True)}
-        comps = [f"{i}-{j}" for i, j in pairs]
-        fields = {"s_parameters": _global("s_parameters", comps, mag),
-                  "s_phase": _global("s_phase", comps, phase)}  # fmt: skip
+        fields = dict(floquet[r]) if r < len(floquet) else {}
+        plain = fields.pop("_plain", {})
+        both = sorted(set(pairs) | set(plain), key=lambda p: (p[1], p[0]))
+        mag = [plain[p][0] if p in plain else mag[pairs.index(p)] for p in both]
+        phase = [plain[p][1] if p in plain else phase[pairs.index(p)] for p in both]
+        s = {p: m * np.exp(1j * np.radians(a)) for p, m, a in zip(both, mag, phase, strict=True)}
+        comps = [f"{i}-{j}" for i, j in both]
+        if comps:
+            fields["s_parameters"] = _global("s_parameters", comps, mag)
+            fields["s_phase"] = _global("s_phase", comps, phase)
         # what each port's S is normalised to: a lumped port's R, a wave port's mode
         # (its impedance Z_PV where it has a voltage path)
         ref = dict(resistance) | {i: zpv[r] for i, zpv in impedance.items()}

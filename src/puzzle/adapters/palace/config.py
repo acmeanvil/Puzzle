@@ -19,7 +19,9 @@ its loss, and Palace gives each port's own external Q (`port-Q.csv`). With the s
 setting `adaptive_tolerance` above 0 a `Driven` sweep is Palace's adaptive fast sweep
 (`adaptive`): full solves where it samples, the rest from a reduced model;
 `circuit_synthesis` has Palace turn that model into an equivalent circuit (lumped ports
-only), read by `output.circuit_fields`.
+only), read by `output.circuit_fields`. A unit cell (the component's two periodic pairs,
+Palace's `Periodic`) is closed by `floquet_port`s, Palace's `FloquetPort`, the
+incidence written as the cell's Floquet wave vector (`floquet_wave_vector`).
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ from puzzle.model.schema import Component, Material, Project, Quantity, Study
 
 C0 = 299792458.0  # m/s
 WAVES = frozenset({"perfect_conductor", "surface_impedance", "absorbing_boundary",
-                   "lumped_port", "wave_port"})  # fmt: skip
+                   "lumped_port", "wave_port", "floquet_port"})  # fmt: skip
 # Electrostatics: an electric potential is a terminal (Palace solves each at 1 V and
 # reports the capacitance matrix; the fields are their sum at the potentials given).
 # Palace takes no surface charge.
@@ -62,6 +64,7 @@ EXCITATIONS = {"modulated_gaussian": "ModulatedGaussian", "gaussian": "Gaussian"
                "smooth_step": "SmoothStep"}  # fmt: skip
 NATURAL = frozenset({"symmetry", "magnetic_symmetry"})  # nothing written
 OUTPUT = "postpro"
+NORMAL_TILT = 1e-7  # rad: "normal" incidence for Palace's Floquet ports (floquet_wave_vector)
 
 
 def _si(value) -> float:
@@ -263,6 +266,133 @@ def wave_port(project: Project, f, index: int, attributes: list[int], mesh: Mesh
             "excited": excited, "entry": entry}  # fmt: skip
 
 
+def _face_normal(mesh: Mesh, group: str, what: str) -> tuple[np.ndarray, np.ndarray]:
+    """A flat face's unit normal, pointing into the model, and its centroid."""
+    tris = _face_triangles(mesh, group)
+    if not len(tris):
+        raise InputError(f"{what}: no faces in the mesh", code="invalid")
+    normals = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    areas = 0.5 * np.linalg.norm(normals, axis=1)
+    normal = normals.sum(axis=0)
+    if np.linalg.norm(normal) < 1e-12:
+        raise InputError(f"{what}: its face has no area", code="invalid")
+    normal /= np.linalg.norm(normal)
+    unit = normals / np.maximum(2 * areas, 1e-300)[:, None]
+    if np.any(np.abs(unit @ normal) < 1 - 1e-6):
+        raise InputError(f"{what}: its face must be flat", code="invalid")
+    centre = (areas[:, None] * tris.mean(axis=1)).sum(axis=0) / areas.sum()
+    if (mesh.coords.mean(axis=0) - centre) @ normal < 0:
+        normal = -normal
+    return normal, centre
+
+
+def floquet_port(f, index: int, attributes: list[int]) -> dict:
+    """A Floquet port's entry: Palace expands the fields on its face in the unit cell's
+    diffraction orders (both polarizations, up to `max_order`, 0 for Palace's own,
+    capped by what the mesh resolves); an excited one sends 1 W in the specular order
+    (0, 0) in its `polarization`. The incidence (`theta`, `phi`) is the cell's, written
+    by `floquet_wave_vector`."""
+    from puzzle.model.catalog import POLARIZATIONS
+
+    values = {k: q.value for k, q in f.values.items()}
+    code = values.get("polarization", 1.0)
+    if code not in POLARIZATIONS:
+        raise InputError(f"the Floquet port on {f.selection}: polarization is 1 (TE), 2 "
+                         "(TM), 3 (right-hand circular) or 4 (left-hand circular)",
+                         code="invalid")  # fmt: skip
+    entry: dict = {"Index": index, "Attributes": attributes,
+                   "IncidentPolarization": POLARIZATIONS[int(code)][0]}  # fmt: skip
+    order = values.get("max_order", 0.0)
+    if order < 0 or order != int(order):
+        raise InputError(f"the Floquet port on {f.selection}: max_order is 0 (Palace's own) "
+                         "or a whole number above it", code="invalid")  # fmt: skip
+    if order:
+        entry["MaxOrder"] = int(order)
+    excited = bool(values.get("excited", 0.0))
+    if excited:
+        entry["Excitation"] = index
+    return {"selection": f.selection, "kind": "floquet", "R": None, "excited": excited,
+            "polarization": entry["IncidentPolarization"], "entry": entry}  # fmt: skip
+
+
+def _medium_index(project: Project, comp: Component, mesh: Mesh, group: str) -> float:
+    """sqrt(eps_r mu_r) of the body a port's face bounds."""
+    face = set(mesh.groups[group].node_ids.tolist())
+    found = []
+    for a in comp.materials:
+        if a.selection in mesh.groups and face <= set(mesh.groups[a.selection].node_ids.tolist()):
+            m = _material(project.get(a.material, Material))
+            found.append(sqrt(m["Permittivity"] * m["Permeability"]))
+    if len(set(found)) != 1:
+        raise InputError(f"the Floquet port on {group} must bound one body of one material "
+                         "(Palace's ports face a homogeneous medium)",
+                         code="invalid")  # fmt: skip
+    return found[0]
+
+
+def floquet_wave_vector(project: Project, comp: Component, mesh: Mesh, features: list,
+                        frequency: float) -> dict:  # fmt: skip
+    """The unit cell's Floquet wave vector (rad/m): the incident wave's component along
+    the excited Floquet port's face, k sin(theta) (cos(phi) u + sin(phi) v), with k the
+    wavenumber in the medium the port faces, theta from the port's inward normal n, u the
+    first periodic pair's direction in the face and v = n × u. Written at `frequency`
+    with Palace's `FloquetReferenceFrequency`, so the wave vector grows with frequency
+    and the angle of incidence holds over the sweep."""
+    ports = [f for f in features if f.type == "floquet_port"]
+    if not ports:
+        return {}
+    pairs = comp.periodic_pairs()
+    if len(pairs) != 2:
+        raise InputError("Floquet ports close a unit cell: give the component two periodic "
+                         "pairs, one per lattice direction (Model → Symmetry → Periodic "
+                         "symmetry…)", code="invalid")  # fmt: skip
+    angled = [f for f in ports
+              if any(f.values[k].value for k in ("theta", "phi") if k in f.values)]  # fmt: skip
+    if len(angled) > 1:
+        raise InputError("the incidence is the cell's: give theta and phi on one Floquet port",
+                         code="invalid")  # fmt: skip
+    excited = [f for f in ports if "excited" in f.values and f.values["excited"].value]
+    if angled and angled[0] not in excited:
+        raise InputError(f"the Floquet port on {angled[0].selection}: theta and phi are the "
+                         "incidence of the wave it sends, so it must be excited",
+                         code="invalid")  # fmt: skip
+    port = (angled or excited or ports)[0]
+    theta = port.values["theta"].to_si() if "theta" in port.values else 0.0
+    phi = port.values["phi"].to_si() if "phi" in port.values else 0.0
+    if not 0 <= theta < np.pi / 2:
+        raise InputError(f"the Floquet port on {port.selection}: theta is from 0 (along the "
+                         "normal) to below 90°", code="invalid")  # fmt: skip
+    # Palace's TE vector is k_t × n off normal incidence; at k_t = 0 it is taken from
+    # the axis the port's normal leans least toward, which round-off in each port's own
+    # normal decides (two ends of one cell got TE 90° apart, 2026-12-06). A wave vector
+    # NORMAL_TILT off the normal, along phi, keeps the first: TE across the plane phi sets.
+    theta = max(theta, NORMAL_TILT)
+    normal, _ = _face_normal(mesh, port.selection, f"the Floquet port on {port.selection}")
+    first = np.asarray(pairs[0].translation, float)
+    u = first - (first @ normal) * normal
+    if np.linalg.norm(u) < 1e-9 * np.linalg.norm(first):
+        raise InputError("the first periodic pair's direction is along the Floquet port's "
+                         "normal: the pairs repeat across the port's face",
+                         code="invalid")  # fmt: skip
+    u /= np.linalg.norm(u)
+    v = np.cross(normal, u)
+    k = 2 * np.pi * frequency / C0 * _medium_index(project, comp, mesh, port.selection)
+    kt = k * np.sin(theta) * (np.cos(phi) * u + np.sin(phi) * v)
+    return {"FloquetWaveVector": [float(x) for x in kt],
+            "FloquetReferenceFrequency": frequency / 1e9}  # fmt: skip
+
+
+def periodic(comp: Component, tags: dict) -> dict:
+    """Palace's periodic pairs: each pair's target meshed as its source moved by the
+    translation (`mesh.generate._periodic`); the source donates, the target receives."""
+    if comp.cyclic is not None:
+        raise InputError("cyclic symmetry isn't written for Palace", code="unsupported")
+    return {"BoundaryPairs": [{"DonorAttributes": [tags[p.source]],
+                               "ReceiverAttributes": [tags[p.target]],
+                               "Translation": [float(x) for x in p.translation]}
+                              for p in comp.periodic_pairs()]}  # fmt: skip
+
+
 def adaptive(settings: dict, points: int) -> dict:
     """Palace's adaptive fast sweep, when its tolerance is above 0: full solves at the
     frequencies its greedy sampling picks (at most `adaptive_samples` per excitation)
@@ -299,16 +429,18 @@ def _ports_solve(problem: str, step, ports: list[dict], case: dict,
     if not excited:
         raise InputError("a frequency-domain or transient study on Palace needs a port "
                          "with excited = 1", code="invalid")  # fmt: skip
-    if problem == "Transient" and any(p["kind"] == "wave" for p in ports):
-        raise InputError("Palace solves wave ports in the frequency domain only: use a "
-                         "frequency-domain step, or lumped ports in time",
+    if problem == "Transient" and any(p["kind"] != "lumped" for p in ports):
+        raise InputError("Palace solves wave and Floquet ports in the frequency domain only: "
+                         "use a frequency-domain step, or lumped ports in time",
                          code="unsupported")  # fmt: skip
     if "time_scheme" in step.settings:
         raise InputError("Palace steps Maxwell's equations by its own generalized-alpha "
                          "scheme: leave time_scheme unset", code="unsupported")  # fmt: skip
     frames = int(step.settings.get("frames", 20))
     case.update(ports=[{k: p[k] for k in ("selection", "kind", "R", "excited")}
-                       | {"path": p.get("path", False)} for p in ports],
+                       | {"path": p.get("path", False)}
+                       | ({"polarization": p["polarization"]} if "polarization" in p else {})
+                       for p in ports],
                 excited=excited)  # fmt: skip
     linear = {"Type": "Default", "KSPType": "GMRES", "Tol": 1e-8, "MaxIts": 500}
     if problem == "Driven":
@@ -320,10 +452,11 @@ def _ports_solve(problem: str, step, ports: list[dict], case: dict,
         driven |= adaptive(settings or {}, len(freqs))
         case["adaptive"] = "AdaptiveTol" in driven
         case["circuit"] = bool(driven.get("AdaptiveCircuitSynthesis"))
-        if case["circuit"] and any(p["kind"] == "wave" for p in ports):
+        if case["circuit"] and any(p["kind"] != "lumped" for p in ports):
             raise InputError("an equivalent circuit is written for lumped ports only: Palace "
-                             "models a wave port's frequency dependence with extra states, "
-                             "which aren't benchmarked here", code="unsupported")  # fmt: skip
+                             "models a wave or Floquet port's frequency dependence with "
+                             "extra states, which aren't benchmarked here",
+                             code="unsupported")  # fmt: skip
         return {"Driven": driven, "Linear": linear}
     if len(excited) > 1:
         raise InputError("a transient study on Palace drives one port: set excited = 1 on "
@@ -376,6 +509,8 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
             raise InputError(f"{f.type} takes no amplitude or local axes", code="unsupported")
     bodies = list(dict.fromkeys(a.selection for a in comp.materials))
     faces = list(dict.fromkeys(f.selection for f in features))
+    cell = [g for p in comp.periodic_pairs() for g in (p.source, p.target)]  # ADR 0111
+    faces += [g for g in dict.fromkeys(cell) if g not in faces]
     for g in bodies + faces:
         if g not in mesh.groups:
             raise InputError(f"no selection '{g}' in the mesh")
@@ -402,6 +537,10 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         elif f.type == "wave_port":
             ports.append(wave_port(project, f, len(ports) + 1, attr, mesh))
             boundaries.setdefault("WavePort", []).append(ports[-1]["entry"])
+        elif f.type == "floquet_port":
+            _face_normal(mesh, f.selection, f"the Floquet port on {f.selection}")  # flat
+            ports.append(floquet_port(f, len(ports) + 1, attr))
+            boundaries.setdefault("FloquetPort", []).append(ports[-1]["entry"])
         elif f.type == "surface_current":
             currents.append(_si(f.values["I"]) if "I" in f.values else 1.0)
             boundaries.setdefault("SurfaceCurrent", []).append(
@@ -440,11 +579,20 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
                          code="unsupported")  # fmt: skip
     solver: dict = {"Order": int(settings["order"])}
     case: dict = {"step": step.type, "problem": problem}
+    if comp.periodic_pairs() or any(f.type == "floquet_port" for f in features):
+        if problem != "Driven":  # cyclic.check says so first; here for a direct call
+            raise InputError("a periodic unit cell is written for Palace's frequency-domain "
+                             "studies only", code="unsupported")  # fmt: skip
+        from puzzle.adapters.common import frequency_list
+
+        boundaries["Periodic"] = periodic(comp, tags) | floquet_wave_vector(
+            project, comp, mesh, features, frequency_list(step)[0]
+        )
     if ports and problem == "Eigenmode":
-        if any(p["kind"] == "wave" for p in ports):
-            raise InputError("wave ports in an eigenmode study aren't written for Palace "
-                             "(a matched port takes every wave: use a lumped port, or a "
-                             "frequency-domain step)", code="unsupported")  # fmt: skip
+        if any(p["kind"] != "lumped" for p in ports):
+            raise InputError("wave and Floquet ports in an eigenmode study aren't written for "
+                             "Palace (a matched port takes every wave: use a lumped port, or "
+                             "a frequency-domain step)", code="unsupported")  # fmt: skip
         for p in ports:  # a load on the modes, never driven: each its own external Q
             p["entry"].pop("Excitation", None)
         case["ports"] = [{"selection": p["selection"], "kind": p["kind"], "R": p["R"]}

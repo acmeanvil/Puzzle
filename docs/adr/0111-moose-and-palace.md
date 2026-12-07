@@ -732,7 +732,7 @@ solves for its two excitations (the second reuses the first's basis), every freq
 close to the ABCD solution as the full sweep, the reduced model within 7.0e-9 of full
 solves between its samples, 45 s against 143 s.
 
-Step 5 is complete for what was planned; Floquet ports are later work.
+Step 5 is complete for what was planned; Floquet ports followed (below).
 
 Circuit synthesis (2026-12-06, the maintainer: circuit synthesis next): the Palace
 setting `circuit_synthesis` (`AdaptiveCircuitSynthesis`; needs the adaptive sweep, else
@@ -756,3 +756,30 @@ Benchmark (`test_palace_ports.py`): the parallel-plate line shorted (j Z0 tan β
 open to two ports (its Y matrix), within 3.9e-7 and 3.7e-7 over 1 to 8 GHz away from
 Y's and Z's zeros; the netlist read back within 1.5e-12; once in ngspice 41 (fetched
 for the check, not a dependency), Z11 and Z21 within 6e-7 of the line's.
+
+Floquet ports (2026-12-06, the maintainer: Floquet ports next): a periodic array (a
+frequency-selective surface, a radome wall, a grating) as one unit cell with a plane
+wave onto it. `Component.periodic` takes a list of pairs as well as one (`periodic_pairs`,
+`repeats` flattened; old files unchanged), the GUI's Periodic symmetry… and MCP
+`symmetry_repeat` a second direction; a slice of a solid or heat model still repeats along
+one line (two pairs refused by `cyclic.check`: a corner node would follow twice), and in
+electromagnetic waves only frequency-domain steps take a cell (`Capabilities.cyclic`
+lists it for Palace alone). The feature `floquet_port` (`excited`, `polarization` 1-4 for
+Palace's TE, TM, RHC, LHC, shown by name through `catalog.VALUE_CHOICES`, `theta` and
+`phi` on the excited port, `max_order`) writes Palace's `FloquetPort`; the pairs its
+`Periodic.BoundaryPairs` (source donor, target receiver), and the incidence its
+`FloquetWaveVector` k sin θ (cos φ u + sin φ v), k in the medium the port faces, u the
+first pair's direction in the face, v = n × u, at the step's first frequency as
+`FloquetReferenceFrequency`, so the angle holds over the sweep. Found by experiment: MFEM
+glues a mesh file's `$Periodic` section itself, after which Palace's own mapping fails
+(Puzzle's `write_med` writes none); and at k_t = 0 Palace takes TE from the axis the
+port's normal leans least toward, which round-off decided differently at the two ends
+of one cell (TE 90° apart, all of S21 in the far port's TM), so normal incidence is
+written 1e-7 rad off the normal, keeping Palace's oblique TE = k_t × n everywhere (a TE
+wave straight through then reads S21 = −t, n being each port's own; TM +t). The reader
+takes `port-floquet-S.csv` (`floquet_s_parameters`/`floquet_s_phase`, components
+"i(m,n)POL-j", every order propagating somewhere in the sweep, 0 where it doesn't), the
+specular order in the excited polarization also as the plain `s_parameters`. Benchmark
+(`tests/integration/test_palace_floquet.py`): a 10 mm sheet of εr 4 across a 10 mm cell
+against the closed-form plane-wave slab, normal (both ports) and 30° TE and TM: within
+4e-5 at 5 GHz, 3e-4 at 8 GHz and 2e-3 at 12 GHz, the specular power 1 to five digits.

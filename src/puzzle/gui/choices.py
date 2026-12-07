@@ -301,7 +301,17 @@ def _thread_field(project, owner, field):
 
 
 def _dict_entry(project, obj, owner, field, key, keys):
-    """A value in a dict field: physics or step settings, a geometry step's args."""
+    """A value in a dict field: physics or step settings, a geometry step's args, a
+    feature value with a fixed set of numbers (`catalog.VALUE_CHOICES`)."""
+    from puzzle.model.catalog import VALUE_CHOICES
+    from puzzle.model.schema import Feature
+
+    if field == "values" and isinstance(owner, Feature):
+        found = VALUE_CHOICES.get((owner.type, key))
+        if found is None:
+            return None
+        unit = owner.values[key].unit if key in owner.values else "dimensionless"
+        return [(text, {"value": v, "unit": unit}) for text, v in found]
     if field == "settings" and key in SETTINGS:
         return [(label(v), v) for v in SETTINGS[key]]
     if field == "args" and isinstance(obj, Geometry):

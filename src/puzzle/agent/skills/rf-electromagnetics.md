@@ -111,6 +111,25 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
   mode 2 or a target of 0.5 and TE01 by a target of 0.2, S21 within 2e-3 (TE01 9e-3,
   just above its cut-off). A direction must cross where the mode's E is: through the
   middle of a guide TE20's E is zero, so leave its direction 0, 0, 0.
+- Floquet ports: a periodic array (a frequency-selective surface, a radome's wall, a
+  grating, a metasurface, an antenna array's unit cell) is one unit cell with a
+  plane wave onto it. The component needs two periodic pairs, one per lattice
+  direction (`symmetry_repeat(component, "periodic", source, target, translation,
+  source2, target2, translation2)`, metres; each target face is the source moved by
+  its translation, meshed to match), and a `floquet_port` on each flat end face, its
+  body one homogeneous material. Values `excited` (1/0), `polarization` (1 TE: E along
+  the face, across the plane of incidence; 2 TM; 3 right-hand circular; 4 left-hand),
+  `theta` (deg, from the port's normal into the cell, below 90) and `phi` (deg, about
+  the normal from the first pair's direction toward normal × it) on the excited port
+  only (the incidence is the cell's), `max_order` (0 = Palace's own, capped by the
+  mesh). The angle holds over the sweep (the wave vector grows with frequency).
+  Frequency-domain steps only; no lumped/wave port circuit synthesis with them. Mind
+  the convention: TE is k_t × n with n each port's own normal, so a TE wave passing
+  straight through shows S21 = −t (TM's is +t). A cell wider than λ/(1 + sin θ) lets
+  higher diffraction orders propagate: read them in `floquet_s_parameters`.
+  Benchmark: a dielectric sheet (εr 4, 10 mm) in a 10 mm cell against the closed-form
+  plane-wave slab, TE and TM at 0° and 30°, within 2e-4 to 8 GHz and 2e-3 at 12 GHz
+  (`tests/integration/test_palace_floquet.py`).
 
 ## Model
 
@@ -158,7 +177,12 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
   Palace's port current is the current in its resistor, V/R, so don't divide them for
   an impedance); `electric_energy`, `magnetic_energy`; E and B (real parts: the instant
   of zero phase of the first excited port) at the frequencies kept. A wave port's S is
-  normalised to its own mode (power waves).
+  normalised to its own mode (power waves). Floquet ports: `floquet_s_parameters` and
+  `floquet_s_phase`, components "i(m,n)POL-j" (port i's diffraction order (m, n) in TE
+  or TM, excitation j; m along the first periodic pair), every order that propagates
+  somewhere in the sweep (0 where it doesn't); lossless, Σ|S|² over them is 1. The
+  specular order (0,0) in the excited port's own polarization is also the plain
+  `s_parameters` "i-j" (not for circular excitations).
 - A transient: one step per time step (s): `port_voltage`, `port_current` (components
   the ports), `incident_voltage` at the excited port, energies; E and B at about
   `frames` of them. Palace's own tables stay in the run folder's `postpro/`.

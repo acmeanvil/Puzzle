@@ -2043,13 +2043,20 @@ class Component(ProjectObject):
     elements: list[ElementChoice] = Field(
         default_factory=list, description="element formulations per body (ADR 0082); "
         "none: each solver's own default")  # fmt: skip
-    periodic: LinearPeriodicity | None = Field(
-        default=None, description="one slice of a whole repeating along a line (ADR 0081)"
-    )
+    periodic: LinearPeriodicity | list[LinearPeriodicity] | None = Field(
+        default=None, description="one slice of a whole repeating along a line (ADR 0081), "
+        "or a unit cell's pairs of faces, one per lattice direction (ADR 0111: Floquet "
+        "ports on Palace)")  # fmt: skip
+
+    def periodic_pairs(self) -> list[LinearPeriodicity]:
+        """Its periodic pairs: none, one (a slice) or one per lattice direction."""
+        if self.periodic is None:
+            return []
+        return list(self.periodic) if isinstance(self.periodic, list) else [self.periodic]
 
     def repeats(self) -> list:
         """Its cyclic symmetry and linear periodicity, those it has (ADR 0081)."""
-        return [r for r in (self.cyclic, self.periodic) if r is not None]
+        return [r for r in (self.cyclic,) if r is not None] + self.periodic_pairs()
 
     def dependencies(self) -> list[UUID]:
         amplitudes = [

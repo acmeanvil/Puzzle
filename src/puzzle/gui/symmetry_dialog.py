@@ -154,7 +154,9 @@ def set_periodic(window, comp: Component):
         )
         return None
     unit, per_metre = length_unit()
-    now = comp.periodic
+    pairs = comp.periodic_pairs()
+    now = pairs[0] if pairs else None
+    more = pairs[1] if len(pairs) > 1 else None
     asks = [
         Ask("source", "First cut face", choices=[(f, f) for f in faces],
             default=now.source if now else faces[0]),
@@ -163,24 +165,45 @@ def set_periodic(window, comp: Component):
         *[Ask(a, f"Step along {a} ({unit})", kind="text",
               default=f"{now.translation[i] * per_metre:g}" if now else "0")
           for i, a in enumerate("xyz")],
+        # ADR 0111: a unit cell repeats in two directions (Floquet ports on Palace)
+        Ask("source2", "A second direction's first face (a unit cell)",
+            choices=[("None", "")] + [(f, f) for f in faces],
+            default=more.source if more else ""),
+        Ask("target2", "Its moved face", choices=[("None", "")] + [(f, f) for f in faces],
+            default=more.target if more else ""),
+        *[Ask(f"{a}2", f"Its step along {a} ({unit})", kind="text",
+              default=f"{more.translation[i] * per_metre:g}" if more else "0")
+          for i, a in enumerate("xyz")],
     ]  # fmt: skip
 
     def check(v):
         try:
             step = [float(v[a]) for a in "xyz"]
+            step2 = [float(v[f"{a}2"]) for a in "xyz"]
         except ValueError:
-            return "the step is three numbers"
-        return None if any(step) else "the step between the faces can't be zero"
+            return "each step is three numbers"
+        if not any(step):
+            return "the step between the faces can't be zero"
+        if bool(v["source2"]) != bool(v["target2"]):
+            return "a second direction needs both its faces"
+        if v["source2"] and not any(step2):
+            return "the second direction's step can't be zero"
+        return None
 
     got = window.ask_form(
         f"Periodic symmetry of {comp.name}", asks,
         intro="The component is one slice of a whole that repeats along a line: the second "
         "cut face is the first moved by the step, and each node there moves as its twin "
-        "(no stretch along the line overall).", check=check)  # fmt: skip
+        "(no stretch along the line overall). A unit cell of an array (Floquet ports on "
+        "Palace) repeats along a second direction too.", check=check)  # fmt: skip
     if got is None:
         return None
     step = tuple(float(got[a]) / per_metre for a in "xyz")
     value = {"source": got["source"], "target": got["target"], "translation": step}
+    if got["source2"]:
+        step2 = tuple(float(got[f"{a}2"]) / per_metre for a in "xyz")
+        value = [value, {"source": got["source2"], "target": got["target2"],
+                         "translation": step2}]  # fmt: skip
     return window.submit(Edit(object=str(comp.id),
                               ops=[EditOp(op="set", path="periodic", value=value)]))  # fmt: skip
 

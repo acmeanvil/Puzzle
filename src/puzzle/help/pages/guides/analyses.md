@@ -106,6 +106,17 @@ port's impedance (Port impedance, Z_PV) and the input impedance; left at 0, 0, 0
 S alone. Wave ports work in frequency-domain steps only; lumped and wave ports are
 numbered together, in the order they were added.
 
+A **Floquet port** closes a unit cell of a periodic array (a frequency-selective
+surface, a radome's wall, a grating): give the component two periodic pairs, one per
+direction the array repeats (Model → Symmetry → Periodic symmetry…, the second
+direction's faces too), and put a Floquet port on each flat end of the cell. The excited
+one sends a plane wave in its Polarization (TE, TM or circular) at Theta from the
+normal and Phi about it (measured from the first pair's direction); the angle holds
+over the sweep. S comes back per diffraction order (Floquet S-parameters, "port(m,n)
+polarization–excitation"), and the straight-through order as the ordinary S. Palace's TE
+is defined from each port's own normal, so a TE wave passing straight through reads
+S21 = −t.
+
 Where the guide carries several modes, Mode counts them from the fastest (the one whose
 effective index, β/k0, is nearest the material's own). Target index picks another way:
 the modes are then counted from the one nearest that index, so a waveguide's TE20 is
@@ -148,8 +159,9 @@ it at 0 for the usual first mode.
 A matched parallel-plate line passed the wave on with |S21| 1 to 1e-7 and its phase
 within 1.3e-6° of −βl; a pulse arrived l/v later within 0.15 %; a rectangular
 waveguide through wave ports passed its TE10 mode on within 2.5e-4 of e^(−jβL), and a
-dielectric slab in it reflected as a section of line to within 5e-4 (the verification
-page [Electromagnetics](help:verification/electromagnetics)).
+dielectric slab in it reflected as a section of line to within 5e-4, and a dielectric
+sheet in a unit cell matched the plane-wave closed form at 0° and 30° within 3e-4 to 8
+GHz (the verification page [Electromagnetics](help:verification/electromagnetics)).
 
 ### Explicit dynamics
 

@@ -1765,6 +1765,8 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         "studies on CalculiX, solid mechanics on Code_Aster) or 'periodic' (the target is "
         "the source moved by `translation`, metres). Selections 'Part/Name'; each node on "
         "the target moves as its twin on the source. Loads are the sector's own. "
+        "A unit cell of an array (Floquet ports on Palace, ADR 0111) repeats in two "
+        "directions: 'periodic' with `source2`, `target2` and `translation2` too. "
         "`kind` 'none' removes both. One edit; at 'propose' a proposal."
     )
     @guarded
@@ -1772,6 +1774,8 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
                         sectors: int = 0, axis: list[float] | None = None,
                         origin: list[float] | None = None,
                         translation: list[float] | None = None,
+                        source2: str = "", target2: str = "",
+                        translation2: list[float] | None = None,
                         rationale: str = "") -> dict[str, Any]:  # fmt: skip
         from puzzle.commands import resolve
         from puzzle.model.schema import Component, CyclicSymmetry, LinearPeriodicity
@@ -1788,7 +1792,12 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         elif kind == "periodic":
             value = LinearPeriodicity(source=source, target=target,
                                       translation=tuple(translation or ()))  # fmt: skip
-            ops = [{"op": "set", "path": "periodic", "value": value.model_dump(mode="json")}]
+            stored: Any = value.model_dump(mode="json")
+            if source2 or target2:
+                second = LinearPeriodicity(source=source2, target=target2,
+                                           translation=tuple(translation2 or ()))  # fmt: skip
+                stored = [stored, second.model_dump(mode="json")]
+            ops = [{"op": "set", "path": "periodic", "value": stored}]
         else:
             raise PuzzleError(f"kind is cyclic, periodic or none, not {kind!r}", code="invalid")
         command = {"command": "edit", "object": str(comp.id), "ops": ops}

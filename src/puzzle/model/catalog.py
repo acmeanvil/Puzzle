@@ -287,6 +287,22 @@ CATALOG: dict[str, list[FeatureSpec]] = {
                 "z": (0.0, "dimensionless"),
             },
         ),
+        # A Floquet port: a flat face closing a periodic unit cell (the component's two
+        # periodic pairs) where a plane wave comes in or diffracted orders go out; the
+        # excited one sends a plane wave of `polarization` (POLARIZATIONS) at `theta` from
+        # its inward normal and `phi` about it, from the first periodic pair's direction;
+        # `max_order` the highest diffraction order kept (0: Palace's own).
+        FeatureSpec(
+            "floquet_port",
+            "Floquet port (plane wave onto a periodic array)",
+            values={
+                "excited": (0.0, "dimensionless"),
+                "polarization": (1.0, "dimensionless"),
+                "theta": (0.0, "deg"),
+                "phi": (0.0, "deg"),
+                "max_order": (0.0, "dimensionless"),
+            },
+        ),
     ],
     "fluid_flow": [
         FeatureSpec("velocity_inlet", "Velocity inlet", values={"U": (1.0, "m/s")}),
@@ -299,6 +315,21 @@ CATALOG: dict[str, list[FeatureSpec]] = {
         FeatureSpec("dirichlet", "Fixed value", values={"value": (0.0, "dimensionless")}),
         FeatureSpec("neumann", "Flux into the body", values={"value": (0.0, "dimensionless")}),
     ],
+}
+
+# A Floquet port's polarization (ADR 0111) by its stored number: Palace's name and words.
+POLARIZATIONS = {
+    1: ("TE", "TE (s): E parallel to the port's face"),
+    2: ("TM", "TM (p): H parallel to the port's face"),
+    3: ("RHC", "Right-hand circular"),
+    4: ("LHC", "Left-hand circular"),
+}
+# Feature values with a fixed set of numbers, shown by name (gui/choices.py)
+VALUE_CHOICES = {
+    ("floquet_port", "polarization"): [
+        (words, float(n)) for n, (_, words) in POLARIZATIONS.items()
+    ],  # fmt: skip
+    ("floquet_port", "excited"): [("No", 0.0), ("Yes", 1.0)],
 }
 
 # The result fields each physics produces (ADR 0058: a study's output ports, shown before
@@ -317,6 +348,7 @@ OUTPUTS = {
         "s_parameters",
         "port_voltage",
         "port_impedance",
+        "floquet_s_parameters",
     ],  # fmt: skip
     "electric_currents": ["electric_potential", "current_density", "terminal_current"],
     "fluid_flow": ["velocity", "pressure"],

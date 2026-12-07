@@ -364,6 +364,34 @@ $$S_{11} = \frac{A + B / Z_1 - C Z_1 - D}{\Delta} e^{-2 j \beta_1 z_0}, \qquad S
   with full solves on the same mesh within 7.0e-9 (held to 3e-8). 45 s against 143 s for
   the full sweep, the container's start included.
 
+## A dielectric sheet through Floquet ports
+
+Floquet ports (ADR 0111) are checked on a unit cell, `tests/integration/
+test_palace_floquet.py`: 10 x 10 mm across, 40 mm along z, periodic in x and y (two
+periodic pairs), a Floquet port on each end and a slab of εr = 4 from z = 15 to 25 mm
+filling the cell: an infinite sheet in the generic air (εr = 1.0006). A plane wave at θ
+from the normal has the same k_t = k sin θ in every layer, k_z,i = √(εr,i k0² − k_t²),
+and wave impedances in the ratio of 1/k_z (TE) or k_z/εr (TM), so the sheet is a section
+of line:
+
+$$g = \frac{Z_s - Z_a}{Z_s + Z_a}, \qquad p = e^{-j k_{z,s} d}, \qquad r = \frac{g (1 - p^2)}{1 - g^2 p^2}, \qquad t = \frac{(1 - g^2) p}{1 - g^2 p^2}$$
+
+and at the ports S11 = r e^{−2jk_{z,a}z₀}, S21 = t e^{−jk_{z,a}(L − d)}. Below c/a (30 GHz)
+only the specular order propagates. Palace's TE vector is k_t × n with n each port's own
+normal, so seen from the far port a TE wave's S21 is −t (TM's is t). Normal incidence is
+written 1e-7 rad off the normal: at k_t = 0 Palace takes TE from round-off in each
+port's normal, and the two ends of the cell came out 90° apart. Meshed at 2.5 mm, order
+2, at 5, 8 and 12 GHz. Measured (2026-12-06):
+
+- Normal incidence, both ports excited: S11 within 4.8e-5 and 1.7e-4 at 5 and 8 GHz, S21
+  within 4.2e-5 and 3.2e-4 (held to 3e-4 and 5e-4), both 1.9e-3 at 12 GHz, five
+  order-2 elements per wavelength in the sheet (held to 2e-3 and 3e-3); S22 equal to
+  S11 and S12 to S21.
+- 30°, TE and TM: within 4e-5 at 5 GHz, 3e-4 at 8 GHz and 1.6e-3 at 12 GHz (held to
+  4e-4, 5e-4 and 2e-3), the angle holding over the sweep; the power in the specular
+  orders 1 to five digits (held to 1e-4); the cross-polarized order below 6e-5 (held
+  to 1e-3).
+
 ## See also
 
 - [Electromagnetics theory](help:theory/electromagnetics)

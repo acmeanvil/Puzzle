@@ -63,7 +63,8 @@ Model → Symmetry:
   only.
 - **Cyclic symmetry…:** one sector of a disc, wheel or flange, its two cut faces joined.
   Statics, transients and heat on CalculiX; statics and transients on Code_Aster.
-- **Periodic symmetry…:** one slice of something that repeats along a line.
+- **Periodic symmetry…:** one slice of something that repeats along a line; for a unit
+  cell of an array (electromagnetic waves with Floquet ports) a second direction too.
 - **Remove cyclic or periodic symmetry** takes the repeat off.
 
 Halve a load the plane cuts (a quarter for two planes). Results are drawn whole by

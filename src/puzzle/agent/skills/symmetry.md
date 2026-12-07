@@ -21,7 +21,9 @@ Read this when the user wants to model only part of a symmetric part or assembly
   Code_Aster (solid). Modes and buckling are refused: the sector's solution misses the
   other nodal diameters.
 - **Periodic symmetry**: one slice of something that repeats along a line, with no
-  stretch along it overall.
+  stretch along it overall. A unit cell repeating in two directions (`source2`,
+  `target2`, `translation2`) is for electromagnetic waves on Palace only, with Floquet
+  ports (the rf-electromagnetics skill); solid and heat models take one direction.
 
 ## Steps
 

@@ -163,7 +163,7 @@ def symbols(
             faces = [e for e in entities_of(f.selection) if e[0] == 2]
             name = f"{label(f.type)} on {f.selection}"
             pts, normals = _face_samples(mesh, faces, per_face)
-            if f.type in ("lumped_port", "wave_port", "surface_current"):
+            if f.type in (*PORTS, "surface_current"):
                 every, normals = _face_samples(mesh, faces, 10**9)  # the face's whole extent
                 out += _port_symbols(f, name, faces, every, normals, project, ports.get(id(f)))
             elif f.type == "fixed":
@@ -219,7 +219,7 @@ def symbols(
     return out
 
 
-PORTS = ("lumped_port", "wave_port")
+PORTS = ("lumped_port", "wave_port", "floquet_port")
 
 
 def _port_numbers(component) -> dict:
@@ -254,6 +254,14 @@ def _port_symbols(f, name, faces, pts, normals, project, number) -> list[Glyphs]
         if f.type == "lumped_port":
             r = f.values["R"].to_si() if "R" in f.values else 50.0
             text += f" · {r:.4g} Ω"
+        elif f.type == "floquet_port":  # ADR 0111: a plane wave's polarization
+            from puzzle.model.catalog import POLARIZATIONS
+
+            code = int(f.values["polarization"].value) if "polarization" in f.values else 1
+            text += f" · {POLARIZATIONS.get(code, ('TE', ''))[0]}"
+            theta = f.values["theta"].value if "theta" in f.values else 0.0
+            if excited and theta:
+                text += f" at {theta:g}°"
         else:
             mode = int(f.values["mode"].to_si()) if "mode" in f.values else 1
             text += f" · mode {mode}"

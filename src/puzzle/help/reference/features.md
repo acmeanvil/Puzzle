@@ -484,6 +484,19 @@ Type `wave_port`, on a face selection. Written by Palace.
 | `y` | 0.0 | dimensionless |
 | `z` | 0.0 | dimensionless |
 
+<!-- key: feature:floquet_port, feature:electromagnetic_waves:floquet_port -->
+### Floquet port (plane wave onto a periodic array)
+
+Type `floquet_port`, on a face selection. Written by Palace.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `excited` | 0.0 | dimensionless |
+| `polarization` | 1.0 | dimensionless |
+| `theta` | 0.0 | deg |
+| `phi` | 0.0 | deg |
+| `max_order` | 0.0 | dimensionless |
+
 <!-- key: physics:fluid_flow -->
 ## Fluid flow
 

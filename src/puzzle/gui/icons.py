@@ -139,6 +139,7 @@ FEATURES = {
     # ports: a lumped port a source across a gap, a wave port where a guide comes in;
     # Palace's surface current a sheet of current, as a coil's
     "lumped_port": "voltage", "wave_port": "inlet", "surface_current": "coil",
+    "floquet_port": "inlet",  # ADR 0111: a plane wave onto a periodic array
 }  # fmt: skip
 # Model tree sections (gui/tree.py SECTIONS) -> icon.
 SECTIONS = {

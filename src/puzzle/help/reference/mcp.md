@@ -706,9 +706,9 @@ Arguments: `component`, `kind`, `rationale`, `selection`.
 <!-- key: mcp:symmetry_repeat -->
 ### symmetry_repeat
 
-Make a component one sector or slice of a repeating whole (ADR 0081): `kind` 'cyclic' (the `target` face is the `source` face turned 360/`sectors` degrees about `axis` through `origin`, right-handed; static, transient and heat studies on CalculiX, solid mechanics on Code_Aster) or 'periodic' (the target is the source moved by `translation`, metres). Selections 'Part/Name'; each node on the target moves as its twin on the source. Loads are the sector's own. `kind` 'none' removes both. One edit; at 'propose' a proposal.
+Make a component one sector or slice of a repeating whole (ADR 0081): `kind` 'cyclic' (the `target` face is the `source` face turned 360/`sectors` degrees about `axis` through `origin`, right-handed; static, transient and heat studies on CalculiX, solid mechanics on Code_Aster) or 'periodic' (the target is the source moved by `translation`, metres). Selections 'Part/Name'; each node on the target moves as its twin on the source. Loads are the sector's own. A unit cell of an array (Floquet ports on Palace, ADR 0111) repeats in two directions: 'periodic' with `source2`, `target2` and `translation2` too. `kind` 'none' removes both. One edit; at 'propose' a proposal.
 
-Arguments: `axis`, `component`, `kind`, `origin`, `rationale`, `sectors`, `source`, `target`, `translation`.
+Arguments: `axis`, `component`, `kind`, `origin`, `rationale`, `sectors`, `source`, `source2`, `target`, `target2`, `translation`, `translation2`.
 
 <!-- key: mcp:thread_forms -->
 ### thread_forms

@@ -128,8 +128,22 @@ def check(project, study, comp, caps) -> list[str]:
         return []
     problems = []
     taken = getattr(caps, "cyclic", frozenset())
+    waves = "electromagnetic_waves" in {ph.type for ph in comp.physics}
+    if waves:  # ADR 0111: a unit cell on Palace, its Floquet phase from the ports
+        if comp.cyclic is not None:
+            problems.append("cyclic symmetry in electromagnetic waves is not written; a "
+                            "unit cell repeats along two lines (periodic symmetry)")  # fmt: skip
+        for step in study.solve_steps():
+            if step.type != "frequency_domain":
+                problems.append(f"a periodic cell's {step.type} step is not written for "
+                                "electromagnetic waves: a frequency-domain step with Floquet "
+                                "ports")  # fmt: skip
+    elif len(comp.periodic_pairs()) > 1:
+        problems.append("a unit cell repeating in two directions is written for "
+                        "electromagnetic waves only (Palace's Floquet ports); a slice of "
+                        "a solid or heat model repeats along one line")  # fmt: skip
     for step in study.solve_steps():
-        if step.type in STEPS:
+        if waves or step.type in STEPS:
             continue
         if comp.cyclic is not None:
             problems.append(
@@ -148,7 +162,9 @@ def check(project, study, comp, caps) -> list[str]:
             where = (
                 "CalculiX takes solid mechanics and heat, Code_Aster solid mechanics"
                 if ph.type in PHYSICS
-                else "only solid mechanics and heat take it"
+                else "Palace takes it"
+                if ph.type == "electromagnetic_waves"
+                else "only solid mechanics, heat and Palace's electromagnetic waves take it"
             )
             what = "cyclic symmetry" if comp.cyclic is not None else "periodic symmetry"
             problems.append(f"{what} in {ph.type.replace('_', ' ')} is not written "

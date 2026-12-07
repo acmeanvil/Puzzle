@@ -59,10 +59,11 @@ def transforms(mesh, component) -> list[tuple[np.ndarray, np.ndarray, float]]:
         for _k in range(cyclic.sectors):
             turns.append((m, o - m @ o))
             m = r @ m
-    periodic = getattr(component, "periodic", None)
+    pairs = component.periodic_pairs() if hasattr(component, "periodic_pairs") else []
     steps = [np.zeros(3)]
-    if periodic is not None:
-        steps = [j * np.asarray(periodic.translation, float) for j in range(PERIODIC_COPIES)]
+    for pair in pairs:  # a slice along its line; a unit cell over its lattice
+        move = np.asarray(pair.translation, float)
+        steps = [s + j * move for s in steps for j in range(PERIODIC_COPIES)]
     out = []
     for (tm, ts), (mm, ms, sign), step in itertools.product(turns, mirrors, steps):
         out.append((tm @ mm, tm @ ms + ts + step, sign))
