@@ -988,11 +988,13 @@ AUTO_ORDER = (
 
 
 def _fitting(step, comp) -> list[str]:
-    """The solvers that run `step` on every physics of `comp`, in AUTO_ORDER."""
+    """The solvers that run `step` on every physics of `comp` and solve its couplings
+    together (ADR 0111: MOOSE where it alone does), in AUTO_ORDER."""
     from puzzle.adapters import available_adapters
 
     adapters = available_adapters()
     kinds = {p.type for p in getattr(comp, "physics", [])}
+    coupled = set(getattr(comp, "couplings", []) or [])
     order = [*AUTO_ORDER, *sorted(set(adapters) - set(AUTO_ORDER))]
     return [
         k
@@ -1001,6 +1003,7 @@ def _fitting(step, comp) -> list[str]:
         and step
         and kinds
         and all(step in adapters[k].capabilities.physics.get(t, ()) for t in kinds)
+        and coupled <= adapters[k].capabilities.couplings
     ]
 
 
@@ -1022,9 +1025,10 @@ def _solver_choices(step, comp) -> list:
     return out
 
 
-def _solver_fits(solver, analysis) -> str | None:
+def _solver_fits(solver, analysis, comp=None) -> str | None:
     """Why `solver` can't run `analysis` (an explicit step on an implicit solver, or the
-    reverse: ADR 0085), naming the solvers that can; None when it can."""
+    reverse: ADR 0085), or can't solve `comp`'s couplings together (ADR 0111: MOOSE
+    for a coupled model), naming the solvers that can; None when it can."""
     from puzzle.adapters import available_adapters
 
     if not solver or not analysis:
@@ -1033,11 +1037,17 @@ def _solver_fits(solver, analysis) -> str | None:
     if solver not in adapters:
         return None
     takes = lambda s: any(analysis in steps for steps in adapters[s].capabilities.physics.values())  # noqa: E731
-    if takes(solver):
+    if not takes(solver):
+        can = [solver_label(s) for s in sorted(adapters) if takes(s)]
+        return (f"{solver_label(solver)} doesn't run {label(analysis).lower()}"
+                + (f": {', '.join(can)} does" if can else ""))  # fmt: skip
+    lacking = [c for c in getattr(comp, "couplings", []) or []
+               if c not in adapters[solver].capabilities.couplings]  # fmt: skip
+    if not lacking:
         return None
-    can = [solver_label(s) for s in sorted(adapters) if takes(s)]
-    return (f"{solver_label(solver)} doesn't run {label(analysis).lower()}"
-            + (f": {', '.join(can)} does" if can else ""))  # fmt: skip
+    can = [solver_label(s) for s in _fitting(analysis, comp)]
+    said = f"{solver_label(solver)} doesn't solve {label(lacking[0]).lower()} together"
+    return said + (f": {', '.join(can)} does" if can else "; pass the field on with a transfer")
 
 
 def new_analysis(window, geometry: str | None = None):
@@ -1064,18 +1074,13 @@ def new_analysis(window, geometry: str | None = None):
         k == "structural_steel" for _, k in library) else None)  # fmt: skip
 
     def solvers(v) -> list:
-        from puzzle.adapters import available_adapters
+        found = plan.fits(v.get("analysis") or "static")
+        out = [(f"Automatic ({solver_label(found[0])})" if found else "Automatic", "")]
+        return out + [(solver_label(k), k) for k in sorted(found)]
 
-        analysis = v.get("analysis", "static")
-        try:
-            best = plan.solver_for(analysis)
-        except PuzzleError:
-            best = ""
-        out = [(f"Automatic ({solver_label(best)})" if best else "Automatic", "")]
-        _l, physics, step = plan.ANALYSES[analysis]
-        out += [(solver_label(k), k) for k, a in sorted(available_adapters().items())
-                if step in a.capabilities.physics.get(physics, ())]  # fmt: skip
-        return out
+    def material(v):  # the analysis' own (air for waves) until one is chosen
+        own = plan.MATERIALS.get(v.get("analysis") or "static")
+        return next((k for _n, k in materials if k == own), default)
 
     got = window.ask_form(
         "New analysis",
@@ -1091,6 +1096,7 @@ def new_analysis(window, geometry: str | None = None):
                 "Material",
                 choices=materials,
                 default=default,
+                follow=material,
                 help="On every body of the geometry; change it per body later",
             ),
             Ask(
@@ -1192,7 +1198,7 @@ def new_study(window, component: str | None = None):
             else (
                 f"There is already a study '{v['name']}'"
                 if v["name"] in taken
-                else _solver_fits(v.get("solver"), v.get("analysis"))
+                else _solver_fits(v.get("solver"), v.get("analysis"), comps.get(v.get("component")))
             )  # fmt: skip
         ),
     )

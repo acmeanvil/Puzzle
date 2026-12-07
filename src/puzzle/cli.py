@@ -399,12 +399,15 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("project", type=Path)
     p.add_argument("geometry", nargs="+", help="the geometry (several: one part each)")
     p.add_argument(
-        "--analysis", default="static", choices=["static", "modal", "buckling", "steady_heat"]
+        "--analysis",
+        default="static",
+        choices=["static", "modal", "buckling", "steady_heat", "thermal_stress", "em_modes"],
     )
     p.add_argument(
         "--material",
-        default="structural_steel",
-        help="a project material, or a library key or name",
+        default="",
+        help="a project material, or a library key or name (default: structural steel, "
+        "air for em_modes)",
     )
     p.add_argument("--mesh", default="medium", choices=["coarse", "medium", "fine"])
     p.add_argument("--solver", default="", help="default: the first that runs it")

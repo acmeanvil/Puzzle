@@ -487,14 +487,14 @@ run a study on Gmsh's and Netgen's meshes and compare (ADR 0019).
 
 mesh recipe, component, material, physics and study for a geometry, in one change (ADR 0090 UX-3).
 
-`puzzle new-analysis [-h] [--analysis {static,modal,buckling,steady_heat}] [--material MATERIAL] [--mesh {coarse,medium,fine}] [--solver SOLVER] [--name NAME] project geometry [geometry ...]`
+`puzzle new-analysis [-h] [--analysis {static,modal,buckling,steady_heat,thermal_stress,em_modes}] [--material MATERIAL] [--mesh {coarse,medium,fine}] [--solver SOLVER] [--name NAME] project geometry [geometry ...]`
 
 | Argument | What |
 | --- | --- |
 | `project` |   |
 | `geometry` | the geometry (several: one part each) |
 | `--analysis` |   |
-| `--material` | a project material, or a library key or name |
+| `--material` | a project material, or a library key or name (default: structural steel, air for em_modes) |
 | `--mesh` |   |
 | `--solver` | default: the first that runs it |
 | `--name` | the component's name |

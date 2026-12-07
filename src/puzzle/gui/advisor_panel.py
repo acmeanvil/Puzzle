@@ -344,6 +344,11 @@ class AdvisorPanel(QWidget):
             return w.mesh_selected()
         if study is None:
             return None
+        if action.startswith("solver:"):  # ADR 0111: a coupled model onto a solver solving it
+            from puzzle.commands.model import Edit, EditOp
+
+            return w.submit(Edit(object=str(study.id), ops=[
+                EditOp(op="set", path="solver", value=action.split(":", 1)[1])]))  # fmt: skip
         if action == "solver_settings":
             from puzzle.gui.solver_settings import edit_solver_settings
 

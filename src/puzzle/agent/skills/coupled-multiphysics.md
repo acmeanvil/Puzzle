@@ -48,7 +48,12 @@ or a conductor heated by the current through it.
    same with Model → Physics and loads → Couplings… (tick boxes), or in the schematic by
    a wire from one physics node's coupling socket to the other's; `schematic` lists the
    physics as nodes of kind `physics` and each coupling as a data wire between them.
-2. A study with solver `moose` and one `stationary` step with no physics set.
+   A new geometry can start coupled: `analysis_new(geometry, "thermal_stress")` makes
+   heat transfer, solid mechanics, the `thermal_expansion` coupling and a stationary
+   study in one batch (structural steel; CalculiX unless `solver="moose"`).
+2. A study with solver `moose` (or another that claims every coupling: `next_steps()`'s
+   Study step names them, its action `solver:<key>`) and one `stationary` step with no
+   physics set.
 3. Run it; read `temperature`, `displacement`, `stress`, `electric_potential`,
    `current_density` and `terminal_current` with the result tools.
 
@@ -56,6 +61,9 @@ or a conductor heated by the current through it.
 
 - Two physics in one step without their coupling: refused (`unsupported`), saying which
   coupling is missing.
+- A study on a solver that doesn't claim a coupling (Code_Aster, or CalculiX with Joule
+  heating) is refused, the message naming the solvers that do: change the study's
+  `solver` (one Edit), don't drop the coupling.
 - `electromagnetic_force` and `non_isothermal_flow` are in the schema but no solver
   solves them together yet: use a transfer (Lorentz force to a structural body force).
 - Reading J at a node where two conductors meet: it is the mean of both sides (the

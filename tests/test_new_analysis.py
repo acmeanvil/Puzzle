@@ -100,3 +100,63 @@ def test_the_agent_and_the_cli_reach_it(bar, capsys):
     assert {s.name for s in Session(bar.root).project.of_type(Study)} == {"Bar buckling",
                                                                          "Rod modal"}  # fmt: skip
     assert "Next: a support and a load" in capsys.readouterr().out
+
+
+def test_coupled_and_wave_analyses_adr_0111(bar):
+    """ADR 0111 decision 6: thermal and structural solved together (both physics and
+    the thermal-expansion coupling; a solver claiming it), and electromagnetic eigenmodes
+    (air by default, on Palace)."""
+    from puzzle.new_analysis import fits
+
+    assert {"calculix", "moose"} <= set(fits("thermal_stress"))
+    assert not {"code_aster", "elmer", "fenicsx"} & set(fits("thermal_stress"))
+    assert fits("em_modes") == ["palace"]
+    bar.submit_batch(commands(bar.project, ["Bar"], "thermal_stress", root=bar.root))
+    comp = bar.project.of_type(Component)[0]
+    study = bar.project.of_type(Study)[0]
+    assert [p.type for p in comp.physics] == ["heat_transfer", "solid_mechanics"]
+    assert comp.couplings == ["thermal_expansion"]
+    assert study.name == "Bar thermal stress" and study.solver == "calculix"
+    assert study.steps[0].type == "stationary" and study.steps[0].physics == []
+    bar.submit_batch(commands(bar.project, ["Bar"], "em_modes", name="Cavity",
+                              root=bar.root))  # fmt: skip
+    cavity = next(c for c in bar.project.of_type(Component) if c.name == "Cavity")
+    study = next(s for s in bar.project.of_type(Study) if s.component == cavity.id)
+    assert [p.type for p in cavity.physics] == ["electromagnetic_waves"]
+    assert study.solver == "palace" and study.steps[0].type == "modal"
+    assert study.name == "Cavity eigenmodes"
+    air = next(m for m in bar.project.of_type(Material) if m.id == cavity.materials[0].material)
+    assert air.name == "Air"
+
+
+def test_a_coupled_model_is_pointed_at_a_solver_that_solves_it(bar):
+    """ADR 0111 decisions 3, 5 and 6: Joule heating with thermal stress is MOOSE's alone,
+    so a study on CalculiX is refused naming MOOSE, the New study form says so and the
+    Advisor's Study step offers Run it on MOOSE, which is one edit."""
+    from puzzle.adapters import check_study
+    from puzzle.advisor import advise
+    from puzzle.gui.menus import _fitting, _solver_fits
+
+    bar.submit_batch(commands(bar.project, ["Bar"], "thermal_stress", root=bar.root))
+    comp = bar.project.of_type(Component)[0]
+    bar.submit({"command": "edit", "object": str(comp.id), "ops": [
+        {"op": "append", "path": "physics", "value": {"type": "electric_currents"}},
+        {"op": "set", "path": "couplings",
+         "value": ["thermal_expansion", "joule_heating"]}]})  # fmt: skip
+    comp = bar.project.of_type(Component)[0]
+    study = bar.project.of_type(Study)[0]
+    assert _fitting("stationary", comp) == ["moose"]
+    said = _solver_fits("calculix", "stationary", comp)
+    assert said == "CalculiX doesn't solve joule heating together: MOOSE does"
+    assert _solver_fits("moose", "stationary", comp) is None
+    refused = [m for found in check_study(bar.project, study).values() for m in found]
+    assert any("joule_heating" in m and "MOOSE" in m for m in refused), refused
+    step = next(a for a in advise(bar.project, (), comp, study, root=bar.root)
+                if a.step == "study")  # fmt: skip
+    assert step.state == "needed" and step.action == "solver:moose"
+    assert step.label == "Run it on MOOSE" and "MOOSE does" in step.detail
+    bar.submit({"command": "edit", "object": str(study.id),
+                "ops": [{"op": "set", "path": "solver", "value": "moose"}]})  # fmt: skip
+    step = next(a for a in advise(bar.project, (), comp, bar.project.of_type(Study)[0],
+                                  root=bar.root) if a.step == "study")  # fmt: skip
+    assert step.action != "solver:moose"

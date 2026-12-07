@@ -3,7 +3,8 @@
 - Status: Accepted as written (maintainer, 2026-12-03), with the amendment at the end;
   being built: hyperelasticity on CalculiX and Code_Aster, step 0, MOOSE single physics
   (step 2) and Palace eigenmodes (step 3) begun; steps 4 and 5 built in part; step 6
-  (MOOSE's large deflection, plasticity, Neo-Hookean) built 2026-12-06
+  (MOOSE's large deflection, plasticity, Neo-Hookean) built 2026-12-06; step 2 completed
+  and the way in (New analysis, solver choice, the Advisor) built 2026-12-07
 - Date: 2026-12-03
 
 ## Context
@@ -908,3 +909,31 @@ the largest error over the history in per cent of the peak): the sudden load 1.3
 elastica at 0.3004 L down and 0.0560 L in, CalculiX's figures (Bisshopp and Drucker
 0.3017 L, 0.0566 L). The whole MOOSE set, statics included, passed on the per-element
 stresses (51 tests, 48 minutes).
+
+## The way in: New analysis, the solver and the Advisor (2026-12-07)
+
+Decisions 5 and 6's entry points, so a coupled model reaches a solver that solves it:
+
+- **New analysis** (`puzzle.new_analysis`, the GUI's form, MCP `analysis_new`, CLI
+  `new-analysis`): "Thermal and structural, solved together" (`thermal_stress`: heat
+  transfer and solid mechanics with the `thermal_expansion` coupling, one stationary
+  step naming no physics) and "Electromagnetic waves (eigenmodes)" (`em_modes`: a modal
+  step, air by default, `MATERIALS`). `fits` chooses the solver: each physics runs the
+  step and every coupling set is claimed, in `SOLVERS` order then the rest, so
+  CalculiX for thermal stress (MOOSE when picked) and Palace for waves.
+- **A study's solver** (`menus._fitting`, `_solver_fits`): a solver must claim the
+  component's couplings; the New study form says "CalculiX doesn't solve joule heating
+  together: MOOSE does".
+- **The refusal names who solves it** (`SolverAdapter.check`): "... does not support
+  joule_heating coupling; MOOSE solves it together", from the capability matrices
+  (`couplings.solvers_for`).
+- **The Advisor's Study step** (`advisor._coupled_solver`): a study whose solver lacks
+  one of the component's couplings is needed, with MOOSE first among the solvers that
+  run every step on every physics and claim them all; its button Run it on MOOSE is one
+  Edit of the study's solver (`solver:<key>`); with none, a transfer. Joule heating with
+  thermal expansion is MOOSE's alone.
+
+Tests: `tests/test_new_analysis.py` (both analyses made and solved-for; the coupled model
+pointed at MOOSE by the form, the refusal and the Advisor). Still open in this record:
+body loads, expert pass-through (`moose/expert.py`) and temperature-dependent elastic
+properties on MOOSE.

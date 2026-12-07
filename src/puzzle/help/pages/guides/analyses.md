@@ -247,6 +247,15 @@ heating coupling. Elmer needs each material's density for it.
    lacks it; give it its loads afterwards.
 4. OK makes the change in one step: one undo takes it back.
 
+A new geometry can start coupled: New analysis… offers Thermal and structural, solved
+together (heat transfer and solid mechanics with thermal expansion, on CalculiX unless
+you pick MOOSE) and Electromagnetic waves (eigenmodes) (air by default, on Palace).
+
+A study must run on a solver that solves every coupling of its component together. The
+New study form names those solvers when the one chosen doesn't, and the Advisor's Study
+step offers Run it on MOOSE (or the solver that does) as one change. Joule heating with
+thermal expansion is MOOSE's alone.
+
 In the schematic, a component with two or more physics shows each as a node, with a
 socket for each coupling they allow. Drag from the driving physics' socket (heat
 transfer's Thermal expansion) to the other's to couple them; right-click the coloured

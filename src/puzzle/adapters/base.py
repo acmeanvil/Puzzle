@@ -455,6 +455,17 @@ class SolverAdapter(ABC):
             for c in component.contacts
             if c.thread is not None and c.type not in caps.threads
         ]
+        from puzzle.couplings import solvers_for
+        from puzzle.labels import solver_label
+
+        def _elsewhere(c: str) -> str:  # ADR 0111: the refusal names who solves it together
+            others = [solver_label(s) for s in solvers_for(c) if s != self.name]
+            return (
+                f"; {', '.join(others)} solve{'s' if len(others) == 1 else ''} it together"
+                if others
+                else ""
+            )
+
         problems += [
             f"{self.name} does not support {c} coupling"
             + (
@@ -463,6 +474,7 @@ class SolverAdapter(ABC):
                 else " (it solves one physics per step: solve each in its own study and pass "
                 "the field on with a transfer)"
             )
+            + _elsewhere(c)
             for c in component.couplings
             if c not in caps.couplings | allowed
         ]

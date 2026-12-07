@@ -604,16 +604,19 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         description="A first analysis of a geometry in one batch (ADR 0090 UX-3): the mesh "
         "recipe (`mesh` coarse, medium or fine: a global size from the parts' bounding "
         "box), a component of `geometry` (a name, or a list for several parts), its "
-        "`material` (a project material's name, or a library key or name) on every body, "
-        "the physics and a study of `analysis` (static, modal, buckling or steady_heat) on "
-        "`solver` (default: the first that runs it). One batch, one undo; at 'propose' a "
-        "proposal. Then add supports and loads (skill `new-analysis`)."
+        "`material` (a project material's name, or a library key or name; default the "
+        "analysis' own: structural_steel, air for waves) on every body, the physics and a "
+        "study of `analysis` (static, modal, buckling, steady_heat, thermal_stress: heat "
+        "and structure solved together through thermal expansion, em_modes: "
+        "electromagnetic eigenmodes) on `solver` (default: the first that runs it and "
+        "solves its couplings). One batch, one undo; at 'propose' a proposal. Then add "
+        "supports and loads (skill `new-analysis`)."
     )
     @guarded
     def analysis_new(
         geometry: str | list[str],
         analysis: str = "static",
-        material: str = "structural_steel",
+        material: str = "",
         mesh: str = "medium",
         solver: str = "",
         name: str = "",

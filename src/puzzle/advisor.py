@@ -252,7 +252,10 @@ def advise(
     trouble = [p.message for p in problems if p.object == study.name]
     with contextlib.suppress(Exception):  # an adapter that can't load says nothing here
         trouble += [p for found in check_study(project, study).values() for p in found]
-    if trouble:
+    coupled = _coupled_solver(component, study)
+    if coupled is not None:
+        add("study", "needed", *coupled)
+    elif trouble:
         add("study", "needed", f"{study.name}: {trouble[0]}", "solver_settings" if
             "setting" in trouble[0] else "show_problems", "Show the problems")  # fmt: skip
     else:
@@ -278,6 +281,35 @@ def advise(
     _optimisations(project, root, add)
     _convergence(project, study, root, add)
     return out
+
+
+def _coupled_solver(component, study) -> tuple[str, str | None, str] | None:
+    """ADR 0111: a study whose solver can't solve the component's couplings together,
+    as the Study step's (detail, action, button): MOOSE first among those that can
+    (each of the study's steps on each physics, and every coupling), else a transfer."""
+    from puzzle.adapters import available_adapters
+    from puzzle.labels import label, solver_label
+
+    adapters = available_adapters()
+    own = adapters.get(study.solver)
+    lacking = [c for c in component.couplings if own is None or c not in own.capabilities.couplings]
+    if not lacking or own is None:
+        return None
+    steps = {s.type for s in study.solve_steps()}
+    kinds = {p.type for p in component.physics}
+    order = ["moose", *sorted(set(adapters) - {"moose"})]
+    can = [
+        k for k in order
+        if k in adapters and set(component.couplings) <= adapters[k].capabilities.couplings
+        and all(st in adapters[k].capabilities.physics.get(t, ()) for st in steps for t in kinds)
+    ]  # fmt: skip
+    said = f"{solver_label(study.solver)} doesn't solve {label(lacking[0]).lower()} together"
+    if not can:
+        return (f"{said}, and no solver here does: pass the field on with a transfer",
+                "show_problems", "Show the problems")  # fmt: skip
+    return (f"{said}; {', '.join(solver_label(k) for k in can)} "
+            f"{'does' if len(can) == 1 else 'do'}.", f"solver:{can[0]}",
+            f"Run it on {solver_label(can[0])}")  # fmt: skip
 
 
 def _skin_depth(project: Project, component, study, add) -> None:

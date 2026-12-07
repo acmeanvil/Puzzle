@@ -4,10 +4,13 @@ A first static analysis asked for four of Puzzle's own nouns made by hand, in or
 from three menus: a mesh recipe, a component, its physics and a study. `commands` plans
 them from what a person means: the geometry (all of its parts, or several geometries
 as one component's parts), the analysis (static structural, modal, buckling, steady
-heat), the material (one in the project or from the library, put on every body) and
-how fine a mesh (coarse, medium, fine: a global size from the parts' bounding box).
-The solver is the first one, in `SOLVERS` order, whose capability matrix runs that
-analysis, unless one is named.
+heat; ADR 0111: thermal and structural solved together, electromagnetic eigenmodes),
+the material (one in the project or from the library, put on every body; air for
+waves) and how fine a mesh (coarse, medium, fine: a global size from the parts'
+bounding box). The solver is the first one, in `SOLVERS` order then the rest, whose
+capability matrix runs that analysis on each of its physics and claims its couplings,
+unless one is named: CalculiX for thermal expansion, Palace for waves, MOOSE where it
+alone solves the couplings together.
 
 Nothing new is made: the objects are ordinary, named after the geometry, and edited
 as any other. One batch, so one history entry and one undo. The GUI's New analysis…
@@ -23,29 +26,64 @@ from uuid import uuid4
 from puzzle.errors import PuzzleError
 from puzzle.model.schema import Component, Geometry, Material, Project, Study
 
-# key -> (what a person calls it, physics, step type)
+# key -> (what a person calls it, physics (several: solved together), step type)
 ANALYSES = {
     "static": ("Static structural", "solid_mechanics", "stationary"),
     "modal": ("Modal (natural frequencies)", "solid_mechanics", "modal"),
     "buckling": ("Buckling", "solid_mechanics", "buckling"),
     "steady_heat": ("Steady heat", "heat_transfer", "stationary"),
-}
+    # ADR 0111 decision 6
+    "thermal_stress": ("Thermal and structural, solved together",
+                       ("heat_transfer", "solid_mechanics"), "stationary"),
+    "em_modes": ("Electromagnetic waves (eigenmodes)", "electromagnetic_waves", "modal"),
+}  # fmt: skip
+# The couplings an analysis sets on its component (ADR 0111)
+COUPLINGS = {"thermal_stress": ["thermal_expansion"]}
+# The material an analysis takes when none is named: waves fill a cavity with air
+MATERIALS = {"em_modes": "air"}
 # Elements across the parts' bounding-box diagonal, by how fine.
 FINENESS = {"coarse": 10, "medium": 20, "fine": 40}
 FINENESS_LABELS = {"coarse": "Coarse", "medium": "Medium", "fine": "Fine"}
 SOLVERS = ("calculix", "code_aster", "elmer", "fenicsx")  # the first that fits is chosen
 DEFAULT_SIZE = 0.005  # m, when the geometry can't be measured
+SHORT = {"thermal_stress": "thermal stress", "em_modes": "eigenmodes"}  # in study names
+
+
+def physics_of(analysis: str) -> tuple[str, ...]:
+    """The physics an analysis puts on its component, the driving one first."""
+    physics = ANALYSES[analysis][1]
+    return (physics,) if isinstance(physics, str) else tuple(physics)
+
+
+def default_material(analysis: str) -> str:
+    """The library key an analysis takes when no material is named."""
+    return MATERIALS.get(analysis, "structural_steel")
+
+
+def fits(analysis: str) -> list[str]:
+    """The installed solvers that run `analysis`: its step on each of its physics and
+    every coupling it sets, in `SOLVERS` order then the rest by name."""
+    from puzzle.adapters import available_adapters
+
+    step = ANALYSES[analysis][2]
+    adapters = available_adapters()
+    order = [*SOLVERS, *sorted(set(adapters) - set(SOLVERS))]
+    return [
+        name
+        for name in order
+        if name in adapters
+        and all(
+            step in adapters[name].capabilities.physics.get(p, ()) for p in physics_of(analysis)
+        )
+        and set(COUPLINGS.get(analysis, ())) <= adapters[name].capabilities.couplings
+    ]
 
 
 def solver_for(analysis: str) -> str:
-    """The first solver, in `SOLVERS` order, that runs `analysis`."""
-    from puzzle.adapters import available_adapters
-
-    _label, physics, step = ANALYSES[analysis]
-    adapters = available_adapters()
-    for name in SOLVERS:
-        if name in adapters and step in adapters[name].capabilities.physics.get(physics, ()):
-            return name
+    """The first solver that runs `analysis` (`fits`)."""
+    found = fits(analysis)
+    if found:
+        return found[0]
     raise PuzzleError(f"no installed solver runs {ANALYSES[analysis][0].lower()}",
                       code="unsupported")  # fmt: skip
 
@@ -106,7 +144,7 @@ def commands(
     project: Project,
     geometries: list[str],
     analysis: str = "static",
-    material: str = "structural_steel",
+    material: str = "",
     fineness: str = "medium",
     *,
     solver: str = "",
@@ -114,8 +152,9 @@ def commands(
     root=None,
 ) -> list[dict]:
     """The batch that makes the analysis: (material,) mesh recipe, component, study.
-    `geometries` by name or id; `name` the component's (default: the first
-    geometry's), the study is "<name> <analysis>"."""
+    `geometries` by name or id; `material` by default the analysis' own
+    (`default_material`); `name` the component's (default: the first geometry's), the
+    study is "<name> <analysis>"."""
     from puzzle.commands import resolve
     from puzzle.mesh.generate import preferred_order
     from puzzle.model.catalog import STEP_DEFAULTS
@@ -129,8 +168,9 @@ def commands(
     if not geometries:
         raise PuzzleError("name the geometry to analyse", code="invalid")
     geos = [resolve(project, g, Geometry) for g in geometries]
-    title, physics, step = ANALYSES[analysis]
+    title, _physics, step = ANALYSES[analysis]
     solver = solver or solver_for(analysis)
+    material = material or default_material(analysis)
     base = name or geos[0].name
     comp_name = project.unique_name(base) if any(
         c.name == base for c in project.of_type(Component)) else base  # fmt: skip
@@ -158,8 +198,10 @@ def commands(
     comp_id = uuid4()
     out.append({"command": "create", "kind": "component", "data": {
         "id": str(comp_id), "name": comp_name, "parts": parts, "mesh": str(recipe_id),
-        "materials": assignments, "physics": [{"type": physics, "features": []}]}})  # fmt: skip
-    study = f"{comp_name} {title.split(' (')[0].lower()}"
+        "materials": assignments,
+        "physics": [{"type": p, "features": []} for p in physics_of(analysis)],
+        **({"couplings": COUPLINGS[analysis]} if analysis in COUPLINGS else {})}})  # fmt: skip
+    study = f"{comp_name} {SHORT.get(analysis) or title.split(' (')[0].lower()}"
     if any(s.name == study for s in project.of_type(Study)):
         study = project.unique_name(study)
     out.append({"command": "create", "kind": "study", "data": {
