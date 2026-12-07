@@ -64,14 +64,17 @@ linear eigenvalue solve: one result step per mode, its value the load factor.
 
 ## Which solver
 
-| | CalculiX | Code_Aster | Elmer | FEniCSx |
-| --- | --- | --- | --- | --- |
-| Transient direct | yes | yes | yes | yes (3D and 2D) |
-| Transient modal | yes | refused | refused | refused |
-| `hht_alpha` | yes | yes | refused | yes |
-| Harmonic | modal always (`modes`) | direct | direct | direct (3D and 2D) |
-| `damping_ratio` | modal and harmonic | refused | refused | refused |
-| Buckling | yes (no `shift`) | yes | refused | refused |
+| | CalculiX | Code_Aster | Elmer | FEniCSx | MOOSE |
+| --- | --- | --- | --- | --- | --- |
+| Transient direct | yes | yes | yes | yes (3D and 2D) | yes (3D; plastic too) |
+| Transient modal | yes | refused | refused | refused | refused |
+| `hht_alpha` | yes | yes | refused | yes | yes |
+| Harmonic | modal always (`modes`) | direct | direct | direct (3D and 2D) | refused |
+| `damping_ratio` | modal and harmonic | refused | refused | refused | refused |
+| Buckling | yes (no `shift`) | yes | refused | refused | refused |
+
+MOOSE's transients are 3D, without contact, hyperelastic materials or heat solved
+beside them; forces and pressures follow amplitudes there.
 
 ## Mistakes to avoid
 

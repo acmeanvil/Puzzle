@@ -15,7 +15,9 @@ so the second mode is followed). The history is checked to 4 % of the largest
 deflection and the peak to 2 %; CalculiX, Code_Aster and FEniCSx give the same history.
 Elmer starts from zero acceleration (its Bossak scheme takes no initial one), so after a
 sudden load its first step moves half as far and its history lags early: 3.5 % at
-t = 0.22 T1 with 5 % damping, 1.3 % on average.
+t = 0.22 T1 with 5 % damping, 1.3 % on average. MOOSE (ADR 0111) is given M a = F(0)
+by a first step of 1e-6 dt and reads as CalculiX; HHT and stiffness damping, which no
+closed form here covers, are checked against CalculiX on the same mesh.
 """
 
 import numpy as np
@@ -23,6 +25,7 @@ import pytest
 from conftest_geometry import BAR, bar_project, write_bar_step
 from solvers import over
 
+from puzzle.jobs import runtime_for
 from puzzle.model.schema import Amplitude, Feature, Physics, Quantity, SolveStep, Study
 from puzzle.solve import run_study
 
@@ -91,7 +94,7 @@ def _check(name, solver, t, u, ref):
     assert np.min(u) == pytest.approx(np.min(ref), rel=2e-2)
 
 
-@over("calculix", "code_aster", "fenicsx", "elmer")
+@over("calculix", "code_aster", "fenicsx", "elmer", "moose")
 def test_sudden_load(tmp_path, solver):
     pytest.importorskip("OCP")
     # Undamped, the second mode (2.5 % of the deflection) must be followed too: with 60
@@ -100,7 +103,7 @@ def test_sudden_load(tmp_path, solver):
     _check("sudden load, undamped", solver, t, u, sudden(t))
 
 
-@over("calculix", "code_aster", "fenicsx", "elmer")
+@over("calculix", "code_aster", "fenicsx", "elmer", "moose")
 def test_rayleigh_damping(tmp_path, solver):
     pytest.importorskip("OCP")
     a = 2 * ZETA * W[0]  # mass-proportional: 5 % in the first mode
@@ -110,14 +113,14 @@ def test_rayleigh_damping(tmp_path, solver):
     assert np.ptp(u[late]) < 0.75 * np.ptp(sudden(t[late]))
 
 
-@over("calculix", "code_aster", "fenicsx", "elmer")
+@over("calculix", "code_aster", "fenicsx", "elmer", "moose")
 def test_ramped_load_follows_its_amplitude(tmp_path, solver):
     pytest.importorskip("OCP")
     t, u = _run(tmp_path, solver, 2 * T1, amplitude=[(0.0, 0.0), (T1, 1.0), (3 * T1, 1.0)])
     _check("load ramped over one period", solver, t, u, ramped(t, T1))
 
 
-@over("calculix", "code_aster", "fenicsx", "elmer")
+@over("calculix", "code_aster", "fenicsx", "elmer", "moose")
 def test_ramped_pressure_follows_its_amplitude(tmp_path, solver):
     """A pressure following an amplitude (ADR 0090: claimed on four solvers with no
     benchmark): p = P / A on the tip face, ramped over one bending period T1, which is
@@ -211,6 +214,29 @@ def test_modal_superposition_transient(tmp_path, solver):
     pytest.importorskip("OCP")
     t, u = _run(tmp_path, solver, 1.5 * T1, {"method": "modal", "modes": 20}, per_period=200)
     _check("sudden load, modal superposition", solver, t, u, sudden(t))
+
+
+@over("moose")
+def test_hht_and_stiffness_damping_match_calculix(tmp_path, solver):
+    """HHT's numerical damping and Rayleigh stiffness damping, which no closed form here
+    covers (HHT damps by the step's share of each period), against CalculiX on the same
+    mesh (ADR 0111: MOOSE's β and γ written from α as CalculiX's *DYNAMIC takes them):
+    α = -0.1, 3 % mass and 2 % stiffness damping in the first mode, 60 steps a period."""
+    pytest.importorskip("OCP")
+    if not runtime_for("calculix").available("ccx"):
+        pytest.skip("needs CalculiX")
+    settings = {"hht_alpha": -0.1, "rayleigh_alpha": 2 * 0.03 * W[0],
+                "rayleigh_beta": 2 * 0.02 / W[0]}  # fmt: skip
+    (tmp_path / "ccx").mkdir()
+    (tmp_path / "other").mkdir()
+    t0, u0 = _run(tmp_path / "ccx", "calculix", 2 * T1, settings)
+    t, u = _run(tmp_path / "other", solver, 2 * T1, settings)
+    assert t == pytest.approx(t0, rel=1e-5)  # CalculiX's .frd prints six digits of time
+    worst = float(np.max(np.abs(u - u0)) / np.max(np.abs(u0)))
+    print(f"{solver} HHT and stiffness damping: {len(t)} steps, largest difference "
+          f"from CalculiX {100 * worst:.3f} % of its peak, end {u[-1]:.6g} m "
+          f"({u0[-1]:.6g})")  # fmt: skip
+    assert worst < 4e-3  # measured 0.352 % (2026-12-07)
 
 
 def test_what_a_solver_cannot_do_is_refused(tmp_path):

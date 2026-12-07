@@ -324,7 +324,8 @@ Both chains work from Puzzle's side, written from scratch, run with Docker on Wi
   in MSH 2.2 and 4.1 both read, physical names becoming block and side-set names; its
   Exodus output is netCDF-3 (64-bit offsets), read by SciPy as Puzzle's own Exodus
   writer writes it; nodes are matched by position, stresses projected to the nodes by
-  MOOSE itself (`material_output_family = LAGRANGE`). A steel bar pulled 0.1 mm on
+  MOOSE itself (`material_output_family = LAGRANGE`; per element since 2026-12-07, see
+  "Step 2 completed"). A steel bar pulled 0.1 mm on
   100 mm: 200 MPa at every node and the sides drawn in 3.000 µm, both exact, in 2 s
   with the container's start.
 - **Palace**: v0.20.0 (2026-11-23), Apache-2.0 confirmed, built from source with its
@@ -344,7 +345,8 @@ mesh (as Code_Aster and FEniCSx), the pressed bar −0.16 % from F L / E A, unia
 stress and reaction exact, transient conduction against the series 0.3457 K backward
 Euler (the other four's 0.3457), 0.0058 K BDF2, 0.337 K Crank–Nicolson (a stepped
 start). A linear solve takes two Newton iterations there (the first leaves the residual
-at 84 %): `nl_rel_tol` 1e-8 stops at round-off.
+at 84 %): `nl_rel_tol` 1e-8 stops at round-off. (That was the stress projection solved
+with the displacements; with stresses per element since 2026-12-07, one.)
 
 **Step 3 begun (2026-12-04)**: the `palace` adapter (`src/puzzle/adapters/palace/`:
 `config.py`, `output.py`) and the physics `electromagnetic_waves` in the catalog:
@@ -834,4 +836,75 @@ Benchmarks, against the closed forms and CalculiX as before:
 (held to 1e-6), drawn to 1.3: stress −3.5e-5, εp −8e-5, force −1.5e-5 (held to 1e-4,
 2e-4, 1e-4); `test_hyperelasticity.py` Neo-Hookean stretched to 1.5 −0.014 %, squashed
 to 0.7 −0.065 % (0.1 %). Unit checks in `tests/test_moose_materials.py`. Transient
-structural steps on MOOSE stay planned.
+structural steps on MOOSE stayed planned (done below, 2026-12-06/07).
+
+## Step 2 completed: MOOSE's modes, dynamics and LE1 (2026-12-06)
+
+The maintainer's choices (2026-12-06): structural transients **direct only**, and mode
+shapes **a solve per mode**.
+
+**Modal steps** (`inputfile._modes`): MOOSE's own modal recipe, K u = ω² M u by SLEPc's
+Krylov-Schur in shift-invert (MUMPS), the mass a consistent ρ u·v kernel tagged
+`eigen` per body (`ADCoefReaction`, coefficient −ρ), held components zero in both
+matrices (`DirichletBC` and `EigenDirichletBC`; a prescribed displacement held at zero,
+as on the other solvers). The shift is negative, −0.01 (c / diagonal)², so K − σM is
+never singular (a free body included) and modes come in ascending order. An
+`EigenProblem` writes the active eigenvector alone, so `run.sh` solves once per mode
+(`Problem/active_eigen_index=k Outputs/file_base=mode_k`; a `file_base` given on the
+command line drops MOOSE's `_out`); the eigenvalues ω² come from the first solve's
+`Eigenvalues` table. Contact, material models and other physics are refused there.
+`tests/integration/test_benchmarks.py`: the cantilever's first pair 209.02 Hz, its next
+1294.9 Hz, and the free bar's six rigid modes below 0.003 Hz then 1317 and 3574 Hz, the
+same as CalculiX to five digits.
+
+NAFEMS LE1 joins (`test_nafems_le1.py`): −0.036 %.
+
+**Stresses per element, averaged by Puzzle (2026-12-07)**: `material_output_family =
+LAGRANGE` had solved the stresses' L2 projection as nonlinear variables beside the
+displacements: three times the unknowns (9 a node) and a second Newton iteration in
+every solve; the damped elastica took 17 s a step and passed its hour. Now each
+element's stresses are projected in it (`MONOMIAL` of the mesh's order, an aux variable,
+nothing added to Newton), written element by element to `job_stress.e` (Exodus
+`discontinuous`) and averaged at Puzzle's nodes by the reader over the bodies' elements
+alone (`output._averaged`). Exodus's own nodal average of the same variable had counted
+contact's lower-dimensional elements, where it is zero: the press fit's bore hoop read
+half (that, not element means, was also why `ProjectionAux` averaging had read it 40 %
+low). Patch recovery (`NodalPatchRecoveryMaterialProperty`) fails where a node's patch
+meets those elements. Measured: LE1 −0.116 % → −0.036 %; the press fit's bore hoop
+−3.1 % on tet4, −2.6 %, −2.4 %, −2.3 % on tet10, hex20, hex27 (the nodal projection
+−2.4 %, −2.5 %, −2.3 % on the second-order ones).
+
+**Plasticity through MOOSE's AD system**: a bar pulled by a force past yield
+(H/E = 0.0025) stalled with the hand-written `IsotropicPlasticityStressUpdate` and
+`ComputeMultipleInelasticStress`: the residual fell 0.25 % an iteration, the elastic
+tangent's rate, and the step was cut back to nothing. The static benchmark had hidden it
+(a displacement-controlled uniform bar). With `use_automatic_differentiation` and the
+AD materials the whole pull took 22 Newton iterations; plastic models are written so
+in static and transient steps.
+
+**Structural transients** (`inputfile._newmark`): MOOSE's `Dynamic` action (QuasiStatic's
+with inertia), the velocities and accelerations as aux variables its Newmark kernels
+fill, `density` a material property per body. Newmark's average acceleration, or HHT
+with `hht_alpha` (−1/3 to 0, CalculiX's sign) and the β = (1 − α)²/4, γ = 1/2 − α that
+MOOSE leaves to the input; Rayleigh damping α M + β K as its mass and stiffness damping
+coefficients. The modal method and a `damping_ratio` are refused (no modes), as are
+contact, hyperelastic materials and heat solved beside the structure in a transient
+step; forces and pressures follow amplitudes (a `PiecewiseLinear` of t scaled by the
+load). `time_scheme` is heat's and is not read here, as on the other solvers. MOOSE
+starts from zero acceleration, which put the sudden load's history 1.66 % of its peak
+off, exactly Elmer's lag; a first step of 1e-6 dt (`KICK`, a `TimeSequenceStepper`),
+over which u stays near zero, gives M a = F(0) − K u(0), the start CalculiX, Code_Aster
+and FEniCSx take, and the reader drops it: 1.32 %, CalculiX's figure. Inertia scales the
+system by ρ/(β dt²), and a ramp's small first residual left round-off (3.5e-9 N) out of
+the relative test's reach, so transients take the absolute floor too.
+
+Measured (2026-12-07, `test_dynamics.py`, the bar's tip against its five-mode sum, as
+the largest error over the history in per cent of the peak): the sudden load 1.32 %
+(CalculiX 1.33 %), with 5 % mass damping 1.98 % (1.97 %), ramped by an amplitude
+0.36 % (0.35 %), a pressure ramped over T1 1.00 %, as every solver; HHT α = −0.1 with
+3 % mass and 2 % stiffness damping, against CalculiX on the same mesh, 0.352 % (held to
+0.4 %); `test_plasticity.py`'s slow pull in time ep 0.00872798 (0.00872818), σ
+254.3640 MPa (254.3641); `test_element_choice.py`'s damped transient settles on the
+elastica at 0.3004 L down and 0.0560 L in, CalculiX's figures (Bisshopp and Drucker
+0.3017 L, 0.0566 L). The whole MOOSE set, statics included, passed on the per-element
+stresses (51 tests, 48 minutes).

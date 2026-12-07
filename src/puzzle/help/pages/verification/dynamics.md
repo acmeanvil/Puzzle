@@ -4,7 +4,7 @@ section: verification
 order: 30
 keys: verification:dynamics
 summary: Natural frequencies, transient and harmonic response, buckling load factors, prestressed modes and explicit wave, impact and plasticity problems, each checked against a closed form or an implicit solve.
-adrs: 0009, 0028, 0041, 0048, 0055, 0082, 0085
+adrs: 0009, 0028, 0041, 0048, 0055, 0082, 0085, 0111
 ---
 
 These benchmarks check the analyses that involve mass or stability: modes, Newmark
@@ -15,15 +15,16 @@ mode is at 209 Hz. Static checks are on [Structural statics](help:verification/s
 
 | Benchmark | Reference | Solvers | Test tolerance | Measured |
 | --- | --- | --- | --- | --- |
-| Cantilever first bending mode | Euler-Bernoulli | CalculiX, Elmer, Code_Aster, FEniCSx | 3 % | CalculiX 209.0 Hz |
-| Sudden, damped and ramped tip load | sum of five modes | all four; modal on CalculiX | 4 % of the peak; peak 2 % | within 0.35 % to 1.98 %; Elmer 3.50 % |
+| Cantilever first bending mode; free-free bar | Euler-Bernoulli | CalculiX, Elmer, Code_Aster, FEniCSx, MOOSE | 3 %; 1.5 % | 209.02 Hz; 1317 Hz, MOOSE = CalculiX to 5 digits |
+| Sudden, damped and ramped tip load | sum of five modes | all four and MOOSE; modal on CalculiX | 4 % of the peak; peak 2 % | within 0.35 % to 1.98 %; Elmer 3.50 % |
+| HHT with stiffness damping | CalculiX on the same mesh | MOOSE | 0.4 % of the peak | 0.352 % |
 | Harmonic tip load | modal sum | all four | amplitude 1 %, phase 2° | within 1 %, phase 0.1° |
 | 2D modes, wave, harmonic | Rayleigh-Love, Love, closed forms | all four | 0.2 % to 3 % | to 0.02 %; 8233.0 of 8231.8 Hz |
 | Beam section, first mode | Euler-Bernoulli | CalculiX | 1 % | −0.11 % |
 | Euler column, with a preload | π²EI / (2L)², P_cr − P0 | CalculiX, Code_Aster | 0.5 %; 1 % | +0.085 %; +0.15 %, +0.17 % |
 | Buckling shoot-out | CalculiX against Code_Aster | both | 0.1 % | 0.01 % |
 | Prestressed modes | 1D beam with geometric stiffness | CalculiX | 0.25 % | 0.1 % |
-| Damped transients settle on the elastica | Bisshopp and Drucker | CalculiX; Code_Aster solids | 1 % to 5 % | 0.3004 L, 0.0560 L |
+| Damped transients settle on the elastica | Bisshopp and Drucker | CalculiX; Code_Aster and MOOSE solids | 1 % to 5 % | 0.3004 L, 0.0560 L |
 | Explicit: waves, wall, impacts | ρ c v₀, 2L/c, momentum | OpenCourant | 1 % to 5 % | −0.10 % to −0.96 % |
 | Explicit against implicit | CalculiX Newmark; modal sum | OpenCourant | peak 2 %, history 3 % | −0.18 %, +0.93 %, −0.33 % |
 | Explicit plasticity and failure | σy, Johnson-Cook, D1 | OpenCourant | 2 % to 3 % | −1.6 %, +0.05 %, +0.67 % |
@@ -42,9 +43,14 @@ $$f_1 = \frac{1.875104^2}{2 \pi L^2} \sqrt{\frac{E I}{\rho A}}$$
 
 `tests/integration/test_benchmarks.py` `test_cantilever_first_bending_frequency` asks
 for four modes and asserts the first two (a square section has two equal bending modes,
-in y and z) within 3 % (`rel=0.03`), on CalculiX, Elmer, Code_Aster and FEniCSx. The
-tolerance covers shear and rotary inertia, which Euler-Bernoulli leaves out. CalculiX's
-209.0 Hz is recorded in ADR 0015. `tests/integration/test_multistep.py`
+in y and z) within 3 % (`rel=0.03`), on CalculiX, Elmer, Code_Aster, FEniCSx and MOOSE.
+The tolerance covers shear and rotary inertia, which Euler-Bernoulli leaves out. CalculiX's
+209.0 Hz is recorded in ADR 0015. `test_free_free_bending_frequency` asks a free bar for
+ten modes: six rigid ones below 1e-3 of f1, then the first free-free bending pair,
+(4.730)² / 2π L² √(EI/ρA) = 1329 Hz, within 1.5 % (Code_Aster refuses a free modal
+study, asserted). MOOSE (ADR 0111, a solve per mode) gives the cantilever's 209.02 and
+1294.9 Hz and the free bar's 1317 and 3574 Hz, CalculiX's figures to five digits
+(2026-12-06). `tests/integration/test_multistep.py`
 `test_static_then_modal` checks that a modal step after a static one in the same study
 gives the modal-only study's frequencies to 1e-9.
 
@@ -71,36 +77,42 @@ $$U = \sum_n \frac{s_n}{1 - r_n^2 + 2 i \zeta_n r_n}$$
 
 - `test_ramped_pressure_follows_its_amplitude`: a pressure P / A on the tip face ramped
   over T1, thirty of the bar's axial periods, so the tip moves quasi-statically,
-  u_x = −p L / E f(t): within 2 % of the largest on all four solvers; measured 1.00 %
-  on each (the axial ringing), 2026-11-17 (ADR 0090: pressure amplitudes had no
-  benchmark);
+  u_x = −p L / E f(t): within 2 % of the largest on all four solvers and MOOSE;
+  measured 1.00 % on each (the axial ringing), 2026-11-17 (ADR 0090: pressure
+  amplitudes had no benchmark; MOOSE 2026-12-07);
 - `test_sudden_load` (200 steps a period, so the second mode is followed),
   `test_rayleigh_damping` and `test_ramped_load_follows_its_amplitude` (ramped over one
   period by an amplitude) assert the whole history within 4 % of the largest deflection
-  and the peak within 2 %, on all four solvers. The damped case also checks the swing
-  after two periods has died down;
+  and the peak within 2 %, on all four solvers and MOOSE. The damped case also checks
+  the swing after two periods has died down;
+- `test_hht_and_stiffness_damping_match_calculix`: HHT α = −0.1 with Rayleigh damping
+  of 3 % (mass) and 2 % (stiffness) in the first mode, 60 steps a period over two
+  periods, MOOSE against CalculiX on the same mesh, which no closed form here covers:
+  within 0.4 % of the peak; measured 0.352 % (2026-12-07);
 - `test_modal_superposition_transient`: the sudden load by superposing 20 modes, to the
   same tolerances, CalculiX only;
 - `test_harmonic_response`: 100, 150, 300 and 600 Hz, undamped and damped; the tip's
   amplitude within 1 % and its phase within 2°, all four solvers;
 - `test_what_a_solver_cannot_do_is_refused`: a damping ratio without modes, modal
-  transients on Code_Aster, FEniCSx and Elmer, and HHT on Elmer are refused.
+  transients on Code_Aster, FEniCSx, Elmer and MOOSE, and HHT on Elmer are refused.
 
 Measured (ADR 0041), as the largest error over the history in per cent of the peak:
 
-| Case | CalculiX | Code_Aster | FEniCSx | Elmer |
-| --- | --- | --- | --- | --- |
-| Sudden load, undamped | 1.33 %, peak −1.3 % | identical | 1.33 % | 1.66 % |
-| Sudden load, 5 % damping | 1.97 %, peak −1.2 % | identical | 1.98 % | 3.50 % (1.3 % on average) |
-| Ramped by an amplitude | 0.35 % | identical | 0.35 % | 0.35 % |
-| Modal superposition, 20 modes | 1.15 % | refused | refused | refused |
-| Harmonic | within 1 %, phase exact undamped, within 0.1° damped | the same | within 1 % (−0.83 % at 600 Hz), 0.1° | identical to FEniCSx |
+| Case | CalculiX | Code_Aster | FEniCSx | Elmer | MOOSE |
+| --- | --- | --- | --- | --- | --- |
+| Sudden load, undamped | 1.33 %, peak −1.3 % | identical | 1.33 % | 1.66 % | 1.32 % |
+| Sudden load, 5 % damping | 1.97 %, peak −1.2 % | identical | 1.98 % | 3.50 % (1.3 % on average) | 1.98 % |
+| Ramped by an amplitude | 0.35 % | identical | 0.35 % | 0.35 % | 0.36 % |
+| Modal superposition, 20 modes | 1.15 % | refused | refused | refused | refused |
+| Harmonic | within 1 %, phase exact undamped, within 0.1° damped | the same | within 1 % (−0.83 % at 600 Hz), 0.1° | identical to FEniCSx | not written |
 
 Elmer's Bossak scheme starts from zero acceleration rather than M⁻¹F(0), so after a
 sudden load its first step moves half as far and its history lags early; its worst error
 falls at t = 0.22 T1 and shrinks with the time step. With 60 steps a period instead of
 200, the undamped peak read 2.5 % low on every solver: Newmark stretches the second
-mode's period by 3.6 %, and that mode carries 2.5 % of the deflection.
+mode's period by 3.6 %, and that mode carries 2.5 % of the deflection. MOOSE also starts
+from zero acceleration; Puzzle gives it a first step of 1e-6 of the time step, over which
+M a = F(0) is reached, and drops that step (ADR 0111), so it reads as CalculiX does.
 
 ## 2D dynamics
 
@@ -192,8 +204,8 @@ near 0.7 of critical in the first mode; once still, the shape must be the static
 
 - `tests/integration/test_element_choice.py`
   `test_a_damped_transient_settles_on_the_elastica`: the 2 mm strip in solids, within
-  2 % down and 5 % in, CalculiX and Code_Aster. ADR 0082 records 0.3004 L and 0.0560 L on
-  both;
+  2 % down and 5 % in, CalculiX, Code_Aster and MOOSE. ADR 0082 records 0.3004 L and
+  0.0560 L on the first two, ADR 0111 the same on MOOSE (2026-12-07);
 - `test_the_elastica_on_beams` (damped transient): the 1 m frame, within 1 % and 3 % on
   CalculiX (recorded 0.2996 L and 0.0557 L); Code_Aster refuses it (POU_D_T_GD has no
   RIGI_MECA for DYNA_NON_LINE), asserted;

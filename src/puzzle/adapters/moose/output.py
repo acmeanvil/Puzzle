@@ -80,30 +80,117 @@ def _contacts(fields: dict, contacts: list[dict], data: dict, k: int, ids, known
         fields[name] = Field(name, "node", [""], node_ids, values[:, None])
 
 
-def read(workdir: Path) -> Results:
+def _exodus(path: Path, known, length: float):
+    """An Exodus file's output times, nodal variables and Puzzle's node ids."""
     from scipy.io import netcdf_file
 
-    path = workdir / "job_out.e"
     if not path.exists():
-        raise FileNotFoundError(f"no job_out.e in {workdir} (see solver.log)")
-    info = json.loads((workdir / "moose.json").read_text(encoding="utf-8"))
-    known = np.load(workdir / "nodes.npz")
+        raise FileNotFoundError(f"no {path.name} in {path.parent} (see solver.log)")
     with netcdf_file(str(path), "r", mmap=False) as f:
         v = f.variables
-        # written in mm and MPa under friction (`inputfile.MM`, `MPA`); forces in N either way
-        scale = info.get("scale", {})
-        length, stress = float(scale.get("length", 1.0)), float(scale.get("stress", 1.0))
         points = np.column_stack([np.asarray(v[f"coord{a}"][:], float) for a in "xyz"]) / length
         times = np.asarray(v["time_whole"][:], float)
         nodal = {name: i for i, name in enumerate(_names(v, "name_nod_var"), start=1)}
         data = {name: np.asarray(v[f"vals_nod_var{i}"][:], float) for name, i in nodal.items()}
         labels = _bodies(v, len(points), known)
-    ids = match_points(points, known["coords"], known["ids"], labels=labels)
+    return times, data, match_points(points, known["coords"], known["ids"], labels=labels)
+
+
+def _averaged(path: Path, known, length: float, count: int):
+    """The stresses MOOSE projected in each element (`inputfile.STRESS_FILE`: written
+    discontinuous, a copy of each element's nodes), averaged at Puzzle's nodes over the
+    bodies' elements alone; contact's lower-dimensional ones hold no stress. Returns the
+    node ids and each variable's values per output time, or None without the file."""
+    from scipy.io import netcdf_file
+
+    if not path.exists():
+        return None
+    with netcdf_file(str(path), "r", mmap=False) as f:
+        v = f.variables
+        if len(v["time_whole"][:]) != count:
+            raise ValueError(f"{path.name} has {len(v['time_whole'][:])} output times, "
+                             f"the displacements {count}")  # fmt: skip
+        points = np.column_stack([np.asarray(v[f"coord{a}"][:], float) for a in "xyz"]) / length
+        # the stresses alone: MOOSE writes every variable there, `show` or not
+        wanted = ("stress_", "cauchy_stress_", "plastic_strain_")
+        names = enumerate(_names(v, "name_nod_var"), start=1)
+        nodal = {name: i for i, name in names if name.startswith(wanted)}
+        index = {str(n): b for b, n in enumerate(known["bodies"])}
+        rows, labels = [], []
+        for k, name in enumerate(_names(v, "eb_names"), start=1):
+            if name in index and f"connect{k}" in v:
+                corners = np.unique(np.asarray(v[f"connect{k}"][:]).ravel() - 1)
+                rows.append(corners)
+                labels.append(np.full(len(corners), index[name]))
+        rows, labels = np.concatenate(rows), np.concatenate(labels)
+        # each place once per body before matching (match_points walks point by point)
+        size = float(np.ptp(known["coords"], axis=0).max()) or 1.0
+        key = np.column_stack([np.round(points[rows] / (1e-7 * size)), labels])
+        _, first, back = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        matched = match_points(points[rows][first], known["coords"], known["ids"],
+                               labels=(labels[first], known["body"]))  # fmt: skip
+        node_ids, slot = np.unique(matched[back.ravel()], return_inverse=True)
+        counts = np.bincount(slot, minlength=len(node_ids)).astype(float)
+        values = {}
+        for name, i in nodal.items():
+            data = np.asarray(v[f"vals_nod_var{i}"][:], float)[:, rows]
+            sums = np.zeros((len(data), len(node_ids)))
+            for t in range(len(data)):
+                sums[t] = np.bincount(slot, weights=data[t], minlength=len(node_ids))
+            values[name] = sums / counts
+    return node_ids, values
+
+
+def _modes(workdir: Path, info: dict, known) -> Results:
+    """A modal step: mode k's shape from its own solve (`mode_k.e`: a `file_base` given
+    on the command line drops MOOSE's `_out`; the active
+    eigenvector), every eigenvalue ω² from the first solve's `Eigenvalues` table, listed
+    in the order `active_eigen_index` counts; the modes sorted by frequency."""
+    import csv
+
+    from puzzle.adapters.moose.inputfile import MODE_FILE
+
+    count = int(info["modes"])
+    first = MODE_FILE.format(0)
+    tables = sorted(workdir.glob(f"{first}_omega_squared_*.csv"))
+    if not tables:
+        raise FileNotFoundError(f"no eigenvalues ({first}_omega_squared_*.csv) in {workdir}")
+    with tables[-1].open(encoding="utf-8") as f:
+        omega2 = [float(r["eigen_values_real"]) for r in csv.DictReader(f)]
+    if len(omega2) < count:
+        raise ValueError(f"MOOSE found {len(omega2)} of the {count} modes asked for")
+    found = []
+    for k in range(count):
+        _times, data, ids = _exodus(workdir / f"{MODE_FILE.format(k)}.e", known, 1.0)
+        shape = np.column_stack([data[f"disp_{a}"][-1] for a in "xyz"])
+        hz = float(np.sqrt(max(omega2[k], 0.0)) / (2 * np.pi))
+        found.append((hz, Field("displacement", "node", ["x", "y", "z"], ids, shape)))
+    found.sort(key=lambda pair: pair[0])
+    return Results("moose", [StepResult(1, "modal", hz, mode, {"displacement": shape})
+                             for mode, (hz, shape) in enumerate(found, start=1)])  # fmt: skip
+
+
+def read(workdir: Path) -> Results:
+    info = json.loads((workdir / "moose.json").read_text(encoding="utf-8"))
+    known = np.load(workdir / "nodes.npz")
+    if info.get("modes"):
+        return _modes(workdir, info, known)
+    # written in mm and MPa under friction (`inputfile.MM`, `MPA`); forces in N either way
+    scale = info.get("scale", {})
+    length, stress = float(scale.get("length", 1.0)), float(scale.get("stress", 1.0))
+    times, data, ids = _exodus(workdir / "job_out.e", known, length)
+    from puzzle.adapters.moose.inputfile import STRESS_FILE
+
+    averaged = _averaged(workdir / f"{STRESS_FILE}.e", known, length, len(times))
+    element_ids, element_data = averaged if averaged else (ids, {})
     steady = info["step"] == "stationary"
     kind = "stationary" if steady else "transient"
     steps = []
+    kick = float(info.get("kick", 0.0))
     for k, t in enumerate(times):
         if k == 0 and len(times) > 1:  # the initial state
+            continue
+        if kick and t <= 2 * kick:  # a transient's start, M a = F (`inputfile._executioner`)
             continue
         fields: dict[str, Field] = {}
 
@@ -114,16 +201,18 @@ def read(workdir: Path) -> Results:
                 values = np.column_stack([data[n][k] for n in names]) / unit
                 fields[key] = Field(key, "node", ["x", "y", "z"], ids, values)
         # the Lagrangian system's (hyperelastic materials) is `cauchy_stress`
+        # projected per element and averaged (`_averaged`), else the main file's nodal ones
+        source, at = (element_data, element_ids) if element_data else (data, ids)
         prefix = next((p for p in ("stress", "cauchy_stress")
-                       if all(f"{p}_{c}" in data for c in STRESS)), None)  # fmt: skip
+                       if all(f"{p}_{c}" in source for c in STRESS)), None)  # fmt: skip
         if prefix:
-            values = np.column_stack([data[f"{prefix}_{c}"][k] for c in STRESS]) / stress
+            values = np.column_stack([source[f"{prefix}_{c}"][k] for c in STRESS]) / stress
             fields["stress"] = Field("stress", "node", ["xx", "yy", "zz", "xy", "yz", "zx"],
-                                     ids, values)  # fmt: skip
-        if all(f"plastic_strain_{c}" in data for c in STRESS):  # plasticity (step 6)
-            values = np.column_stack([data[f"plastic_strain_{c}"][k] for c in STRESS])
+                                     at, values)  # fmt: skip
+        if all(f"plastic_strain_{c}" in source for c in STRESS):  # plasticity (step 6)
+            values = np.column_stack([source[f"plastic_strain_{c}"][k] for c in STRESS])
             fields["plastic_strain"] = Field("plastic_strain", "node",
-                                             ["xx", "yy", "zz", "xy", "yz", "zx"], ids,
+                                             ["xx", "yy", "zz", "xy", "yz", "zx"], at,
                                              values)  # fmt: skip
         if "effective_plastic_strain" in data:
             fields["plastic_strain_equivalent"] = Field(

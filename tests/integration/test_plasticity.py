@@ -77,7 +77,7 @@ def test_a_bar_drawn_to_large_strain(solver, tmp_path):
     assert force == pytest.approx(stress * area, rel=1e-4 if tight else 5e-3)
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 def test_a_slow_pull_in_time_yields_as_a_static_one(solver, tmp_path):
     """Plasticity in a transient step (ADR 0090 ASTER-2, CCX-13): the bar pulled by the
     force that gives the closed form's stress (s A), ramped over 1 s, a million times

@@ -42,8 +42,10 @@ def test_committed_project_matches_the_builder(tmp_path):  # needs no solver
 # Measured on the project's mesh (ADR 0090 package 15, Windows, 2026-11-18): CalculiX
 # -0.001 %, Code_Aster +0.006 %, Elmer -0.126 %, FEniCSx -0.116 % (CLAUDE.md's adapter
 # table quotes +0.01 %, within 0.13 % and -0.11 %); refining the mesh moves CalculiX by
-# 0.02 % at most (benchmarks/nafems_le1/README.md), so a margin over each.
-LE1_TOLERANCE = {"calculix": 5e-4, "code_aster": 5e-4, "elmer": 1.5e-3, "fenicsx": 1.5e-3}
+# 0.02 % at most (benchmarks/nafems_le1/README.md), so a margin over each. MOOSE (ADR
+# 0111, 2026-12-07) -0.036 %: each element's stress projected in it, averaged at the nodes.
+LE1_TOLERANCE = {"calculix": 5e-4, "code_aster": 5e-4, "elmer": 1.5e-3, "fenicsx": 1.5e-3,
+                 "moose": 5e-4}  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -58,6 +60,7 @@ LE1_TOLERANCE = {"calculix": 5e-4, "code_aster": 5e-4, "elmer": 1.5e-3, "fenicsx
             ("elmer", "ElmerSolver"),
             ("code_aster", "run_aster"),
             ("fenicsx", None),
+            ("moose", "combined-opt"),  # ADR 0111 step 2
         )
     ],
 )

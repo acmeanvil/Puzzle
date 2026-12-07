@@ -18,6 +18,8 @@ from puzzle.model import Feature, Physics, Quantity, SolveStep, Study
 from puzzle.solve import run_study
 
 solver = over("calculix", "elmer", "code_aster", "fenicsx")
+# modal steps on MOOSE too (ADR 0111 step 2)
+modal_solver = over("calculix", "elmer", "code_aster", "fenicsx", "moose")
 
 # The closed-form references assume constant properties; steel's EN tables are ignored.
 CONSTANT_K = {"temperature_dependent_materials": False}
@@ -106,7 +108,7 @@ def test_cantilever_tip_traction_as_pressure_on_a_side_face(tmp_path, solver):
     assert ux == pytest.approx(FORCE * L / (E * A), rel=0.02)  # negative pressure pulls outward
 
 
-@solver
+@modal_solver
 def test_cantilever_first_bending_frequency(tmp_path, solver):
     physics = [
         Physics(type="solid_mechanics", features=[Feature(type="fixed", selection="Bar/Root")])
@@ -114,6 +116,7 @@ def test_cantilever_first_bending_frequency(tmp_path, solver):
     run = _run(tmp_path, physics, [SolveStep(type="modal", settings={"modes": 4})], solver)
     f1 = 1.875104**2 / (2 * math.pi * L**2) * math.sqrt(E * I / (RHO * A))
     modes = run.results.modes()
+    print(f"{solver}: " + ", ".join(f"{m.value:.5g}" for m in modes) + f" Hz; exact {f1:.5g}")
     assert len(modes) == 4
     assert all(m.kind == "modal" for m in modes)
     # A square section gives two equal first bending modes (y and z).
@@ -121,11 +124,12 @@ def test_cantilever_first_bending_frequency(tmp_path, solver):
     assert modes[1].value == pytest.approx(f1, rel=0.03)
 
 
-@solver
+@modal_solver
 def test_free_free_bending_frequency(tmp_path, solver):
     """No supports (ADR 0090 to-check 3): six rigid-body modes near 0 Hz, then the bar's
     first free-free bending pair, (4.730)² / 2π L² √(EI / ρA) = 1329 Hz (Euler-Bernoulli;
-    1317 Hz measured on CalculiX, Elmer and FEniCSx, shear and the mesh: -0.9 %).
+    1317 Hz measured on CalculiX, Elmer, FEniCSx and MOOSE, shear and the mesh: -0.9 %;
+    MOOSE's a solve per mode, ADR 0111).
     FEniCSx's shift-invert at 0 factors the singular K on round-off pivots, on PETSc and
     on SciPy alike. Code_Aster's shift 0 fails on it (ALGELINE3_81), so it refuses."""
     physics = [Physics(type="solid_mechanics", features=[], settings=CONSTANT_K)]

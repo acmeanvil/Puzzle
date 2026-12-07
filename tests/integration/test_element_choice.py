@@ -391,7 +391,7 @@ def test_the_elastica_on_beams(tmp_path, solver, dynamic):
             assert abs(my) == pytest.approx(expected, rel=0.01), x0
 
 
-@over("calculix", "code_aster")
+@over("calculix", "code_aster", "moose")
 def test_a_damped_transient_settles_on_the_elastica(tmp_path, solver):
     """Large deflection in a transient step (ADR 0082 decision 6): the elastica's strip
     under its tip load applied at once, mass-proportional Rayleigh damping near 0.7 of

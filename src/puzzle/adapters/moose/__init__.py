@@ -9,7 +9,9 @@ BDF2, Crank-Nicolson), elastic and conducting materials with single values. Step
 large deflection, von Mises plasticity (one hardening curve) and Neo-Hookean rubber in
 static steps, their loads ramped over pseudo-time increments
 (`inputfile.load_increments`; `tests/integration/test_element_choice.py`,
-`test_plasticity.py`, `test_hyperelasticity.py`).
+`test_plasticity.py`, `test_hyperelasticity.py`). Modal steps, a solve per mode
+(`test_benchmarks.py`), and structural transients solved directly, Newmark or HHT with
+Rayleigh damping, plastic materials included (`test_dynamics.py`, `test_plasticity.py`).
 
 It runs from Puzzle's thin image over the official one (`containers/moose`, pinned by
 digest: the login shell its entrypoint gives is what puts MOOSE on the path), or a
@@ -36,12 +38,14 @@ class MooseAdapter(SolverAdapter):
     parallel_processes = True  # Settings > Solvers > Parallel processes per run (MPI)
     capabilities: ClassVar[Capabilities] = Capabilities(
         physics={
-            "solid_mechanics": frozenset({"stationary"}),
+            # modal: test_benchmarks.py's fixed and free bars; transient (direct Newmark or
+            # HHT): test_dynamics.py
+            "solid_mechanics": frozenset({"stationary", "modal", "transient"}),
             "heat_transfer": frozenset({"stationary", "transient"}),
             "electric_currents": frozenset({"stationary"}),
         },
-        planned_physics={"solid_mechanics": frozenset({"transient", "modal"})},
         features=inputfile.FEATURES,
+        amplitude_features=inputfile.AMPLITUDES,
         contacts=inputfile.CONTACTS,
         # mortar ModularGapConductanceConstraint: tests/integration/test_gap_conductance.py
         contact_conductance=frozenset({"constant", "pressure"}),

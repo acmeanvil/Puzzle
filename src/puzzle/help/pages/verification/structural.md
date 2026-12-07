@@ -17,7 +17,7 @@ response are on [Dynamics, buckling and explicit](help:verification/dynamics).
 | Benchmark | Reference | Solvers | Test tolerance | Measured |
 | --- | --- | --- | --- | --- |
 | Cantilever bar: tip force, pull, hexahedra | Timoshenko beam, F L / E A | CalculiX, Elmer, Code_Aster, FEniCSx | 2 % | Elmer = CalculiX to 4 digits |
-| NAFEMS LE1 | 92.7 MPa at D | all four; Netgen mesh on CalculiX | 1 % | CalculiX 0.00 %, Code_Aster +0.01 %, FEniCSx −0.11 %, Elmer within 0.13 % |
+| NAFEMS LE1 | 92.7 MPa at D | all four and MOOSE; Netgen mesh on CalculiX | 1 % | CalculiX 0.00 %, Code_Aster +0.01 %, FEniCSx −0.11 %, Elmer within 0.13 %, MOOSE −0.036 % |
 | Displacements in local axes | uniform expansion, rigid turn | all four; partial on CalculiX | 0.5 %, 2 % stress | 6 digits; σ +0.35 % |
 | Axes from a face; results in axes | F L / E A; Lamé | CalculiX, Code_Aster; CalculiX | 1 %; 3 %, 5 % | passes |
 | Self weight, acceleration, spin | Timoshenko ratio; plane-stress disc | all four | 0.5 %, 1e-6, 1 % | −0.128 %, −0.007 % |
@@ -74,8 +74,8 @@ models it as a 3D solid of second-order tetrahedra with u_z = 0 on z = 0 and rea
 D at the nodes on the line through the thickness (`benchmarks/nafems_le1`).
 
 `tests/integration/test_nafems_le1.py` `test_le1_sigma_yy_at_d` asserts σyy at D within
-1 % (`rel=0.01`) on the project's default mesh, on CalculiX, Elmer, Code_Aster and
-FEniCSx. `test_le1_meshed_by_netgen` meshes it with Netgen instead and asserts the same
+1 % (`rel=0.01`) on the project's default mesh, on CalculiX, Elmer, Code_Aster,
+FEniCSx and MOOSE (held there to 0.15 %, ADR 0111). `test_le1_meshed_by_netgen` meshes it with Netgen instead and asserts the same
 on CalculiX.
 
 Measured (CalculiX 2.23, 2026-10-17, `benchmarks/nafems_le1/README.md`):
@@ -88,7 +88,8 @@ Measured (CalculiX 2.23, 2026-10-17, `benchmarks/nafems_le1/README.md`):
 | 50 / 10 mm | 226,807 | 92.72 MPa | +0.02 % |
 
 The project notes give Code_Aster +0.01 %, FEniCSx −0.11 % and Elmer within 0.13 %; ADR
-0019 gives 92.74 MPa (+0.04 %) on the Netgen mesh.
+0019 gives 92.74 MPa (+0.04 %) on the Netgen mesh. MOOSE reads 92.667 MPa (−0.036 %,
+2026-12-07): each element's stresses projected in it, averaged at the nodes.
 
 ## Local and derived coordinate systems
 

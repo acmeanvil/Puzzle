@@ -38,8 +38,9 @@ A history in time. Set `time_step` and `end_time` (s). Heat and magnetics take a
 with like; Crank Nicolson, BDF2 and Theta where the solver allows. On solid mechanics it
 is structural dynamics (Newmark): `method` direct or modal, `hht_alpha` from −1/3 to 0
 (0 is no numerical damping). Take about 20 steps per period of the highest mode that
-matters. Runs on CalculiX, Code_Aster, Elmer and FEniCSx; heat also on Code_Saturne;
-magnetics on Elmer and FEniCSx.
+matters. Runs on CalculiX, Code_Aster, Elmer, FEniCSx and MOOSE (MOOSE solves directly,
+plastic materials included, in 3D without contact); heat also on Code_Saturne and
+MOOSE; magnetics on Elmer and FEniCSx.
 
 ### Modal
 
@@ -49,7 +50,8 @@ A pair of equal modes (a round shaft bends the same in two directions) is never 
 when the last mode asked for has a partner within 0.5 %, the partner comes back too, so
 a round bar asked for 4 modes may return 5. A modal step after a static one is its own
 analysis: the static step's loads don't stiffen it (that is a prestress transfer).
-Runs on CalculiX, Code_Aster, Elmer, FEniCSx and PyNite.
+Runs on CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE and PyNite (MOOSE solves once per
+mode, since each solve writes one mode's shape).
 
 In electromagnetic waves a modal step finds a resonator's **eigenmodes** on Palace: each
 mode's frequency and quality factor, and its electric field and magnetic flux density.
