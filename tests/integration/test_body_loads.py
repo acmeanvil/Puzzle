@@ -1,4 +1,4 @@
-"""Body loads (ADR 0037) against closed forms, on every FE solver.
+"""Body loads (ADR 0037) against closed forms, on every FE solver (MOOSE too: ADR 0111).
 
 Self weight: the cantilever (fixed at its root) under gravity, against the same mesh
 under a tip force. Timoshenko beam theory gives the ratio of the tip deflections,
@@ -47,7 +47,7 @@ def _tip_y(run) -> float:
     return float(u.values[tip, 1].mean())
 
 
-@over(*SOLVERS)
+@over(*SOLVERS, "moose")
 def test_self_weight_cantilever(tmp_path, solver):
     root = tmp_path / "cantilever"
     shutil.copytree(
@@ -160,7 +160,7 @@ def _disc_project(solver: str) -> tuple[Project, Study]:
     return p, study
 
 
-@over(*SOLVERS)
+@over(*SOLVERS, "moose")
 def test_spinning_disc(tmp_path, solver):
     pytest.importorskip("OCP")
     p, study = _disc_project(solver)

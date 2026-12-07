@@ -84,3 +84,45 @@ def test_load_increments():
     p, comp, step = _study(elastic, increments=0)
     with pytest.raises(InputError):
         inputfile.load_increments(p, comp, step, {"solid_mechanics"})
+
+
+def _loaded(feature):
+    from puzzle.model.schema import Feature, Quantity
+
+    steel = Material(name="Steel", properties={"density": Quantity(value=7850, unit="kg/m^3")})
+    p, comp, _step = _study(steel)
+    return p, comp, Feature(type=feature[0], selection=feature[1],
+                            values={k: Quantity(value=v, unit=u)
+                                    for k, (v, u) in feature[2].items()})  # fmt: skip
+
+
+def test_body_loads_are_body_forces_on_the_body_adr_0111():
+    """Gravity as ρ g per volume, ramped by t in a stepped step and written in N/mm³
+    under mm and MPa; a rotation as ρ ω² times the distance from its axis; a body no
+    material is on is refused. Solved: tests/integration/test_body_loads.py."""
+    p, comp, g = _loaded(("gravity", "c/Body", {"gy": (-9.81, "m/s^2")}))
+    inp = inputfile.Input()
+    inputfile._body_loads(inp, p, comp, [g], {"c/Body": "G1"}, 1.0, 1.0, False)
+    text = inp.text()
+    assert "type = BodyForce" in text and "variable = disp_y" in text
+    assert "disp_x" not in text and "function" not in text
+    assert f"value = {inputfile._number(-7850 * 9.81)}" in text
+    inp = inputfile.Input()
+    inputfile._body_loads(inp, p, comp, [g], {"c/Body": "G1"}, inputfile.MM, inputfile.MPA,
+                          True)  # fmt: skip
+    text = inp.text()
+    assert "function = ramp" in text and "expression = '1*t'" in text
+    assert f"value = {inputfile._number(-7850 * 9.81 * 1e-9)}" in text
+
+    p, comp, spin = _loaded(("rotation", "c/Body", {"omega": (100, "rad/s"), "x0": (0.1, "m")}))
+    inp = inputfile.Input()
+    inputfile._body_loads(inp, p, comp, [spin], {"c/Body": "G1"}, 1.0, 1.0, False)
+    text = inp.text()
+    assert f"value = {inputfile._number(7850 * 100.0**2)}" in text
+    assert "expression = '((x - 0.1))'" in text  # about z through x = 0.1 m
+    assert "expression = '((z - 0) - 1*(1*(z - 0)))'" in text  # nothing along the axis
+
+    p, comp, elsewhere = _loaded(("gravity", "c/Other", {"gz": (-9.81, "m/s^2")}))
+    with pytest.raises(InputError, match="body with a material"):
+        inputfile._body_loads(inputfile.Input(), p, comp, [elsewhere], {"c/Other": "G2"},
+                              1.0, 1.0, False)  # fmt: skip

@@ -12,6 +12,7 @@ static steps, their loads ramped over pseudo-time increments
 `test_plasticity.py`, `test_hyperelasticity.py`). Modal steps, a solve per mode
 (`test_benchmarks.py`), and structural transients solved directly, Newmark or HHT with
 Rayleigh damping, plastic materials included (`test_dynamics.py`, `test_plasticity.py`).
+Body loads: gravity, linear acceleration and rotation (`test_body_loads.py`).
 
 It runs from Puzzle's thin image over the official one (`containers/moose`, pinned by
 digest: the login shell its entrypoint gives is what puts MOOSE on the path), or a

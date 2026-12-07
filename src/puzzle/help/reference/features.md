@@ -212,7 +212,7 @@ Type `initial_stress`, on a body selection. Written by CalculiX, Code_Aster.
 <!-- key: feature:gravity, feature:solid_mechanics:gravity -->
 ### Gravity
 
-Type `gravity`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, OpenCourant, PyNite.
+Type `gravity`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -260,7 +260,7 @@ Type `rigid_wall`, on a body selection. Written by OpenCourant.
 <!-- key: feature:acceleration, feature:solid_mechanics:acceleration -->
 ### Linear acceleration (inertia)
 
-Type `acceleration`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, OpenCourant.
+Type `acceleration`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -271,7 +271,7 @@ Type `acceleration`, on a body selection. Written by CalculiX, Code_Aster, Elmer
 <!-- key: feature:rotation, feature:solid_mechanics:rotation -->
 ### Rotation (centrifugal)
 
-Type `rotation`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx.
+Type `rotation`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE.
 
 | Value | Default | Unit |
 | --- | --- | --- |

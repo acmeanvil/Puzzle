@@ -165,7 +165,7 @@ Solve steps per job: 1.
 
 | Capability | Written |
 | --- | --- |
-| features | convection, displacement, electric_potential, fixed, force, ground, heat_flux, pressure, temperature |
+| features | acceleration, convection, displacement, electric_potential, fixed, force, gravity, ground, heat_flux, pressure, rotation, temperature |
 | contacts | bonded_conformal, frictional, frictionless |
 | couplings | joule_heating, thermal_expansion |
 | dimensions | 3d |

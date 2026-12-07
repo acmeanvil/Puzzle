@@ -4,7 +4,8 @@
   being built: hyperelasticity on CalculiX and Code_Aster, step 0, MOOSE single physics
   (step 2) and Palace eigenmodes (step 3) begun; steps 4 and 5 built in part; step 6
   (MOOSE's large deflection, plasticity, Neo-Hookean) built 2026-12-06; step 2 completed
-  and the way in (New analysis, solver choice, the Advisor) built 2026-12-07
+  and the way in (New analysis, solver choice, the Advisor) and MOOSE's body loads built
+  2026-12-07
 - Date: 2026-12-03
 
 ## Context
@@ -937,3 +938,19 @@ Tests: `tests/test_new_analysis.py` (both analyses made and solved-for; the coup
 pointed at MOOSE by the form, the refusal and the Advisor). Still open in this record:
 body loads, expert pass-through (`moose/expert.py`) and temperature-dependent elastic
 properties on MOOSE.
+
+## Body loads on MOOSE (2026-12-07)
+
+Gravity, linear acceleration (b = −a) and rotation are written as a `BodyForce` kernel per
+displacement on the loaded body's block (`inputfile._body_loads`): ρ g per volume, or
+ρ ω² times a `ParsedFunction` of the distance from the axis, on the undeformed positions
+(also under large deflection). The body must carry a material, since the mesh's blocks
+are the material selections (`common.body_load_on_material`, as Elmer and FEniCSx). They
+ramp with the other loads in a stepped static step and are scaled to N/mm³ under mm and
+MPa; in a modal step they do nothing, as every load. Measured
+(`tests/integration/test_body_loads.py`, now over MOOSE too): the cantilever's self
+weight against its tip load −0.127 % of Timoshenko's ratio, an upward acceleration equal
+to gravity down to 1e-6, the spinning quarter disc's rim −0.007 % of the plane-stress
+closed form, each CalculiX's figure to five digits or more. Unit checks in
+`tests/test_moose_materials.py`. Left in this record for MOOSE: expert pass-through and
+temperature-dependent elastic properties.

@@ -25,9 +25,9 @@ values you mean: a missing displacement component stays free.
 | `compression_only_support` | faces | kn (N/mm^3); may lift off (nonlinear) | CalculiX, Code_Aster |
 | `bolt_pretension` | a section face in a solid bolt | F (kN) | CalculiX, Code_Aster |
 | `bolt_adjustment` | the same | d (mm), a shortening | CalculiX, Code_Aster |
-| `gravity` | bodies | gx, gy, gz (m/s^2), default gz −9.81 | all four |
-| `acceleration` | bodies | ax, ay, az (m/s^2): the inertia −a | all four |
-| `rotation` | bodies | omega (rpm), x0, y0, z0 (mm) a point on the axis, nx, ny, nz | all four |
+| `gravity` | bodies | gx, gy, gz (m/s^2), default gz −9.81 | all four, MOOSE |
+| `acceleration` | bodies | ax, ay, az (m/s^2): the inertia −a | all four, MOOSE |
+| `rotation` | bodies | omega (rpm), x0, y0, z0 (mm) a point on the axis, nx, ny, nz | all four, MOOSE |
 | `body_force` | bodies | fx, fy, fz (N/m^3) | all four |
 | `body_temperature` | bodies | T (degC): thermal strain | all four |
 | `initial_stress` | bodies | sxx … szx (MPa) | CalculiX, Code_Aster |
@@ -79,8 +79,9 @@ Bolts as beams between holes, with sizes and preloads: skill `bolts`.
 
 - No `fixed`, `displacement`, `remote_displacement`, elastic or compression-only support
   and no grounded bolt: a static or transient study is `unconstrained` and refused.
-- Body loads need a density in every material (`incomplete_material`). On Elmer and
-  FEniCSx put them on a material's body selection.
+- Body loads need a density in every material (`incomplete_material`). On Elmer,
+  FEniCSx and MOOSE put them on a material's body selection. MOOSE's rotation acts on
+  the undeformed positions, also under large deflection.
 - `force` is the total on the face, not per node or per area; use `traction` or
   `pressure` for per area.
 - A pretension needs a section face: the geometry's `split` step makes one

@@ -20,7 +20,7 @@ response are on [Dynamics, buckling and explicit](help:verification/dynamics).
 | NAFEMS LE1 | 92.7 MPa at D | all four and MOOSE; Netgen mesh on CalculiX | 1 % | CalculiX 0.00 %, Code_Aster +0.01 %, FEniCSx −0.11 %, Elmer within 0.13 %, MOOSE −0.036 % |
 | Displacements in local axes | uniform expansion, rigid turn | all four; partial on CalculiX | 0.5 %, 2 % stress | 6 digits; σ +0.35 % |
 | Axes from a face; results in axes | F L / E A; Lamé | CalculiX, Code_Aster; CalculiX | 1 %; 3 %, 5 % | passes |
-| Self weight, acceleration, spin | Timoshenko ratio; plane-stress disc | all four | 0.5 %, 1e-6, 1 % | −0.128 %, −0.007 % |
+| Self weight, acceleration, spin | Timoshenko ratio; plane-stress disc | all four, MOOSE | 0.5 %, 1e-6, 1 % | −0.128 %, −0.007 % |
 | Remote loads in torsion | Saint-Venant | all four; rigid on CalculiX, Code_Aster | 3 %, 2 % | +0.04 % to +0.07 %; 0.00 % |
 | Elastic support | p h / E + p / kn | all four; tilted CalculiX against Code_Aster | 0.2 %; 1e-5 | 0.000 %; 4e-6 |
 | Orthotropic elasticity and conduction | F L / A E_i, k_i | CalculiX, Code_Aster | 0.5 %, 1 % | exact; 1.3861 K of 1.3863 |
@@ -136,14 +136,16 @@ $$\frac{\delta_w}{\delta_P} = \frac{w L^4 / 8EI + w L^2 / 2 \kappa G A}{P L^3 / 
 
 `tests/integration/test_body_loads.py` `test_self_weight_cantilever` asserts the ratio
 within 0.5 % (`rel=5e-3`), and that an acceleration up equals gravity down to 1e-6.
-ADR 0037 records −0.128 %, with all four solvers agreeing to six digits.
+ADR 0037 records −0.128 %, with all four solvers agreeing to six digits; MOOSE reads
+−0.127 % (2026-12-07), CalculiX's ratio to six digits.
 
 **A spinning disc.** A steel quarter disc, R = 100 mm, 4 mm thick, on symmetry planes,
 at 1000 rad/s. Plane-stress theory gives the rim's radial displacement
 
 $$u(R) = \frac{(1 - \nu) \rho \omega^2 R^3}{4 E}$$
 
-`test_spinning_disc` asserts it within 1 %; ADR 0037 records −0.007 %.
+`test_spinning_disc` asserts it within 1 %; ADR 0037 records −0.007 %, and MOOSE
+−0.007 % (2026-12-07), equal to CalculiX's rim to five digits.
 
 **In a coordinate system.** `tests/integration/test_body_loads_in_axes.py`: gravity
 given in axes turned 90° about z, and a rotation about a cylindrical system's axis (the

@@ -13,6 +13,8 @@ on its Lagrangian one (`new_system`, `cauchy_stress`), the loads of a nonlinear 
 step ramped by t over (0, 1] (`load_increments`, `_ramp`). Modal steps a solve per mode
 (`_modes`); structural transients through the Dynamic action, Newmark or HHT with
 Rayleigh damping (`_newmark`), forces and pressures following amplitudes (`_amplitude`).
+Body loads (gravity, linear acceleration, rotation) as `BodyForce` kernels on the
+loaded body's block (`_body_loads`).
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ import numpy as np
 from puzzle.adapters.calculix.inp import reference_temperature
 from puzzle.adapters.common import (
     InputError,
+    body_load,
+    body_load_on_material,
     check_contacts,
     check_dynamics,
     initial_temperature,
@@ -40,7 +44,8 @@ from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Amplitude, Component, Material, Project, Study
 
 JOB = "job"
-SOLID = frozenset({"fixed", "displacement", "force", "pressure"})
+BODY = frozenset({"gravity", "acceleration", "rotation"})  # test_body_loads.py
+SOLID = frozenset({"fixed", "displacement", "force", "pressure"}) | BODY
 HEAT = frozenset({"temperature", "heat_flux", "convection"})
 ELECTRIC = frozenset({"electric_potential", "ground"})
 FEATURES = SOLID | HEAT | ELECTRIC
@@ -759,6 +764,8 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
                 elif value:
                     bcs.block(f"bc{k}_{a}", type="NeumannBC", variable=f"disp_{a}",
                               boundary=where, value=value / area * stress)  # fmt: skip
+    _body_loads(inp, project, comp, [f for f in features if f.type in BODY], names, length,
+                stress, ramped)  # fmt: skip
     pressures = [(k, f) for k, f in enumerate(features, start=1) if f.type == "pressure"]
     if pressures:  # the Pressure action: one BC per displacement, against the outward normal
         bcs.section("Pressure")
@@ -771,6 +778,49 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
                       **ramp)  # fmt: skip
         bcs.close()
     return large
+
+
+def _body_loads(inp: Input, project, comp, loads, names, length: float, stress: float,
+                ramped: bool) -> None:  # fmt: skip
+    """Gravity, linear acceleration (b = −a) and rotation (centrifugal, ρ ω² times the
+    distance from the axis, on the undeformed positions) as a `BodyForce` kernel per
+    displacement on the loaded body's block, in force per volume: N/m³ written as
+    stress/length (N/mm³ under `MM`, `MPA`). The body must be one a material is on, since
+    the mesh's blocks are those (`common.body_load_on_material`); its density is that
+    material's. Ramped by t with the other loads in a stepped static step."""
+    if not loads:
+        return
+    kernels = inp["Kernels"]
+    density = {a.selection: project.get(a.material, Material) for a in comp.materials}
+    for k, f in enumerate(loads, start=1):
+        body_load_on_material(comp, f, "MOOSE")
+        m = density[f.selection]
+        (rho,) = _need(m, _properties(m), "density")
+        b = body_load(f)
+        where = names[f.selection]
+        if b.uniform is not None:
+            for a, g in zip("xyz", b.uniform, strict=True):
+                if not g:
+                    continue
+                extra = {"function": _ramp(inp, "ramp", 1.0)} if ramped else {}
+                kernels.block(f"body{k}_{a}", type="BodyForce", variable=f"disp_{a}",
+                              block=where, value=_number(rho * g * stress / length),
+                              **extra)  # fmt: skip
+            continue
+        if not b.omega:
+            continue
+        n = np.asarray(b.axis, float)
+        c = np.asarray(b.centre, float) * length
+        r = [f"({x} - {_number(ci)})" for x, ci in zip("xyz", c, strict=True)]
+        along = " + ".join(f"{_number(ni)}*{ri}" for ni, ri in zip(n, r, strict=True) if ni)
+        for i, a in enumerate("xyz"):  # the distance from the axis' a component
+            term = r[i] + (f" - {_number(n[i])}*({along})" if n[i] and along else "")
+            name = f"spin{k}_{a}"
+            inp["Functions"].block(name, type="ParsedFunction",
+                                   expression=f"'({term}){'*t' if ramped else ''}'")  # fmt: skip
+            kernels.block(f"body{k}_{a}", type="BodyForce", variable=f"disp_{a}", block=where,
+                          value=_number(rho * b.omega**2 * stress / length**2),
+                          function=name)  # fmt: skip
 
 
 def _check_held_sources(touching, features, mesh: Mesh) -> None:
