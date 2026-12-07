@@ -171,3 +171,23 @@ Field `error_jump`.
 ### Loss density (time-averaged)
 
 Field `loss_density`.
+
+<!-- key: result:nuclear_heating -->
+### Nuclear heating
+
+Field `nuclear_heating`.
+
+<!-- key: result:nuclear_heating_rel_error -->
+### Nuclear heating: relative error
+
+Field `nuclear_heating_rel_error`.
+
+<!-- key: result:neutron_flux -->
+### Neutron flux
+
+Field `neutron_flux`.
+
+<!-- key: result:neutron_flux_rel_error -->
+### Neutron flux: relative error
+
+Field `neutron_flux_rel_error`.

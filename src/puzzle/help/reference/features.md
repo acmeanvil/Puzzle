@@ -557,3 +557,40 @@ Type `neumann`, on a face selection. Written by FEniCSx.
 | Value | Default | Unit |
 | --- | --- | --- |
 | `value` | 0.0 | dimensionless |
+
+<!-- key: physics:radiation_transport -->
+## Radiation transport
+
+<!-- key: feature:point_source, feature:radiation_transport:point_source -->
+### Point source
+
+Type `point_source`, on a vertex selection. No solver writes it yet.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `spectrum` | 1.0 | dimensionless |
+| `E` | 14.1 | MeV |
+| `kT` | 20.0 | keV |
+| `strength` | 1e+18 | 1/s |
+
+<!-- key: feature:volume_source, feature:radiation_transport:volume_source -->
+### Volume source
+
+Type `volume_source`, on a body selection. No solver writes it yet.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `spectrum` | 1.0 | dimensionless |
+| `E` | 14.1 | MeV |
+| `kT` | 20.0 | keV |
+| `strength` | 1e+18 | 1/s |
+
+<!-- key: feature:vacuum_boundary, feature:radiation_transport:vacuum_boundary -->
+### Vacuum boundary (particles leave)
+
+Type `vacuum_boundary`, on a face selection. No solver writes it yet.
+
+<!-- key: feature:reflective_boundary, feature:radiation_transport:reflective_boundary -->
+### Reflective boundary (mirror)
+
+Type `reflective_boundary`, on a face selection. No solver writes it yet.

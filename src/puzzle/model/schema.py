@@ -1359,6 +1359,7 @@ class Physics(BaseModel):
         "electromagnetic_waves",
         "fluid_flow",
         "custom_pde",
+        "radiation_transport",
     ]
     features: list[Feature] = Field(default_factory=list)
     settings: dict[str, Quantity | bool | int | float | str] = Field(
@@ -2109,7 +2110,9 @@ class Component(ProjectObject):
 class SolveStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal["stationary", "transient", "frequency_domain", "modal", "buckling", "explicit"]
+    type: Literal[
+        "stationary", "transient", "frequency_domain", "modal", "buckling", "explicit", "eigenvalue"
+    ]
     physics: list[str] = Field(
         default_factory=list, description="Physics solved in this step; empty means all"
     )
@@ -2366,6 +2369,18 @@ class SeismicDesign(BaseModel):
     damping: float = Field(default=0.05, gt=0, lt=1, description="modal damping for CQC")
 
 
+class NuclearDataChoice(BaseModel):
+    """The nuclear data a radiation transport study reads (ADR 0112 decision 2): a library
+    by name, never a path (`puzzle.nuclear_data`), and optionally a fill that supplies only
+    the nuclides the library lacks. Its checksum is part of the run's key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    library: str = Field(description="fendl-3.2c, endf-b-vii.1, endf-b-viii.0, tendl-2025")
+    fill: str = Field(default="", description="a library for nuclides the first lacks "
+                      "(tendl-2025); empty: none")  # fmt: skip
+
+
 class Study(ProjectObject):
     kind: ClassVar[str] = "study"
 
@@ -2404,6 +2419,11 @@ class Study(ProjectObject):
     weak_spring_limit: float = Field(
         default=1e-3, gt=0, description="the share of the load the springs may carry before "
         "the run warns that the body never seated")  # fmt: skip
+    nuclear_data: NuclearDataChoice | None = Field(
+        default=None,
+        description="radiation transport's nuclear data (ADR 0112): none takes the default "
+        "by use: FENDL-3.2c with a fusion (D-T, D-D) source, else ENDF/B-VII.1",
+    )
     preload_step: Literal["auto", "always", "never"] = Field(
         default="auto", description="tighten the bolts in a step of their own before the "
         "loads (puzzle.preload): auto when bolts are tightened and the first static step "

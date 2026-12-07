@@ -88,6 +88,11 @@ SCALARS = {
     "error_jump": ("Gradient jump indicator", None),
     # ADR 0047: time-averaged Joule loss per volume (W/m³), per element
     "loss_density": ("Loss density (time-averaged)", None),
+    # ADR 0112: radiation transport, per element, each with its relative error (a share)
+    "nuclear_heating": ("Nuclear heating", None),
+    "nuclear_heating_rel_error": ("Nuclear heating: relative error", None),
+    "neutron_flux": ("Neutron flux", None),
+    "neutron_flux_rel_error": ("Neutron flux: relative error", None),
 }
 AXES = {"x": "X", "y": "Y", "z": "Z"}
 SUFFIXES = {"range": "range", "mean": "mean"}  # fields a range combination makes

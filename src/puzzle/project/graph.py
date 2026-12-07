@@ -168,6 +168,8 @@ def _own(obj: ProjectObject, *, drop: frozenset[str] = frozenset()) -> dict:
             data.pop("combinations", None)
         if data.get("seismic") is None:  # ADR 0079 step 4: none, as before
             data.pop("seismic", None)
+        if data.get("nuclear_data") is None:  # ADR 0112: none, as before
+            data.pop("nuclear_data", None)
         for key, default in (
             ("weak_springs", "auto"),
             ("weak_spring_factor", 1e-6),

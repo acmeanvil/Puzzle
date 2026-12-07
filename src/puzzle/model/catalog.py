@@ -32,6 +32,14 @@ REMOTE_FM = {
     **{f"M{a}": (0.0, "N*m") for a in "xyz"},
 }
 
+# A radiation source (ADR 0112): its spectrum (SPECTRA), energy, temperature, strength.
+SOURCE = {
+    "spectrum": (1.0, "dimensionless"),
+    "E": (14.1, "MeV"),
+    "kT": (20.0, "keV"),
+    "strength": (1e18, "1/s"),
+}
+
 CATALOG: dict[str, list[FeatureSpec]] = {
     "solid_mechanics": [
         FeatureSpec("fixed", "Fixed support"),
@@ -315,6 +323,15 @@ CATALOG: dict[str, list[FeatureSpec]] = {
         FeatureSpec("dirichlet", "Fixed value", values={"value": (0.0, "dimensionless")}),
         FeatureSpec("neumann", "Flux into the body", values={"value": (0.0, "dimensionless")}),
     ],
+    # ADR 0112: neutron transport (OpenMC). A source's energy by `spectrum` (SPECTRA): E for
+    # a monoenergetic one, kT the plasma ion temperature of a fusion one (Muir) or a
+    # Maxwell's temperature; strength in particles per second (a body's: the whole body's).
+    "radiation_transport": [
+        FeatureSpec("point_source", "Point source", entity="vertex", values=SOURCE),
+        FeatureSpec("volume_source", "Volume source", entity="body", values=SOURCE),
+        FeatureSpec("vacuum_boundary", "Vacuum boundary (particles leave)"),
+        FeatureSpec("reflective_boundary", "Reflective boundary (mirror)"),
+    ],
 }
 
 # A Floquet port's polarization (ADR 0111) by its stored number: Palace's name and words.
@@ -324,8 +341,20 @@ POLARIZATIONS = {
     3: ("RHC", "Right-hand circular"),
     4: ("LHC", "Left-hand circular"),
 }
+# A radiation source's spectrum (ADR 0112) by its stored number: its key and words.
+SPECTRA = {
+    0: ("monoenergetic", "Monoenergetic (energy E)"),
+    1: ("dt", "D-T fusion: 14.1 MeV, broadened at the plasma temperature kT"),
+    2: ("dd", "D-D fusion: 2.45 MeV, broadened at the plasma temperature kT"),
+    3: ("watt", "Watt fission spectrum (U-235, thermal)"),
+    4: ("maxwell", "Maxwell spectrum at temperature kT"),
+}
 # Feature values with a fixed set of numbers, shown by name (gui/choices.py)
 VALUE_CHOICES = {
+    **{
+        (f, "spectrum"): [(words, float(n)) for n, (_, words) in SPECTRA.items()]
+        for f in ("point_source", "volume_source")
+    },  # fmt: skip
     ("floquet_port", "polarization"): [
         (words, float(n)) for n, (_, words) in POLARIZATIONS.items()
     ],  # fmt: skip
@@ -352,6 +381,8 @@ OUTPUTS = {
     ],  # fmt: skip
     "electric_currents": ["electric_potential", "current_density", "terminal_current"],
     "fluid_flow": ["velocity", "pressure"],
+    # ADR 0112: each field with its relative error (`<name>_rel_error`); k_eff global
+    "radiation_transport": ["nuclear_heating", "neutron_flux", "k_eff"],
 }
 CONTACT_OUTPUTS = ["contact_pressure", "contact_shear", "contact_gap", "contact_status"]
 HARMONIC_OUTPUTS = ["displacement_amplitude", "displacement_phase"]
@@ -360,13 +391,18 @@ EDDY_OUTPUTS = [
     "lorentz_force_density","loss_density", "joule_loss", "magnetic_energy", "coil_resistance",
                 "coil_inductance"]  # fmt: skip
 
-STEP_TYPES = ["stationary", "transient", "modal", "buckling", "frequency_domain", "explicit"]
+STEP_TYPES = [
+    "stationary", "transient", "modal", "buckling", "frequency_domain", "explicit", "eigenvalue"
+]  # fmt: skip
 # What a new step of a type starts with, so its settings show in Properties. An explicit
 # step (ADR 0085): its end time (s), the animation frames written, the Courant scale.
 STEP_DEFAULTS = {
     "modal": {"modes": 6},
     "buckling": {"modes": 4, "preload": False},
     "explicit": {"end_time": 1e-3, "frames": 20, "time_step_scale": 0.9},
+    # ADR 0112: a k-eigenvalue transport; `power` (W) scales its heating, 0 leaves results
+    # per source neutron (particles and batches are the solver's settings)
+    "eigenvalue": {"power": 0.0},
 }
 # A structural harmonic step (ADR 0041): a frequency sweep, its method and damping.
 HARMONIC_DEFAULTS = {
