@@ -140,6 +140,9 @@ FEATURES = {
     # Palace's surface current a sheet of current, as a coil's
     "lumped_port": "voltage", "wave_port": "inlet", "surface_current": "coil",
     "floquet_port": "inlet",  # ADR 0111: a plane wave onto a periodic array
+    # radiation transport (ADR 0112): sources as sources, vacuum where particles leave
+    "point_source": "heat", "volume_source": "heat", "vacuum_boundary": "outlet",
+    "reflective_boundary": "mirror",
 }  # fmt: skip
 # Model tree sections (gui/tree.py SECTIONS) -> icon.
 SECTIONS = {
