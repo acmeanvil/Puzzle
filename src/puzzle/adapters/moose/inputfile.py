@@ -50,9 +50,14 @@ HEAT = frozenset({"temperature", "heat_flux", "convection"})
 ELECTRIC = frozenset({"electric_potential", "ground"})
 FEATURES = SOLID | HEAT | ELECTRIC
 AMPLITUDES = frozenset({"force", "pressure"})  # in structural transients: test_dynamics.py
-# Physics MOOSE solves together, and the coupling each pair needs (ADR 0111 step 4)
-PAIRS = {frozenset({"solid_mechanics", "heat_transfer"}): "thermal_expansion",
-         frozenset({"electric_currents", "heat_transfer"}): "joule_heating"}  # fmt: skip
+# Physics MOOSE solves together, and the couplings joining each pair, one of which it needs
+# (ADR 0111 step 4)
+PAIRS = {frozenset({"solid_mechanics", "heat_transfer"}):
+         ("thermal_expansion", "temperature_dependent_elasticity"),
+         frozenset({"electric_currents", "heat_transfer"}): ("joule_heating",)}  # fmt: skip
+# Young's modulus and Poisson's ratio from the material's temperature tables
+SOFTENING = "temperature_dependent_elasticity"
+ELASTIC_TABLES = ("youngs_modulus", "poissons_ratio")
 OWN = {"solid_mechanics": SOLID, "heat_transfer": HEAT, "electric_currents": ELECTRIC}
 SECOND = {"tet10", "hex20", "hex27", "wedge15", "pyramid13", "tri6", "quad8", "quad9"}
 SCHEMES = {"backward_euler": "implicit-euler", "bdf2": "bdf2", "crank_nicolson": "crank-nicolson"}
@@ -207,13 +212,16 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                          code="unsupported")  # fmt: skip
     if len(solved) > 1:  # each physics joined to the heat by its coupling
         for other in solved - {"heat_transfer"}:
-            coupling = PAIRS.get(frozenset({other, "heat_transfer"}))
-            if "heat_transfer" not in solved or coupling not in comp.couplings:
+            joins = PAIRS.get(frozenset({other, "heat_transfer"}), ())
+            if "heat_transfer" not in solved or not set(joins) & set(comp.couplings):
                 raise InputError(
                     f"MOOSE solves {', '.join(sorted(solved))} together only through their "
-                    "couplings (thermal expansion with heat, Joule heating with currents): add "
-                    "them, or solve each in its own study", code="unsupported")  # fmt: skip
-    coupled = {"solid_mechanics", "heat_transfer"} <= solved
+                    "couplings (thermal expansion or temperature-dependent elasticity with "
+                    "heat, Joule heating with currents): add them, or solve each in its own "
+                    "study", code="unsupported")  # fmt: skip
+    both = {"solid_mechanics", "heat_transfer"} <= solved
+    coupled = both and "thermal_expansion" in comp.couplings
+    softened = both and SOFTENING in comp.couplings
     joule = {"electric_currents", "heat_transfer"} <= solved
     features = [f for ph in comp.physics if ph.type in solved for f in ph.features]
     allowed = set().union(*(OWN[p] for p in solved))
@@ -298,7 +306,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     elif "solid_mechanics" in solved:
         large = _solid(inp, project, comp, step, [f for f in features if f.type in SOLID],
                        mesh, names, order, thermal=coupled, length=length,
-                       stress=stress, ramped=increments > 1)  # fmt: skip
+                       stress=stress, ramped=increments > 1, softened=softened)  # fmt: skip
         _contacts(inp, project, comp, touching, mesh, names, stress / length)
     stiffest = max((_young(project.get(a.material, Material)) for a in comp.materials),
                    default=0.0)  # fmt: skip
@@ -652,14 +660,43 @@ def _accumulated(inp: Input, plastic_blocks: list[str], order: str, ad: str = ""
                   variable="effective_plastic_strain", v="plastic_strain_element")  # fmt: skip
 
 
+def _elastic_curve(m: Material, key: str) -> list[tuple[float, float]]:
+    """A material's table of `key` as (T in K, SI value); [] without one. Held constant
+    beyond its ends, as every table (`common.thermal_tables`)."""
+    from puzzle.model.schema import Quantity
+
+    table = m.tables.get(key)
+    if table is None or len(table.curve()) < 2:
+        return []
+    scale = Quantity(value=1.0, unit=table.unit).to_si()
+    return [(t, v * scale) for t, v in table.curve()]
+
+
+def _check_softened(assigned, nonlinear: bool) -> None:
+    """Temperature-dependent elasticity is written where the stress is total, C(T) :
+    (eps - eps_th): small strain and elastic. An incremental stress (plasticity, large
+    deflection) adds C(T) : d eps to the old stress, which misses the change of C, and a
+    hyperelastic material has no E; and with no table the coupling would do nothing."""
+    if nonlinear:
+        raise InputError(
+            "temperature-dependent elasticity is written for elastic materials under small "
+            "deflection so far (not with plasticity, hyperelasticity or large deflection)",
+            code="unsupported")  # fmt: skip
+    if not any(_elastic_curve(m, k) for _a, m in assigned for k in ELASTIC_TABLES):
+        raise InputError(
+            "temperature-dependent elasticity: no material here has a Young's modulus or "
+            "Poisson's ratio table; add one, or remove the coupling", code="invalid")  # fmt: skip
+
+
 def _solid(inp: Input, project, comp, step, features, mesh, names, order,
            thermal: bool = False, length: float = 1.0, stress: float = 1.0,
-           ramped: bool = False) -> bool:  # fmt: skip
+           ramped: bool = False, softened: bool = False) -> bool:  # fmt: skip
     """The structure; `thermal`: its strain less alpha (T - T_ref) from the temperature
-    solved beside it (ADR 0111 step 4, thermal expansion). `length` and `stress`: the
-    units written per metre and per pascal (`MM`, `MPA`). `ramped`: the loads and
-    prescribed displacements grow with the pseudo-time t (`load_increments`). True when
-    nonlinear."""
+    solved beside it (ADR 0111 step 4, thermal expansion); `softened`: E and nu from the
+    materials' temperature tables at that temperature (temperature-dependent elasticity).
+    `length` and `stress`: the units written per metre and per pascal (`MM`, `MPA`).
+    `ramped`: the loads and prescribed displacements grow with the pseudo-time t
+    (`load_increments`). True when nonlinear."""
     if step.type not in ("stationary", "transient"):
         raise InputError(f"MOOSE writes static and transient structural steps so far, not "
                          f"{step.type}", code="unsupported")  # fmt: skip
@@ -682,6 +719,8 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
     if dynamic:
         newmark = _newmark(project, comp, step, lagrangian, thermal)
     large = lagrangian or bool(step.settings.get("geometric_nonlinearity", False))
+    if softened:
+        _check_softened(assigned, plastic or lagrangian or large)
     axes = ("x", "y", "z")
     inp["GlobalParams"].set(displacements="'disp_x disp_y disp_z'")
     for a in axes:
@@ -746,10 +785,22 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
                             **neo_hookean(m, stress))  # fmt: skip
             continue
         e, nu = _need(m, p, "youngs_modulus", "poissons_ratio")
-        materials.block(f"elasticity{i}", type=f"{ad}ComputeIsotropicElasticityTensor",
-                        block=names[a.selection], youngs_modulus=e * stress,
-                        poissons_ratio=nu)  # fmt: skip
         where = names[a.selection]
+        if softened:  # C(T): read where the stress is total, C(T) : (eps - eps_th)
+            props = {}
+            for key, value, scale in (("youngs_modulus", e, stress), ("poissons_ratio", nu, 1.0)):
+                curve = _elastic_curve(m, key) or [(0.0, value), (1.0, value)]
+                props[key] = f"{key}{i}"
+                materials.block(f"{key}{i}", type="PiecewiseLinearInterpolationMaterial",
+                                block=where, property=f"{key}{i}", variable="temperature",
+                                x=[float(t) for t, _ in curve],
+                                y=[float(v * scale) for _, v in curve])  # fmt: skip
+            materials.block(f"elasticity{i}", type="ComputeVariableIsotropicElasticityTensor",
+                            block=where, args="temperature", **props)  # fmt: skip
+        else:
+            materials.block(f"elasticity{i}", type=f"{ad}ComputeIsotropicElasticityTensor",
+                            block=where, youngs_modulus=e * stress,
+                            poissons_ratio=nu)  # fmt: skip
         if m.models.plasticity is not None:
             materials.block(f"plasticity{i}", type=f"{ad}IsotropicPlasticityStressUpdate",
                             block=where, **_hardening(inp, m, f"hardening{i}", stress))  # fmt: skip

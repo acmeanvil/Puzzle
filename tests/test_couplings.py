@@ -21,8 +21,11 @@ def _comp(p) -> Component:
 def test_options_say_what_each_coupling_needs_and_who_solves_it(bracket):
     comp = _comp(bracket)
     found = {o.name: o for o in couplings.options(comp)}
-    assert set(found) == {"thermal_expansion", "joule_heating", "electromagnetic_force",
+    assert set(found) == {"thermal_expansion", "temperature_dependent_elasticity",
+                          "joule_heating", "electromagnetic_force",
                           "non_isothermal_flow"}  # fmt: skip
+    soft = found["temperature_dependent_elasticity"]
+    assert soft.joins == ("heat_transfer", "solid_mechanics") and soft.solvers == ["moose"]
     te = found["thermal_expansion"]
     assert te.joins == ("heat_transfer", "solid_mechanics") and not te.missing
     assert {"calculix", "moose"} <= set(te.solvers) and not te.chosen
@@ -31,6 +34,8 @@ def test_options_say_what_each_coupling_needs_and_who_solves_it(bracket):
     assert {"moose", "elmer", "fenicsx"} <= set(joule.solvers)
     assert not found["electromagnetic_force"].possible  # no solver yet: a transfer
     assert couplings.between("solid_mechanics", "heat_transfer") == "thermal_expansion"
+    assert couplings.joining("solid_mechanics", "heat_transfer") == [
+        "thermal_expansion", "temperature_dependent_elasticity"]  # fmt: skip
     assert couplings.between("solid_mechanics", "fluid_flow") is None
 
 
@@ -93,7 +98,11 @@ def test_a_drawn_coupling_wire_adds_it_or_says_why_not(bracket):
     cmds, what = links.coupling_wire(bracket, cid, "physics.0", cid, "physics.1")
     assert cmds[0]["ops"] == [{"op": "set", "path": "couplings", "value": ["thermal_expansion"]}]
     assert what == "Solve heat transfer and solid mechanics together"
-    comp.couplings = ["thermal_expansion"]
+    comp.couplings = ["thermal_expansion"]  # a second wire: the other coupling of the pair
+    cmds, _what = links.coupling_wire(bracket, cid, "physics.1", cid, "physics.0")
+    both = ["thermal_expansion", "temperature_dependent_elasticity"]
+    assert cmds[0]["ops"] == [{"op": "set", "path": "couplings", "value": both}]
+    comp.couplings = both
     cmds, why = links.coupling_wire(bracket, cid, "physics.1", cid, "physics.0")
     assert not cmds and "already" in why
     cmds, why = links.coupling_wire(bracket, cid, "physics.0", "another", "physics.0")
@@ -141,7 +150,8 @@ def test_the_form_ticks_couplings_and_one_undo_takes_them_back(window):
     fill(w, thermal_expansion=True, joule_heating=True)
     edit_couplings(w, _comp_now(w))
     offered = set(w.last_form.asks)
-    assert offered == {"thermal_expansion", "joule_heating"}  # none solves the others yet
+    # none solves the others yet
+    assert offered == {"thermal_expansion", "temperature_dependent_elasticity", "joule_heating"}
     comp = _comp_now(w)
     assert comp.couplings == ["thermal_expansion", "joule_heating"]
     assert "electric_currents" in {p.type for p in comp.physics}

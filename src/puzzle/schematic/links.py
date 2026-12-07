@@ -375,10 +375,12 @@ def coupling_wire(project, source_object: str, source_path: str, target_object: 
         a, b = (comp.physics[int(p.split(".")[1])].type for p in (source_path, target_path))
     except (IndexError, ValueError):
         return [], "that physics is gone"
-    name = couplings.between(a, b)
-    if name is None:
+    names = couplings.joining(a, b)
+    if not names:
         return [], f"no coupling joins {_words(a).lower()} and {_words(b).lower()}"
-    if name in comp.couplings:
+    # the first the component doesn't hold yet (heat and structure have two)
+    name = next((n for n in names if n not in comp.couplings), None)
+    if name is None:
         return [], f"{_words(a)} and {_words(b).lower()} are already solved together"
     if not couplings.solvers_for(name):
         return [], f"no solver solves {_words(name).lower()} together yet: use a transfer"

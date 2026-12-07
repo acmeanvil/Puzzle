@@ -126,3 +126,24 @@ def test_body_loads_are_body_forces_on_the_body_adr_0111():
     with pytest.raises(InputError, match="body with a material"):
         inputfile._body_loads(inputfile.Input(), p, comp, [elsewhere], {"c/Other": "G2"},
                               1.0, 1.0, False)  # fmt: skip
+
+
+def test_temperature_dependent_elasticity_reads_the_tables_adr_0111():
+    """The table in SI from its unit; the coupling refused where the stress is
+    incremental or hyperelastic, and where no material has a table (it would do nothing).
+    Solved: tests/integration/test_moose.py test_a_hot_bar_softens_as_its_table_says."""
+    from puzzle.materials import library_material
+    from puzzle.model.schema import PropertyTable, TablePoint
+
+    steel = library_material("structural_steel")
+    curve = inputfile._elastic_curve(steel, "youngs_modulus")
+    assert curve[0] == (293.15, 210e9) and curve[-1] == (1073.15, 18.9e9)
+    assert inputfile._elastic_curve(steel, "poissons_ratio") == []
+    soft = Material(name="Soft", tables={"youngs_modulus": PropertyTable(unit="GPa", points=[
+        TablePoint(temperature=300, value=2), TablePoint(temperature=400, value=1)])})  # fmt: skip
+    assert inputfile._elastic_curve(soft, "youngs_modulus") == [(300, 2e9), (400, 1e9)]
+    inputfile._check_softened([(None, steel)], False)
+    with pytest.raises(InputError, match="small"):
+        inputfile._check_softened([(None, steel)], True)
+    with pytest.raises(InputError, match="no material"):
+        inputfile._check_softened([(None, Material(name="Plain"))], False)

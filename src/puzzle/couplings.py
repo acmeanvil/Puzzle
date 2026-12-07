@@ -18,6 +18,9 @@ from puzzle.model.schema import COUPLED_PHYSICS, Component, Coupling
 TEXT = {
     "thermal_expansion": "The temperature expands the material (α ΔT): thermal stress "
     "from a temperature solved in the same run",
+    "temperature_dependent_elasticity": "The temperature changes the stiffness: Young's "
+    "modulus and Poisson's ratio from the material's temperature tables, at the temperature "
+    "solved in the same run",
     "joule_heating": "The current heats the conductor it flows through (σ |∇V|²)",
     "electromagnetic_force": "The magnetic field's Lorentz force loads the structure",
     "non_isothermal_flow": "The flow carries heat, and the temperature changes the flow",
@@ -25,6 +28,7 @@ TEXT = {
 # The field that passes from the first physics to the second: a coupling wire's colour.
 CARRIES = {
     "thermal_expansion": "temperature",
+    "temperature_dependent_elasticity": "temperature",
     "joule_heating": "joule_heat",
     "electromagnetic_force": "lorentz_force_density",
     "non_isothermal_flow": "velocity",
@@ -74,12 +78,15 @@ def options(component: Component) -> list[Option]:
     return out
 
 
+def joining(first: str, second: str) -> list[str]:
+    """Every coupling joining two physics, either way round (heat and structure have two:
+    thermal expansion, temperature-dependent elasticity)."""
+    return [name for name, joins in COUPLED_PHYSICS.items() if {first, second} == set(joins)]
+
+
 def between(first: str, second: str) -> str | None:
-    """The coupling joining two physics, either way round; None when none does."""
-    for name, joins in COUPLED_PHYSICS.items():
-        if {first, second} == set(joins):
-            return name
-    return None
+    """The first coupling joining two physics, either way round; None when none does."""
+    return next(iter(joining(first, second)), None)
 
 
 def commands(component: Component, chosen: list[str]) -> list[dict]:

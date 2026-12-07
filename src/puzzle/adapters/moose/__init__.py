@@ -50,8 +50,12 @@ class MooseAdapter(SolverAdapter):
         contacts=inputfile.CONTACTS,
         # mortar ModularGapConductanceConstraint: tests/integration/test_gap_conductance.py
         contact_conductance=frozenset({"constant", "pressure"}),
-        # step 4: heat and structure in one solve, alpha (T - T_ref) as an eigenstrain
-        couplings=frozenset({"thermal_expansion", "joule_heating"}),
+        # step 4: heat and structure in one solve, alpha (T - T_ref) as an eigenstrain;
+        # E(T) and nu(T) from the tables (tests/integration/test_moose.py
+        # test_a_hot_bar_softens_as_its_table_says)
+        couplings=frozenset(
+            {"thermal_expansion", "temperature_dependent_elasticity", "joule_heating"}
+        ),
         time_schemes=frozenset(inputfile.SCHEMES),
         # step 6: Neo-Hookean (Mooney-Rivlin refused), tests/integration/test_hyperelasticity.py;
         # von Mises plasticity, one hardening curve, tests/integration/test_plasticity.py

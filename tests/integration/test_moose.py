@@ -238,3 +238,51 @@ def test_settings_and_pass_through_are_written_and_solve(tmp_path, solver):
     got = _tip_deflection(run)
     print(f"moose: iterative tip {got:.9g} m, direct {direct:.9g} m, {got / direct - 1:+.2e}")
     assert got == pytest.approx(direct, rel=1e-8)
+
+
+@moose
+def test_a_hot_bar_softens_as_its_table_says(tmp_path, solver):
+    """ADR 0111, temperature-dependent elasticity: the steel bar held at 20 C at its root
+    and 400 C at its tip (conduction: T linear along it), pulled by F at the tip, its E
+    falling linearly from 200 to 100 GPa over that range (nu = 0, so the stress is
+    uniaxial everywhere). The stretch is F/A ∫ dx / E(x) = F L ln(E0/E1) / (A (E0 - E1)),
+    2 ln 2 times the cold bar's; with no thermal expansion asked for, none is written."""
+    from conftest_geometry import bar_project, write_bar_step
+
+    from puzzle.model import Study
+    from puzzle.model.schema import Material, PropertyTable, TablePoint
+
+    t0, t1, e0, e1, pull = 293.15, 673.15, 200e9, 100e9, 2000.0
+    heat = Physics(type="heat_transfer", settings={"temperature_dependent_materials": False},
+                   features=[Feature(type="temperature", selection="Bar/Root",
+                                     values={"T": Quantity(value=t0, unit="K")}),
+                             Feature(type="temperature", selection="Bar/Tip",
+                                     values={"T": Quantity(value=t1, unit="K")})])  # fmt: skip
+    tip = Feature(type="force", selection="Bar/Tip", values={"x": Quantity(value=pull, unit="N")})
+    structure = Physics(type="solid_mechanics",
+                        features=[Feature(type="fixed", selection="Bar/Root"), tip])  # fmt: skip
+    project, comp = bar_project(write_bar_step(tmp_path / "bar.step"), [heat, structure])
+    steel = project.get(comp.materials[0].material, Material)
+    steel.properties["youngs_modulus"] = Quantity(value=e0, unit="Pa")
+    steel.properties["poissons_ratio"] = Quantity(value=0.0)
+    steel.tables = {"youngs_modulus": PropertyTable(unit="Pa", points=[
+        TablePoint(temperature=t0, value=e0), TablePoint(temperature=t1, value=e1)])}  # fmt: skip
+    comp.couplings = ["temperature_dependent_elasticity"]
+    study = project.add(Study(name="s", component=comp.id, solver=solver,
+                              steps=[SolveStep(type="stationary")]))  # fmt: skip
+    run = run_study(project, study.id, tmp_path, tmp_path / "run", timeout_s=600)
+    text = next((tmp_path / "run").rglob("job.i")).read_text(encoding="utf-8")
+    assert "ComputeVariableIsotropicElasticityTensor" in text
+    assert "eigenstrain" not in text
+    u = run.results.last("displacement")
+    x = run.mesh.node_coords(u.ids)[:, 0]
+    stretch = u.values[x > L - 1e-9][:, 0].mean()
+    expected = pull * L * np.log(e0 / e1) / (A * (e0 - e1))
+    sxx = run.results.last("stress").values[:, 0]
+    print(f"moose softened: stretch {stretch:.9e} ({expected:.9e}, {stretch / expected - 1:+.2e}),"
+          f" cold {pull * L / (A * e0):.6e}; sxx {sxx.min():.6e}..{sxx.max():.6e} "
+          f"({pull / A:.6e})")  # fmt: skip
+    # measured 2026-12-07: −5.96e-9 (2.5 mm tet10, two Newton iterations; 2 ln 2 = 1.386
+    # times the cold bar's), sxx within 4.6e-5 of F/A at every node (averaged at nodes)
+    assert stretch == pytest.approx(expected, rel=1e-7)
+    assert sxx == pytest.approx(pull / A, rel=1e-4)

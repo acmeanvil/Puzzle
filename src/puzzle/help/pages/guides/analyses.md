@@ -242,10 +242,20 @@ heating coupling. Elmer needs each material's density for it.
 2. Model → Physics and loads → Couplings… (or right-click the component's Couplings
    folder, which shows once it has two physics).
 3. Tick the couplings to solve together: thermal expansion (heat transfer → solid
-   mechanics), Joule heating (electric currents → heat transfer). Each says which
-   solvers solve it together. A physics a coupling needs is added if the component
+   mechanics), temperature-dependent elasticity (heat transfer → solid mechanics),
+   Joule heating (electric currents → heat transfer). Each says which solvers solve it
+   together. A physics a coupling needs is added if the component
    lacks it; give it its loads afterwards.
 4. OK makes the change in one step: one undo takes it back.
+
+Temperature-dependent elasticity (MOOSE) reads Young's modulus and Poisson's ratio from
+each material's temperature tables at the temperature solved, linear between the table's
+points and held beyond its ends; a property without a table keeps its single value.
+Structural steel's E table follows EN 1993-1-2 (210 GPa up to 100 °C, 126 GPa at
+500 °C). Alone it softens the structure without expanding it; tick thermal expansion as
+well for both. It is written for elastic materials under small deflection, and refused
+when no material has either table. A temperature passed on by a transfer doesn't soften
+anything: every solver uses the single values there.
 
 A new geometry can start coupled: New analysis… offers Thermal and structural, solved
 together (heat transfer and solid mechanics with thermal expansion, on CalculiX unless
@@ -254,11 +264,12 @@ you pick MOOSE) and Electromagnetic waves (eigenmodes) (air by default, on Palac
 A study must run on a solver that solves every coupling of its component together. The
 New study form names those solvers when the one chosen doesn't, and the Advisor's Study
 step offers Run it on MOOSE (or the solver that does) as one change. Joule heating with
-thermal expansion is MOOSE's alone.
+thermal expansion, and temperature-dependent elasticity, are MOOSE's alone.
 
 In the schematic, a component with two or more physics shows each as a node, with a
 socket for each coupling they allow. Drag from the driving physics' socket (heat
-transfer's Thermal expansion) to the other's to couple them; right-click the coloured
+transfer's Thermal expansion) to the other's to couple them (heat and structure have
+two couplings: a wire adds the first they don't have yet); right-click the coloured
 wire, Stop solving them together, to remove it. Couplings that no solver solves
 together yet (electromagnetic force, non-isothermal flow) aren't offered: pass the field
 on with a transfer instead.

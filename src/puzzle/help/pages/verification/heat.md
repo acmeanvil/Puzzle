@@ -185,6 +185,16 @@ CalculiX's chain on the same mesh, held to 1e-5 and 1e-6. Conduction is solved o
 undeformed mesh under small strain, as CalculiX's is; on the deformed one (MOOSE's
 default beside displacements) the stretch was 2.0e-4 off.
 
+`test_a_hot_bar_softens_as_its_table_says` checks temperature-dependent elasticity. The
+bar is held at 20 °C at its root and 400 °C at its tip, so conduction makes the
+temperature linear along it. It is pulled by 2 kN at the tip. Its material's E table
+falls linearly from 200 GPa to 100 GPa over that range, and ν = 0, so the stress is
+uniaxial everywhere. The stretch is F L ln(E0/E1) / (A (E0 − E1)), which is 2 ln 2
+times the cold bar's. Measured (2026-12-07, tet10 at 2.5 mm, two Newton iterations):
+
+- the stretch, −6.0e-9 from that formula, held to 1e-7;
+- σxx within 4.6e-5 of F/A at every node, held to 1e-4.
+
 ## Direct current and Joule heating
 
 `tests/integration/test_joule_heating.py`, on MOOSE, Elmer and FEniCSx: the bar in

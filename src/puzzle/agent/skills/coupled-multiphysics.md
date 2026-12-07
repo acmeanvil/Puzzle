@@ -1,6 +1,6 @@
 ---
 name: coupled-multiphysics
-description: Several physics of one component solved together: thermal expansion (MOOSE, CalculiX), Joule heating from direct currents (MOOSE, Elmer, FEniCSx) (ADR 0111)
+description: Several physics of one component solved together: thermal expansion (MOOSE, CalculiX), temperature-dependent elasticity (MOOSE), Joule heating from direct currents (MOOSE, Elmer, FEniCSx) (ADR 0111)
 adr: 0111
 ---
 Read this when one physics drives another inside the same part and the user wants
@@ -25,6 +25,16 @@ or a conductor heated by the current through it.
   α (T − T_ref), α the material's secant `thermal_expansion`, T_ref the structural
   physics' `reference_temperature` (default 20 °C). Static structure; the heat steady
   (transient heat with a structure is not written yet).
+- `temperature_dependent_elasticity` (heat_transfer + solid_mechanics; MOOSE only): E
+  and ν read from the material's `youngs_modulus` and `poissons_ratio` temperature tables
+  at the temperature solved (linear between points, held beyond the ends; a property
+  without a table keeps its value). On its own the structure is softened but not
+  expanded; with `thermal_expansion` too, both. Elastic materials under small
+  deflection only (refused with plasticity, hyperelasticity or
+  `geometric_nonlinearity`), and refused (`invalid`) when no material has either table,
+  since it would do nothing. Structural steel ships with an E table (EN 1993-1-2:
+  210 GPa to 100 °C, 126 GPa at 500 °C). Independent of the heat physics'
+  `temperature_dependent_materials`, which is about conductivity and heat capacity.
 - `joule_heating` (electric_currents + heat_transfer): the physics `electric_currents`
   with `electric_potential` (V) and `ground` faces, every other face insulated; σ |∇V|²
   heats the temperature. Every material needs `electrical_conductivity` and
@@ -33,7 +43,7 @@ or a conductor heated by the current through it.
   (A, global, one component per electric potential or ground face, named by its
   selection: the current into the conductor there, so the ground's is negative). The
   resistance is the potential difference over the terminal current.
-- Both at once: all three physics with both couplings.
+- Joule heating with thermal expansion at once: all three physics with both couplings.
 - Each physics' own features as usual (heat: temperature, heat_flux, convection;
   structure: fixed, displacement, force, pressure). Single-value materials: set the heat
   physics' `temperature_dependent_materials` to false.
@@ -68,6 +78,9 @@ or a conductor heated by the current through it.
   solves them together yet: use a transfer (Lorentz force to a structural body force).
 - Reading J at a node where two conductors meet: it is the mean of both sides (the
   normal part is continuous, the tangential part is not); `terminal_current` is exact.
-- Temperature tables: MOOSE takes single values so far (Elmer and FEniCSx take the
-  tables; σ stays one value on all three, so the heating is one-way).
+- Temperature tables: MOOSE's heat takes single values so far (Elmer and FEniCSx take
+  the tables; σ stays one value on all three, so the heating is one-way); its structure
+  takes the E and ν tables through `temperature_dependent_elasticity` only.
+- Expecting a transfer to soften the structure: a transferred temperature load uses the
+  room-temperature E and ν on every solver; only the coupling reads the E table.
 - Elmer needs `density` for Joule heating (its heat source is per mass).

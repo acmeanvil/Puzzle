@@ -5,7 +5,7 @@
   (step 2) and Palace eigenmodes (step 3) begun; steps 4 and 5 built in part; step 6
   (MOOSE's large deflection, plasticity, Neo-Hookean) built 2026-12-06; step 2 completed
   and the way in (New analysis, solver choice, the Advisor), MOOSE's body loads, settings
-  and pass-through built 2026-12-07
+  and pass-through, and temperature-dependent elasticity built 2026-12-07
 - Date: 2026-12-03
 
 ## Context
@@ -973,4 +973,39 @@ with its own message. Measured (`tests/integration/test_moose.py`
 equals the direct one's to 2.75e-10, with every setting and override (a new
 `[Preconditioning]` block among them) in `job.i`; `tests/test_moose_expert.py` the
 placing and refusals. Left in this record for MOOSE: temperature-dependent elastic
-properties.
+properties (done below).
+
+## Temperature-dependent elasticity on MOOSE (2026-12-07)
+
+The last coupling of decision 3 is a coupling of its own,
+`temperature_dependent_elasticity` (heat transfer to solid mechanics, beside thermal
+expansion: either may be held alone, or both). Young's modulus and Poisson's ratio are read
+from the material's temperature tables at the temperature solved in the same run
+(`inputfile._solid`): a `PiecewiseLinearInterpolationMaterial` per property and body
+(linear between points, held beyond the ends as every table; a property without a table
+written as a flat one), and `ComputeVariableIsotropicElasticityTensor` over them. It is a
+separate coupling, not part of thermal expansion, because softening without expansion is
+a real case (a hot part under load whose growth is free) and because turning it on
+changes answers for every material with an E table: structural steel's EN 1993-1-2 table
+among them. The heat physics' `temperature_dependent_materials` stays about conduction
+and heat capacity.
+
+Written where the stress is total, C(T) : (ε − ε_th), so small strain and elastic only:
+an incremental stress (plasticity, large deflection) adds C(T) : dε to the old stress,
+which misses the change of C, and a hyperelastic material has no E. Those are refused
+(`unsupported`), and so is a component where no material has either table (`invalid`),
+since the coupling would do nothing. No other adapter claims it: their refusals name
+MOOSE. A transferred temperature load still uses the single values on every solver.
+In the schematic, heat and structure now have two coupling sockets each. A wire drawn
+between them adds the first coupling the component doesn't hold yet (`couplings.joining`).
+
+Measured (`tests/integration/test_moose.py` `test_a_hot_bar_softens_as_its_table_says`):
+the steel bar at 20 °C at its root and 400 °C at its tip, pulled by 2 kN, E falling
+linearly from 200 to 100 GPa over that range, ν = 0. The stretch was −6.0e-9 of
+F L ln(E0/E1) / (A (E0 − E1)), which is 2 ln 2 times the cold bar's. σxx was within
+4.6e-5 of F/A at every node. Newton took two iterations: the Jacobian lacks the stress's
+derivative in T, and the temperature doesn't depend on the displacements.
+`tests/test_moose_materials.py` checks the tables and refusals, `tests/test_couplings.py`
+the second socket's wire, and `tests/written_or_refused.py` the coupling cells.
+
+Decision 3's couplings are now all claimed on MOOSE.
