@@ -8,7 +8,8 @@ and inputs wired by key to the template's other operators, or typed values).
 
 - A **recipe** ships with Puzzle (`RECIPES`): the 20 worst nodes labelled in the view,
   peak stress per part as a bar chart, two solvers' difference by node, a stress
-  margin, reactions per part in kN, a mass from the geometry.
+  margin, reactions per part in kN, a sweep's S-parameters in dB and phase (ADR 0111),
+  a mass from the geometry.
 - A **cluster** is the user's own: operators picked in the schematic, saved with
   `save` to the user's library (`<user data dir>/clusters/<name>.json`), and so
   available in every project. Putting it in copies it (new ids), never links it, so a
@@ -101,6 +102,24 @@ RECIPES: dict[str, dict] = {
             _op("sum", "group", {"table": _from("table")}, by=["part", "step"],
                 aggregations=["sum(reaction_force) as reaction"]),
             _op("kn", "convert_units", {"table": _from("sum")}, column="reaction", unit="kN"),
+        ],
+    },
+    "s_parameters_db": {
+        "name": "S-parameters in dB", "help": "A frequency sweep through ports (Palace, ADR "
+        "0111): |S| in dB against frequency with a −3 dB line, and the phase on a second "
+        "plot. Every pair the run has; name some on the S-parameters operators (21, 11).",
+        "ports": [{**RESULT, "label": "Sweep", "into": [["db", "result"],
+                                                         ["phase", "result"]]}],
+        "operators": [
+            {**_op("db", "s_parameters", show="magnitude_db"), "name": "|S| (dB)"},
+            {**_op("half", "limit_line",
+                   {"value": {"value": {"value": -3, "unit": "dimensionless"}}}),
+             "name": "−3 dB"},
+            {**_op("plot_db", "plot", {"value": _from("db"), "b": _from("half")}),
+             "name": "Plot of |S|"},
+            {**_op("phase", "s_parameters", show="phase"), "name": "Phase"},
+            {**_op("plot_phase", "plot", {"value": _from("phase")}),
+             "name": "Plot of the phase"},
         ],
     },
     "mass_from_geometry": {

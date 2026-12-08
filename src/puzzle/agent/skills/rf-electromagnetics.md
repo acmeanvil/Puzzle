@@ -212,8 +212,10 @@ inputs={"result": {"source": "<study>", "port": "result"}}, settings={"show":
 port's (1 + |S_jj|)/(1 − |S_jj|); `pairs` then names ports, "1, 2") and `impedance` (R
 and X at each excited port, ohm); empty `pairs` = every one. Wire it into a Plot with a
 `limit_line` (−3 dB, −10 dB return loss), or `annotate` it to mark the worst S11 over
-the band. It is already one value per frequency: no Over the steps. A pair the run lacks (S12 when only port 1 was excited) is refused with
-the pairs it has.
+the band. It is already one value per frequency: no Over the steps. The recipe
+`recipe_insert("s_parameters_db", {"result": {"source": "<study>", "port": "result"}})`
+puts in |S| in dB beside a −3 dB line and the phase, two Plots, in one batch. A pair
+the run lacks (S12 when only port 1 was excited) is refused with the pairs it has.
 
 ## Mistakes
 

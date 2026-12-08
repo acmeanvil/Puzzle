@@ -94,7 +94,9 @@ S-matrix; exciting one gives its column (S11, S21...). To plot them, or check th
 against a limit, add an **S-parameters** operator in the schematic and wire the study
 into it: it gives a curve per pair against frequency, |S| in dB (or as a ratio, the
 phase, the VSWR at a port, or the input impedance), which a Plot draws beside a Limit
-line.
+line. The recipe S-parameters in dB (the schematic's palette, Recipes) puts in both
+plots at once, |S| in dB beside a −3 dB line and the phase, wired to the study you
+pick.
 
 A **Wave port** is where a guide leaves the model: a waveguide's open end, a coax's or a
 microstrip's cross-section, flat and on the model's outer boundary, with conducting

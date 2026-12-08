@@ -1056,3 +1056,6 @@ The record's smaller pieces still open, built in this order (the maintainer, 202
   table; Export Touchstone…) and Matrices (by terminal name, the electric potentials or
   surface currents in order). It keeps the name Modes and matrices, not "RF results",
   since it shows structural modes too. `tests/test_modes_panel.py`.
+- **A recipe for |S|** (decision 5): `clusters.RECIPES["s_parameters_db"]`, S-parameters
+  in dB: |S| in dB with a −3 dB limit line on one Plot and the phase on another, from
+  one sweep, in one batch (`tests/test_clusters.py`).

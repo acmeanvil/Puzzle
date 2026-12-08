@@ -125,3 +125,33 @@ def test_a_block_is_shared_as_a_file(setup, tmp_path):
     assert main(["clusters", "list"]) == 0
     assert main(["clusters", "export", "peak_per_part", str(tmp_path / "x.json")]) == 0
     clusters.remove(first)
+
+
+def test_the_s_parameters_recipe_plots_db_and_phase(setup):
+    """ADR 0111 decision 5: a port sweep's |S| in dB beside a −3 dB line, and its phase."""
+    import numpy as np
+
+    from puzzle.operators.series import Series
+    from puzzle.results.model import Field, Results, StepResult
+
+    s, study, store = setup
+    ev._READ.clear()
+
+    def g(name, values):
+        return Field(name, "global", ["1-1", "2-1"], np.array([0]), np.array([values], float))
+
+    store.results["run"] = Results("palace", [StepResult(1, "frequency_domain", f, fields={
+        "s_parameters": g("s_parameters", [0.1, m]), "s_phase": g("s_phase", [0.0, -45.0])})
+        for f, m in ((1e9, 1.0), (2e9, 0.5))])  # fmt: skip
+    s.submit_batch(clusters.commands(s.project, "s_parameters_db",
+                                     {"result": (str(study.id), "result")}))  # fmt: skip
+    ops = {o.name: o for o in s.project.of_type(Operator)}
+    ctx = ev.Context(s.project, store)
+    db = ev.outputs(ctx, ops["S-parameters in dB: Plot of |S|"])["curves"]
+    assert isinstance(db, Series)
+    assert [c.label for c in db.curves][:2] == ["S11", "S21"]
+    assert db.curves[1].y == pytest.approx([0.0, 20 * np.log10(0.5)])
+    assert any(c.y[0] == pytest.approx(-3.0) for c in db.curves[2:])  # the −3 dB line
+    curves = ev.outputs(ctx, ops["S-parameters in dB: Plot of the phase"])["curves"]
+    assert curves.curves[1].y == pytest.approx([-45.0, -45.0])
+    ev._READ.clear()
