@@ -42,7 +42,9 @@ GOOD = re.compile(
 # carry codes (<F>, <E>, <S>, <A>), which are what count there.
 QUIET = re.compile(
     r"\b0 (?:errors?|warnings?)\b|\b(?:relative|estimated) error\b|='?(?:ERREUR|OUI|NON)'?"
-    r"|\berreur\b",
+    r"|\berreur\b"
+    # Palace's progress: its error estimates, SLEPc's and the adaptive sweep's errors
+    r"|solution error estimates|\(error\)|\berror = ",
     re.IGNORECASE,
 )
 

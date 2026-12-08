@@ -81,6 +81,10 @@ all of them; Code_Aster up to four columns; FEniCSx and Elmer displacements and
 temperatures. MOOSE shows its time steps, Newton iterations and cut-backs, but its
 results are read when the solve ends, so its result tools aren't plotted while it
 runs.
+Palace shows each frequency, time step or terminal it solves, counted over every
+excited port, each with its linear solver's iterations; an adaptive sweep shows the
+error of its reduced model falling to the tolerance, and an eigenmode solve SLEPc's
+iterations. Its result tools aren't plotted while it runs either.
 
 The solver's own logs: right-click a run, Solver output…, or Results → View → Solver
 output…. Errors and warnings are coloured, and Next problem jumps between them.

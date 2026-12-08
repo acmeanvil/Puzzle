@@ -87,6 +87,14 @@ submit(command={"command": "create", "kind": "probe", "data": {"name": "Tip defl
   (a frictional static step's pseudo-step too); it prints "Aborting as solve did not
   converge" after every failed attempt, so read `final` for whether it gave up. Its
   probes aren't followed while solving.
+- Palace (ADR 0111) reports each solve of a sweep as an increment: a frequency (counted
+  over every excited port: 82 for 41 frequencies and two ports), a time step, or a
+  terminal; its linear solve as one iteration, `linear`, Palace's own reduction (f^n
+  from "avg. reduction factor") against the config's Linear.Tol; an adaptive sweep's
+  greedy iterations as `sweep error` against `adaptive_tolerance`; an eigen solve's
+  SLEPc iterations as `eigen error` against the step's tolerance (the first unconverged
+  pair's, so it is large until the last). A linear solve that did NOT converge is a
+  `diverged` event; Palace goes on to the next frequency. Its probes aren't followed.
 - A linear solve has one increment: nothing to follow while solving.
 
 ## The solver's own words
@@ -97,7 +105,8 @@ said), read the logs with `run_log`:
 - `run_log(study=..., problems=true)`: the error and warning lines of the newest
   attempt, by each solver's markers (CalculiX `*ERROR`/`*WARNING`, Code_Aster's message
   codes `<F>`, `<E>`, `<S>` and alarms `<A>`, Elmer `ERROR::`, OpenFOAM `FOAM FATAL`,
-  MOOSE `*** ERROR ***` and `*** Warning ***`),
+  MOOSE `*** ERROR ***` and `*** Warning ***`, Palace `--> Warning!` and MFEM's
+  `Verification failed`),
   with `counts` over all of them.
 - `pattern` (a regular expression, any case) with `context` lines around, e.g.
   `pattern="MODELISA8_14", context=8` for a Code_Aster message's whole box.

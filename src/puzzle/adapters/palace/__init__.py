@@ -110,3 +110,10 @@ class PalaceAdapter(SolverAdapter):
 
     def read_results(self, input_file: Path):
         return output.read(input_file.parent)
+
+    def progress(self, input_file: Path, step: int = 1, of: int = 1):
+        """Sweeps, time steps, linear and eigen residuals and warnings from its output
+        (ADR 0054)."""
+        from puzzle.adapters.palace.progress import PalaceProgress
+
+        return PalaceProgress(input_file, step, of)

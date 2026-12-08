@@ -1030,3 +1030,15 @@ The record's smaller pieces still open, built in this order (the maintainer, 202
   each ★ checked against its writer by `tests/test_elements.py` `TOKENS`; studies
   `currents` and `waves` join the vocabulary; `docs/elements.md` and the reference
   regenerated.
+- **Palace's progress** (decision 5, ADR 0054): `adapters/palace/progress.py`, from its
+  stdout: each solve of a sweep an increment (a frequency counted over every excitation,
+  a time step, a terminal; scans counted k of n as Elmer's), the linear solve one
+  iteration whose residual is Palace's own reduction f^n ("avg. reduction factor", n
+  iterations) against `Linear.Tol` (the KSP norms it prints are in another norm: on the
+  recorded sweep their last over first was 2.4e-3 where f^n was 6.4e-9, under 1e-8), an
+  adaptive sweep's greedy errors against `AdaptiveTol`, SLEPc's iterations against
+  `Eigenmode.Tol`, unknowns, memory, `--> Warning!` blocks and MFEM's errors; the log
+  window no longer marks its error estimates as errors (`solver_logs.QUIET`).
+  `tests/test_progress_palace.py` on six recorded runs (eigenmode, driven, adaptive,
+  transient, electrostatic, magnetostatic), `test_palace.py`
+  `test_progress_follows_the_eigen_solve` live.

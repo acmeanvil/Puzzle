@@ -1,0 +1,65 @@
+{
+ "Problem": {
+  "Type": "Transient",
+  "Verbose": 2,
+  "Output": "postpro"
+ },
+ "Model": {
+  "Mesh": "mesh.msh",
+  "L0": 1.0
+ },
+ "Domains": {
+  "Materials": [
+   {
+    "Attributes": [
+     1
+    ],
+    "Permittivity": 1.0,
+    "Permeability": 1.0
+   }
+  ]
+ },
+ "Boundaries": {
+  "PEC": {
+   "Attributes": [
+    2
+   ]
+  },
+  "LumpedPort": [
+   {
+    "Index": 1,
+    "Attributes": [
+     3
+    ],
+    "Direction": "+Z",
+    "R": 75.34606260000001,
+    "Excitation": true
+   },
+   {
+    "Index": 2,
+    "Attributes": [
+     4
+    ],
+    "Direction": "+Z",
+    "R": 75.34606260000001
+   }
+  ]
+ },
+ "Solver": {
+  "Order": 2,
+  "Linear": {
+   "Type": "Default",
+   "KSPType": "GMRES",
+   "Tol": 1e-08,
+   "MaxIts": 500
+  },
+  "Transient": {
+   "Excitation": "ModulatedGaussian",
+   "ExcitationFreq": 5.0,
+   "ExcitationWidth": 0.1,
+   "MaxTime": 0.6,
+   "TimeStep": 0.002,
+   "SaveStep": 50
+  }
+ }
+}

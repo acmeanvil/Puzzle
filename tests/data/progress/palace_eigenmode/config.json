@@ -1,0 +1,44 @@
+{
+ "Problem": {
+  "Type": "Eigenmode",
+  "Verbose": 2,
+  "Output": "postpro"
+ },
+ "Model": {
+  "Mesh": "mesh.msh",
+  "L0": 1.0
+ },
+ "Domains": {
+  "Materials": [
+   {
+    "Attributes": [
+     1
+    ],
+    "Permittivity": 1.0006,
+    "Permeability": 1.0
+   }
+  ]
+ },
+ "Boundaries": {
+  "PEC": {
+   "Attributes": [
+    2
+   ]
+  }
+ },
+ "Solver": {
+  "Order": 2,
+  "Eigenmode": {
+   "N": 6,
+   "Tol": 1e-08,
+   "Target": 1.0900076749568546,
+   "Save": 6
+  },
+  "Linear": {
+   "Type": "Default",
+   "KSPType": "GMRES",
+   "Tol": 1e-08,
+   "MaxIts": 500
+  }
+ }
+}

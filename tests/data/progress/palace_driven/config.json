@@ -1,0 +1,138 @@
+{
+ "Problem": {
+  "Type": "Driven",
+  "Verbose": 2,
+  "Output": "postpro"
+ },
+ "Model": {
+  "Mesh": "mesh.msh",
+  "L0": 1.0
+ },
+ "Domains": {
+  "Materials": [
+   {
+    "Attributes": [
+     1
+    ],
+    "Permittivity": 1.0006,
+    "Permeability": 1.0
+   },
+   {
+    "Attributes": [
+     2
+    ],
+    "Permittivity": 2.2,
+    "Permeability": 1.0
+   }
+  ]
+ },
+ "Boundaries": {
+  "PEC": {
+   "Attributes": [
+    3
+   ]
+  },
+  "WavePort": [
+   {
+    "Index": 1,
+    "Attributes": [
+     4
+    ],
+    "Mode": 1,
+    "VoltagePath": [
+     [
+      0.011430000000000001,
+      0.0,
+      0.0
+     ],
+     [
+      0.011430000000000001,
+      0.01016,
+      0.0
+     ]
+    ],
+    "Excitation": 1
+   },
+   {
+    "Index": 2,
+    "Attributes": [
+     5
+    ],
+    "Mode": 1,
+    "VoltagePath": [
+     [
+      0.011430000000000001,
+      0.0,
+      0.03999999999999999
+     ],
+     [
+      0.011430000000000001,
+      0.01016,
+      0.03999999999999999
+     ]
+    ],
+    "Excitation": 2
+   }
+  ]
+ },
+ "Solver": {
+  "Order": 2,
+  "Driven": {
+   "Samples": [
+    {
+     "Type": "Point",
+     "Freq": [
+      8.0,
+      8.1,
+      8.2,
+      8.3,
+      8.4,
+      8.5,
+      8.6,
+      8.7,
+      8.8,
+      8.9,
+      9.0,
+      9.1,
+      9.2,
+      9.3,
+      9.4,
+      9.5,
+      9.6,
+      9.7,
+      9.8,
+      9.9,
+      10.0,
+      10.1,
+      10.2,
+      10.3,
+      10.4,
+      10.5,
+      10.6,
+      10.7,
+      10.8,
+      10.9,
+      11.0,
+      11.1,
+      11.2,
+      11.3,
+      11.4,
+      11.5,
+      11.6,
+      11.7,
+      11.8,
+      11.9,
+      12.0
+     ],
+     "SaveStep": 41
+    }
+   ]
+  },
+  "Linear": {
+   "Type": "Default",
+   "KSPType": "GMRES",
+   "Tol": 1e-08,
+   "MaxIts": 500
+  }
+ }
+}

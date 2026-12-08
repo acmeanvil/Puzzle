@@ -61,7 +61,7 @@ def _closed_form(count: int) -> list[float]:
     return sorted(modes)[:count]
 
 
-def _cavity(tmp_path, solver, wall: Feature, modes: int = 6):
+def _cavity(tmp_path, solver, wall: Feature, modes: int = 6, on_event=None):
     path = tmp_path / "box.step"
     with gmsh_session("cavity"):
         gmsh.model.occ.addBox(0, 0, 0, A, B, D)
@@ -87,7 +87,7 @@ def _cavity(tmp_path, solver, wall: Feature, modes: int = 6):
     ))  # fmt: skip
     study = p.add(Study(name="Modes", component=comp.id, solver=solver,
                         steps=[SolveStep(type="modal", settings={"modes": modes})]))  # fmt: skip
-    return run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=1800)
+    return run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=1800, on_event=on_event)
 
 
 @palace
@@ -112,6 +112,24 @@ def test_a_closed_cavity_resonates_at_its_modes(tmp_path, solver):
     print(f"palace: TE101's E_y against its sine shape, {residual:.2e} of its norm")
     assert residual < 0.01
     assert first["quality_factor"].values[0, 0] > 1e8  # lossless walls
+
+
+@palace
+def test_progress_follows_the_eigen_solve(tmp_path, solver):
+    """ADR 0054 on Palace: the cavity's eigen solve as it runs, SLEPc's iterations
+    against Eigenmode.Tol, one converged solve, ND's unknowns and its memory."""
+    from puzzle import progress
+
+    seen = []
+    _cavity(tmp_path, solver, Feature(type="perfect_conductor", selection="x"),
+            on_event=seen.append)  # fmt: skip
+    steps = [e for e in seen if isinstance(e, progress.Step)]
+    assert steps and steps[0].type == "modal"
+    its = [e for e in seen if isinstance(e, progress.Iteration)]
+    assert its and all("eigen error" in i.residuals for i in its)
+    assert [c.iterations for c in seen if isinstance(c, progress.Converged)] == [len(its)]
+    s = progress.state(seen)
+    assert s.equations and s.memory_mb and not s.failed
 
 
 @palace
