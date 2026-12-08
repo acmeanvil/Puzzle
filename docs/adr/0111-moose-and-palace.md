@@ -1042,3 +1042,9 @@ The record's smaller pieces still open, built in this order (the maintainer, 202
   `tests/test_progress_palace.py` on six recorded runs (eigenmode, driven, adaptive,
   transient, electrostatic, magnetostatic), `test_palace.py`
   `test_progress_follows_the_eigen_solve` live.
+- **Theory notes** (decision 5, ADR 0083): `theory/coupled-physics.md` (one Newton
+  solve over every unknown, its stopping test, what each coupling adds, when solving
+  together differs from a transfer, the benchmarks) and `theory/waves-and-ports.md`
+  (the vector wave equation on Nédélec elements, boundaries, eigenmodes and Q, S and
+  impedances through lumped, wave and Floquet ports, adaptive sweeps and pulses, elements
+  per wavelength), each ending in its sources, linked from the analyses guide.
