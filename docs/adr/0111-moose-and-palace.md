@@ -1022,3 +1022,11 @@ The record's smaller pieces still open, built in this order (the maintainer, 202
   together in feature order) and adds them over the catalog's defaults or removes them
   by number, the physics added with them when missing. Both in the `physics` tool group;
   `tests/test_mcp_couplings_ports.py`.
+- **The element library** (decision 5, ADR 0082): `elements/moose.py` (Lagrange solids of
+  the mesh's order, first and second; the total Lagrangian kernels; temperature and
+  electric potential; 2D solids, shells and beams listed but not written) and
+  `elements/palace.py` (Nédélec edge elements of the `order` setting for waves and
+  magnetostatics, H1 for electrostatics; tetrahedra, first-order meshes benchmarked),
+  each ★ checked against its writer by `tests/test_elements.py` `TOKENS`; studies
+  `currents` and `waves` join the vocabulary; `docs/elements.md` and the reference
+  regenerated.

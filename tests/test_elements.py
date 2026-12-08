@@ -85,6 +85,8 @@ WRITTEN_BY = {
     "fenicsx": ("puzzle.adapters.fenicsx.study",),
     "pynite": ("puzzle.adapters.pynite.frame",),
     "opencourant": ("puzzle.adapters.opencourant.deck",),
+    "moose": ("puzzle.adapters.moose.inputfile",),
+    "palace": ("puzzle.adapters.palace.config",),
 }
 TOKENS = {
     "elmer": {
@@ -120,6 +122,20 @@ TOKENS = {
         "SHELL, Ishell 24 (QEPH)": ['"/SHELL"', "Ishell 24"],
         "SH3N": ['"/SH3N"'],
         "BEAM (type 3)": ['"/BEAM"'],
+    },
+    "moose": {
+        "LAGRANGE FIRST": ['"FIRST"', 'family="LAGRANGE"'],
+        "LAGRANGE SECOND": ['"SECOND"', 'family="LAGRANGE"'],
+        "Lagrangian kernels (new_system, TOTAL)": ["new_system=True", 'formulation="TOTAL"'],
+        "LAGRANGE (2D, planar or axisymmetric)": ["planar_formulation"],
+        "Shell (ADComputeIncrementalShellStrain)": ["ADComputeIncrementalShellStrain"],
+        "Beam (LineElementAction)": ["LineElement"],
+        "LAGRANGE (temperature)": ['type="HeatConduction"'],
+        "LAGRANGE (electric potential)": ['type="ADMatDiffusion"'],
+    },
+    "palace": {
+        "ND (Nédélec), order p": ['"Order"', '"Eigenmode"', '"Magnetostatic"'],
+        "H1 (Lagrange), order p": ['"Order"', '"Electrostatic"'],
     },
 }
 

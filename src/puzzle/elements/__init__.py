@@ -2,7 +2,8 @@
 for, which studies take it, and whether Puzzle writes it yet.
 
 One module per solver holds its rows (`calculix`, `code_aster`, `elmer`, `fenicsx`,
-`code_saturne`, `openfoam`, `pynite`), each citing its manual's section. `listing`
+`code_saturne`, `openfoam`, `pynite`, `opencourant`, `moose`, `palace`), each citing
+its manual's section. `listing`
 groups them by family and formulation, a solver's type in each row's column, for the
 docs (`docs/elements.md`), Help → Element library, `puzzle elements` and MCP
 `elements_list`. A test keeps the tables to the vocabularies below and every `written`
@@ -56,6 +57,8 @@ STUDIES = {
     "heat": "heat transfer",
     "electrostatics": "electrostatics",
     "magnetics": "magnetic fields",
+    "currents": "direct current",
+    "waves": "electromagnetic waves",
     "flow": "fluid flow",
 }
 SHAPES = ("tet4", "tet10", "hex8", "hex20", "hex27", "wedge6", "wedge15", "pyramid5",
@@ -70,6 +73,8 @@ SOLVERS = (
     "code_saturne",
     "openfoam",
     "opencourant",
+    "moose",
+    "palace",
 )
 
 
@@ -118,7 +123,8 @@ def query(solver: str | None = None, family: str | None = None, study: str | Non
 
 SOLVER_NAMES = {"calculix": "CalculiX", "code_aster": "Code_Aster", "elmer": "Elmer",
                 "fenicsx": "FEniCSx", "pynite": "PyNite", "code_saturne": "Code_Saturne",
-                "openfoam": "OpenFOAM", "opencourant": "OpenCourant"}  # fmt: skip
+                "openfoam": "OpenFOAM", "opencourant": "OpenCourant", "moose": "MOOSE",
+                "palace": "Palace"}  # fmt: skip
 
 
 LINEAR = {"tet4", "hex8", "wedge6", "pyramid5", "tri3", "quad4", "line2"}
