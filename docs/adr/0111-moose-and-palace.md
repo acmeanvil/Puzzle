@@ -1048,3 +1048,11 @@ The record's smaller pieces still open, built in this order (the maintainer, 202
   (the vector wave equation on Nédélec elements, boundaries, eigenmodes and Q, S and
   impedances through lumped, wave and Floquet ports, adaptive sweeps and pulses, elements
   per wavelength), each ending in its sources, linked from the analyses guide.
+- **The panel's tabs** (decision 6): `gui/modes_panel.py` in three tabs, each shown when
+  the run has it: Modes (frequency, Q, each lumped port's Q; a double-click shows that
+  mode in the view), S-parameters (|S| in dB and the phase against frequency on
+  `solution_panel.Plot`, the pairs ticked, all up to four, else the first excited
+  port's; ports named by their faces in Palace's numbering through `puzzle.ports`; the
+  table; Export Touchstone…) and Matrices (by terminal name, the electric potentials or
+  surface currents in order). It keeps the name Modes and matrices, not "RF results",
+  since it shows structural modes too. `tests/test_modes_panel.py`.

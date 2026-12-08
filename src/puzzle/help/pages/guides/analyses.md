@@ -55,8 +55,9 @@ mode, since each solve writes one mode's shape).
 
 In electromagnetic waves a modal step finds a resonator's **eigenmodes** on Palace: each
 mode's frequency and quality factor, and its electric field and magnetic flux density.
-Window → Modes and matrices lists each mode's frequency and quality factor (a
-structural run's frequencies too) and exports them.
+Window → Modes and matrices lists each mode's frequency and quality factor on its
+Modes tab (a structural run's frequencies too) and exports them; double-click a mode to
+show its field in the view.
 The modes are sought above the step's `lowest_frequency` (Hz); without one, above
 c / (2 D √(εr μr)), D the model's diagonal, which is below any closed cavity's first
 mode. A **Lumped port** in an eigenmode study is a resistor loading the modes (nothing is
@@ -128,8 +129,9 @@ it at 0 for the usual first mode.
 - A **frequency-domain** step sweeps the frequencies (as above; 1 to 10 GHz, 10 points
   when made) and gives each frequency's S-parameters, the input impedance each excited
   port sees, and the fields at about `frames` frequencies (default 20; 0 none). Window →
-  Modes and matrices shows |S| in dB and the phase per frequency, and Export
-  Touchstone… writes them as a `.s2p` (`.sNp`) file for a circuit simulator; so does
+  Modes and matrices' S-parameters tab plots |S| in dB and the phase against frequency
+  for the pairs you tick (ports named by their faces, "S21: port 2 (Line/Far) from port
+  1 (Line/Near)"), with the table beneath, and Export Touchstone… writes them as a `.s2p` (`.sNp`) file for a circuit simulator; so does
   Results → Export → Export…, format Touchstone. A Touchstone file needs every port excited.
   For a dense sweep (a filter's passband, a sharp resonance) set the study's Palace
   setting **Adaptive sweep tolerance** above 0 (1e-6, say): Palace then solves the full
