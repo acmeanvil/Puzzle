@@ -1059,3 +1059,8 @@ The record's smaller pieces still open, built in this order (the maintainer, 202
 - **A recipe for |S|** (decision 5): `clusters.RECIPES["s_parameters_db"]`, S-parameters
   in dB: |S| in dB with a −3 dB limit line on one Plot and the phase on another, from
   one sweep, in one batch (`tests/test_clusters.py`).
+- **CI's selection** (decision 5): `solvers.yml`'s `palace` job runs every Palace test
+  (ports, wave ports, Floquet ports, and the capacitor by `-k palace`), and its `moose` job
+  every file with a MOOSE case (contact, benchmarks and LE1, body loads, dynamics,
+  plasticity, large deflection, hyperelasticity): 24 Palace cases in all, 21 MOOSE cases
+  in the files added.
