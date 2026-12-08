@@ -35,6 +35,11 @@ induction heating are magnetic fields instead: the eddy-currents skill.)
   Benchmark: shorted parallel-plate lines, L = μ0 h l / w to 1.3e-10, no mutual
   (`tests/integration/test_palace_inductance.py`). Coils as bodies (`coil_current`,
   `stranded_coil`) are Elmer's and FEniCSx's: Palace refuses them.
+- `ports(component)` lists a component's ports by the number the S-parameters use
+  ("2-1": port 2 answering, port 1 excited; lumped, wave and Floquet ports together in
+  feature order), and adds (`add=[{"type": "lumped_port", "selection": "Line/End",
+  "values": {"excited": true, "R": 50}}]`, the catalog's defaults for the rest) or
+  removes (`remove=[2]`) them in one edit, adding the physics when it is missing.
 - Ports (ADR 0111 step 5): a `lumped_port` on a face from one conductor to the other,
   values `R` (ohm, default 50), `excited` (1 = driven at 1 W incident, 0 = only a
   load), and the direction across the face from conductor to conductor, `x`, `y`, `z`

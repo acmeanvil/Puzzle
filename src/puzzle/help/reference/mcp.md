@@ -107,6 +107,13 @@ Find where the parts of a component touch (ADR 0039), and the bodies of a part w
 
 Arguments: `angle`, `component`, `tolerance`.
 
+<!-- key: mcp:couplings -->
+### couplings
+
+A component's couplings (ADR 0111): physics solved together in one run. Lists every coupling: its key, what it does, the two physics it joins (the driving one first), whether the component holds it, the physics it would add, and the solvers that solve it together (none: only a transfer passes the field on). `add` and `remove` (coupling keys) change them in one edit, adding any physics a new one needs; at 'propose' a proposal. Heat and structure have two couplings, thermal_expansion and temperature_dependent_elasticity (MOOSE): either, or both.
+
+Arguments: `add`, `component`, `rationale`, `remove`.
+
 <!-- key: mcp:derived_result -->
 ### derived_result
 
@@ -460,6 +467,13 @@ Your plan for a longer task, shown to the user above the message box: `items` as
 
 Arguments: `from_advisor`, `items`.
 
+<!-- key: mcp:ports -->
+### ports
+
+A component's electromagnetic ports (ADR 0111), numbered as Palace and the S-parameters number them ('2-1': port 2 answering, port 1 excited): lumped, wave and Floquet ports together in feature order. Lists each port's number, kind, selection, excited and values. `add` a list of ports, each {type: lumped_port | wave_port | floquet_port, selection: 'Part/Face', values: {...}}: values over the catalog's defaults (lumped R ohm, excited, x/y/z the direction across the face; wave excited, mode, target_index, offset, x/y/z; Floquet excited, polarization, theta, phi, max_order), a bare number in the catalog's unit or {value, unit}. `remove` port numbers. One edit (the electromagnetic-waves physics added when missing); at 'propose' a proposal.
+
+Arguments: `add`, `component`, `rationale`, `remove`.
+
 <!-- key: mcp:preview -->
 ### preview
 
@@ -734,7 +748,7 @@ Load a group of tools by area (the built-in agent starts with a core set; readin
 - welds: welds: adding, modelled or line, results, fatigue
 - frames: frames of members, section tables, member design, seismic, combinations
 - mesh: mesh quality, element types, convergence, error estimates, adaptivity, mesh shoot-outs
-- physics: symmetry, magnetics and wavelength checks, explicit dynamics estimates, modes and matrices
+- physics: symmetry, magnetics and wavelength checks, explicit dynamics estimates, modes and matrices, couplings, electromagnetic ports
 - materials: checking materials, exporting the library
 - fields: imported fields: importing and checking them
 - results: more results: derived results, probes and paths, integrals, histories, exports, solver logs

@@ -2655,6 +2655,76 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         return {"run_id": record.run_id, "solver": record.solver, **summary(results)}
 
     @tool(
+        description="A component's couplings (ADR 0111): physics solved together in one "
+        "run. Lists every coupling: its key, what it does, the two physics it joins (the "
+        "driving one first), whether the component holds it, the physics it would add, and "
+        "the solvers that solve it together (none: only a transfer passes the field on). "
+        "`add` and `remove` (coupling keys) change them in one edit, adding any physics a "
+        "new one needs; at 'propose' a proposal. Heat and structure have two couplings, "
+        "thermal_expansion and temperature_dependent_elasticity (MOOSE): either, or both."
+    )
+    @guarded
+    def couplings(component: str, add: list[str] | None = None,
+                  remove: list[str] | None = None,
+                  rationale: str = "") -> dict[str, Any]:  # fmt: skip
+        from typing import get_args
+
+        from puzzle import couplings as cp
+        from puzzle.commands import resolve
+        from puzzle.model.schema import Component, Coupling
+
+        s = session()
+        comp = resolve(s.project, component, Component)
+        known = set(get_args(Coupling))
+        unknown = sorted((set(add or []) | set(remove or [])) - known)
+        if unknown:
+            raise PuzzleError(f"no coupling {', '.join(unknown)}; they are "
+                              f"{', '.join(sorted(known))}", code="invalid")  # fmt: skip
+        out: dict[str, Any] = {}
+        if add or remove:
+            chosen = [c for c in [*comp.couplings, *(add or [])] if c not in (remove or [])]
+            cmds = cp.commands(comp, list(dict.fromkeys(chosen)))
+            if cmds:
+                out["result"] = s.submit(cmds[0], actor, rationale=rationale).to_dict()
+                comp = resolve(s.project, component, Component)
+        out["couplings"] = [
+            {"name": o.name, "label": o.label, "what": o.text, "joins": list(o.joins),
+             "chosen": o.chosen, "missing_physics": o.missing, "solvers": o.solvers}
+            for o in cp.options(comp)
+        ]  # fmt: skip
+        return out
+
+    @tool(
+        description="A component's electromagnetic ports (ADR 0111), numbered as Palace "
+        "and the S-parameters number them ('2-1': port 2 answering, port 1 excited): "
+        "lumped, wave and Floquet ports together in feature order. Lists each port's "
+        "number, kind, selection, excited and values. `add` a list of ports, each "
+        "{type: lumped_port | wave_port | floquet_port, selection: 'Part/Face', values: "
+        "{...}}: values over the catalog's defaults (lumped R ohm, excited, x/y/z the "
+        "direction across the face; wave excited, mode, target_index, offset, x/y/z; "
+        "Floquet excited, polarization, theta, phi, max_order), a bare number in the "
+        "catalog's unit or {value, unit}. `remove` port numbers. One edit (the "
+        "electromagnetic-waves physics added when missing); at 'propose' a proposal."
+    )
+    @guarded
+    def ports(component: str, add: list[dict] | None = None,
+              remove: list[int] | None = None, rationale: str = "") -> dict[str, Any]:  # fmt: skip
+        from puzzle import ports as pt
+        from puzzle.commands import resolve
+        from puzzle.model.schema import Component
+
+        s = session()
+        comp = resolve(s.project, component, Component)
+        out: dict[str, Any] = {}
+        ops = pt.remove_ops(comp, list(remove or [])) + pt.add_ops(comp, list(add or []))
+        if ops:
+            command = {"command": "edit", "object": str(comp.id), "ops": ops}
+            out["result"] = s.submit(command, actor, rationale=rationale).to_dict()
+            comp = resolve(s.project, component, Component)
+        out["ports"] = pt.listed(comp)
+        return out
+
+    @tool(
         description="Thread forms (ADR 0076) for `contact_thread`: each form's key, name, "
         "standard, flank angles (load, other; degrees from the radial plane), taper "
         "(diameter per length) and how its size is given; with `form` iso or un, its "

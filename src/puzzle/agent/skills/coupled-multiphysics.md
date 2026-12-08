@@ -50,8 +50,11 @@ or a conductor heated by the current through it.
 
 ## Steps
 
-1. Add the physics to one component and the coupling to its `couplings` (an Edit of
-   the component), in one `submit` batch: `{"command": "edit", "object": "<component>",
+1. Add the coupling with `couplings(component, add=["joule_heating"])`: it lists every
+   coupling (what it does, the physics it joins, whether it is held, the solvers that
+   solve it together) and adds or removes them (`remove=[...]`) in one edit, with any
+   physics a new one needs. By hand it is an Edit of the component's `couplings`, in one
+   `submit` batch with the physics: `{"command": "edit", "object": "<component>",
    "ops": [{"op": "append", "path": "physics", "value": {"type": "electric_currents"}},
    {"op": "set", "path": "couplings", "value": ["thermal_expansion", "joule_heating"]}]}`
    (`set` replaces the whole list: keep the couplings already there). The user does the

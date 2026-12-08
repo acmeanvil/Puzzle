@@ -1009,3 +1009,16 @@ derivative in T, and the temperature doesn't depend on the displacements.
 the second socket's wire, and `tests/written_or_refused.py` the coupling cells.
 
 Decision 3's couplings are now all claimed on MOOSE.
+
+## Completing the record (2026-12-08)
+
+The record's smaller pieces still open, built in this order (the maintainer, 2026-12-08):
+
+- **MCP `couplings` and `ports`** (decision 5): `couplings(component, add, remove)` lists
+  every coupling (what it does, the physics it joins, held or not, the physics it would
+  add, the solvers that solve it together) and changes them in one edit through
+  `couplings.commands`; `ports(component, add, remove)` lists the electromagnetic ports
+  in the numbering the S-parameters use (`puzzle/ports.py`: lumped, wave and Floquet
+  together in feature order) and adds them over the catalog's defaults or removes them
+  by number, the physics added with them when missing. Both in the `physics` tool group;
+  `tests/test_mcp_couplings_ports.py`.
