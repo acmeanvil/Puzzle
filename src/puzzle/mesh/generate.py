@@ -93,11 +93,16 @@ def generate_mesh(
     verbose: bool = False,
     preview: bool = False,
     seeds: bool = False,
+    assembly_to: Path | None = None,
 ) -> MeshResult:
     """Mesh a component. Geometry sources resolve relative to the project `root`.
 
     `preview`: a quick, coarse first-order surface mesh only (no volume), for showing
     and picking the geometry before it is meshed for real.
+    `assembly_to`: no mesh; the component as assembled for meshing (parts placed, shared
+    faces fragmented once, named) written to that folder as `assembly.brep`, with
+    `volumes.json` (each volume's tag, groups, centre of mass and volume), for a solver
+    that tracks on the geometry itself (ADR 0112: OpenMC's DAGMC).
     """
     comp = project.get(component_id, Component)
     recipe = project.get(comp.mesh, MeshRecipe)
@@ -249,6 +254,11 @@ def generate_mesh(
         }
         anchors = _anchors(references, persistent)
         methods = {v: _method(faces, v) for v, faces in boundaries.items()}
+        if assembly_to is not None:
+            _write_assembly(Path(assembly_to))
+            empty = Mesh(node_ids=np.empty(0, np.int64), coords=np.empty((0, 3)))
+            return MeshResult(mesh=empty, path=out_dir, min_quality=1.0, warnings=warnings,
+                              names=names, boundaries=boundaries)  # fmt: skip
         if preview:
             size = max(r.size for r in references.values()) / 40
             gmsh.option.setNumber("Mesh.MeshSizeMax", size)
@@ -431,6 +441,25 @@ def generate_mesh(
         quality=quality,
         element_quality=element_quality,
     )
+
+
+def _write_assembly(folder: Path) -> None:
+    """The Gmsh model as it stands (assembled, fragmented, grouped): its B-rep, and each
+    volume's physical groups, centre of mass and volume (m), to find it again by position
+    in the B-rep re-read (tags may differ)."""
+    import json
+
+    folder.mkdir(parents=True, exist_ok=True)
+    gmsh.write(str(folder / "assembly.brep"))
+    volumes = []
+    for dim, tag in gmsh.model.getEntities(3):
+        groups = [gmsh.model.getPhysicalName(3, g)
+                  for g in gmsh.model.getPhysicalGroupsForEntity(dim, tag)]  # fmt: skip
+        volumes.append({"tag": tag, "groups": sorted(g for g in groups if g),
+                        "center": list(gmsh.model.occ.getCenterOfMass(dim, tag)),
+                        "volume": gmsh.model.occ.getMass(dim, tag)})  # fmt: skip
+    text = json.dumps({"units": "m", "volumes": volumes}, indent=1)
+    (folder / "volumes.json").write_text(text, encoding="utf-8")
 
 
 def _anchors(references, persistent) -> dict[tuple[str, str, str], list]:
