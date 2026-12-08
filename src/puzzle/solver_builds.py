@@ -509,6 +509,13 @@ class SolverRow:
     note: str = ""
 
 
+def image_hint(solver: str) -> str:
+    """How to get a missing solver whose image is built here (ADR 0111 decision 6)."""
+    from puzzle import solver_images
+
+    return solver_images.hint(solver)
+
+
 def solvers() -> list[SolverRow]:
     """Every installed adapter's solver and how a solve would run it here now."""
     from puzzle.adapters import SOLVER_NAMES, available_adapters
@@ -520,7 +527,7 @@ def solvers() -> list[SolverRow]:
         try:
             runtime = runtime_for(solver)
         except (SolverNotFound, ValueError) as exc:
-            rows.append(SolverRow(solver, name, "missing", str(exc)))
+            rows.append(SolverRow(solver, name, "missing", str(exc), image_hint(solver)))
             continue
         from puzzle.jobs.machine import WslRuntime
 
@@ -563,7 +570,8 @@ def solvers() -> list[SolverRow]:
         found = shutil.which(exe, path=runtime._path()) if exe else None
         if found is None:
             rows.append(SolverRow(solver, name, "missing",
-                                  f"'{exe}' not found, and no container image"))  # fmt: skip
+                                  f"'{exe}' not found, and no container image",
+                                  image_hint(solver)))  # fmt: skip
             continue
         note = ""
         if solver == "calculix":

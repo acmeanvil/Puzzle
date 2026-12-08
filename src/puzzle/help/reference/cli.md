@@ -775,7 +775,7 @@ view a result.
 
 the solvers here and how each runs (ADR 0068).
 
-`puzzle solvers [-h] [--build] [--repair ENV] [--setup] [--clear-wait] [--json]`
+`puzzle solvers [-h] [--build] [--repair ENV] [--setup] [--clear-wait] [--image SOLVER] [--json]`
 
 | Argument | What |
 | --- | --- |
@@ -783,6 +783,7 @@ the solvers here and how each runs (ADR 0068).
 | `--repair` | reinstall a solver environment of the installed app from its package list (calculix, fenicsx, ...) |
 | `--setup` | set up the solver environments the macOS installer leaves for first launch, now and here (the window does it by itself) |
 | `--clear-wait` | clear the PARDISO build's 24-hour wait after a failure, so it is tried the next time Puzzle opens (Settings > Advanced) |
+| `--image` | build a solver's image from Puzzle's source (containers/SOLVER: moose, palace, ...) with Docker or Podman (ADR 0111) |
 | `--json` |   |
 
 <!-- key: cli:split-parts -->

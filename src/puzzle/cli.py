@@ -738,6 +738,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--clear-wait", action="store_true",
                    help="clear the PARDISO build's 24-hour wait after a failure, so it is "
                    "tried the next time Puzzle opens (Settings > Advanced)")  # fmt: skip
+    p.add_argument("--image", metavar="SOLVER",
+                   help="build a solver's image from Puzzle's source (containers/SOLVER: "
+                   "moose, palace, ...) with Docker or Podman (ADR 0111)")  # fmt: skip
     p.add_argument("--json", action="store_true")
     p.set_defaults(handler=_solvers)
 
@@ -2372,6 +2375,14 @@ def _solvers(args) -> int:
         done = solver_setup.run(say=lambda line: print(line, flush=True))
         if done.state != "none":
             raise CliError(f"not every environment could be set up: {done.detail}")
+        return 0
+    if args.image:
+        from puzzle import solver_images
+
+        try:
+            solver_images.build(args.image, say=lambda line: print(line, flush=True))
+        except solver_images.ImageError as exc:
+            raise CliError(str(exc)) from None
         return 0
     if args.clear_wait:
         cleared = solver_builds.clear_wait()

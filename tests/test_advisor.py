@@ -54,6 +54,37 @@ def test_a_built_model_steps_along(tmp_path):
     assert next_step(advice).step == "run" and next_step(advice).action == "run"
 
 
+def test_currents_and_waves_need_their_sources(tmp_path):
+    """ADR 0111: a current needs a potential and a ground; a sweep or a pulse needs a port
+    that is excited (one at excited = 0 drives nothing), eigenmodes nothing."""
+    pytest.importorskip("OCP")
+    from conftest_geometry import bar_project, write_bar_step
+
+    from puzzle.model.schema import Physics, Quantity, SolveStep, Study
+
+    currents = Physics(type="electric_currents", features=[
+        Feature(type="electric_potential", selection="Bar/Tip")])  # fmt: skip
+    project, comp = bar_project(write_bar_step(tmp_path / "bar.step"), [currents])
+    step = next_step(advise(project, component=comp))
+    assert step.step == "conditions" and step.action == "add_feature:0:ground"
+
+    port = Feature(type="lumped_port", selection="Bar/Tip",
+                   values={"excited": Quantity(value=0.0)})  # fmt: skip
+    waves = Physics(type="electromagnetic_waves", features=[port])
+    project, comp = bar_project(write_bar_step(tmp_path / "bar2.step"), [waves])
+    study = Study(name="Sweep", component=comp.id, solver="palace",
+                  steps=[SolveStep(type="frequency_domain")])  # fmt: skip
+    project.add(study)
+    advice = {a.step: a for a in advise(project, component=comp, study=study)}
+    assert advice["conditions"].state == "needed"
+    assert advice["conditions"].detail == "Needs an excited port."
+    port.values["excited"] = Quantity(value=1.0)
+    assert _states(advise(project, component=comp, study=study))["conditions"] == "done"
+    port.values["excited"] = Quantity(value=0.0)
+    study.steps = [SolveStep(type="modal")]  # a port in an eigenmode study is a load
+    assert _states(advise(project, component=comp, study=study))["conditions"] == "done"
+
+
 def test_a_study_with_problems_names_them(tmp_path):
     """A project problem on the study is the study step's reason (it read `p.path`, which
     `Problem` hasn't got, and the Advisor failed on every refresh)."""

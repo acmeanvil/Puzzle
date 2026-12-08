@@ -174,9 +174,14 @@ environment, in its container image, or missing. From the same page:
   old folder restored if that fails.
 - **Turn on WSL…** (Windows): solvers with no Windows build run in a Linux distribution
   of Puzzle's own, made from the solver's image.
+- **Build a solver's image…**: MOOSE's and Palace's images (and the others under
+  `containers/`) aren't published yet, so a missing one says how to get it: build its
+  image with Docker or Podman from Puzzle's source (an hour or more for Palace), or
+  point `PUZZLE_MOOSE_PATH` or `PUZZLE_PALACE_PATH` at your own build's programs. The
+  installed app carries no recipes, so the button builds from a source checkout only.
 
 `puzzle solvers` prints the same list in a terminal, `puzzle solvers --build` builds
-CalculiX with PARDISO.
+CalculiX with PARDISO, and `puzzle solvers --image moose` builds MOOSE's image.
 
 ### After installing on a Mac
 

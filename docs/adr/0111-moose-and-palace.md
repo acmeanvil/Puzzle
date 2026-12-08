@@ -1064,3 +1064,13 @@ The record's smaller pieces still open, built in this order (the maintainer, 202
   every file with a MOOSE case (contact, benchmarks and LE1, body loads, dynamics,
   plasticity, large deflection, hyperelasticity): 24 Palace cases in all, 21 MOOSE cases
   in the files added.
+- **The Advisor's needs** (decision 5): `electric_currents` needs a potential and a
+  ground; `electromagnetic_waves` in a sweep or a pulse needs an excited port (a port at
+  excited = 0 counts for nothing, `advisor._present`), eigenmodes nothing; Palace's
+  surface current is a magnetostatic source beside coils. `tests/test_advisor.py`.
+- **Settings > Solvers' Build** (decision 6): the images aren't published, so Pull applies
+  to OpenCourant alone. `puzzle/solver_images.py`: a missing solver whose image is built
+  here says how in its row (`hint`: build it, or `PUZZLE_MOOSE_PATH`/`PUZZLE_PALACE_PATH`;
+  in an installed app, which ships no `containers/`, from Puzzle's source), and Build a
+  solver's image… (or `puzzle solvers --image moose`) runs the engine that answers on
+  `containers/<solver>`, tagged as solves look for it. `tests/test_solver_images.py`.

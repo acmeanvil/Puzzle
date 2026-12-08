@@ -67,6 +67,8 @@ TEXT = {
     ),
 }
 
+PORTS = ("lumped_port", "wave_port", "floquet_port")  # ADR 0111, as `post.symbols.PORTS`
+
 # What each physics needs before a solve, as (what, feature types that give it,
 # the feature to suggest, step types it applies to (empty: all)).
 NEEDS = {
@@ -96,9 +98,33 @@ NEEDS = {
         ("a potential", ("electric_potential",), "electric_potential", ()),
         ("a ground", ("ground",), "ground", ()),
     ],
-    "magnetic_fields": [("a coil", ("coil_current", "stranded_coil"), "coil_current", ())],
+    # Palace's magnetostatics is driven by surface currents (ADR 0111)
+    "magnetic_fields": [("a coil", ("coil_current", "stranded_coil", "surface_current"),
+                         "coil_current", ())],
     "custom_pde": [("a Dirichlet condition", ("dirichlet",), "dirichlet", ())],
+    # ADR 0111: a current needs a potential to flow from and a ground to flow to
+    "electric_currents": [
+        ("a potential", ("electric_potential",), "electric_potential", ()),
+        ("a ground", ("ground",), "ground", ()),
+    ],
+    # ADR 0111: eigenmodes need no source; a sweep or a pulse needs a port that is
+    # excited (counted by `_present`, since a port with excited = 0 drives nothing)
+    "electromagnetic_waves": [
+        ("an excited port", PORTS, "lumped_port", ("frequency_domain", "transient")),
+    ],
 }  # fmt: skip
+
+
+def _present(physics) -> set[str]:
+    """The feature types a physics holds, ports only when excited."""
+    out = set()
+    for f in physics.features:
+        if f.type in PORTS:
+            excited = f.values.get("excited")
+            if not (excited and excited.value):
+                continue
+        out.add(f.type)
+    return out
 
 
 @dataclass
@@ -223,7 +249,7 @@ def advise(
     kinds = {s.type for s in study.solve_steps()} if study else set()
     missing = []
     for i, ph in enumerate(component.physics):
-        present = {f.type for f in ph.features}
+        present = _present(ph)
         for what, types, suggest, steps in NEEDS.get(ph.type, []):
             if steps and kinds and not (kinds & set(steps)):
                 continue  # not needed by this study's steps (a free modal study: no support)

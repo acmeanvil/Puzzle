@@ -32,7 +32,17 @@ STATE = {
     "unavailable": "Not available here",
 }
 # What the threads leave for the panel: the rows, PARDISO's status, the build's last line.
-_STATE: dict = {"rows": None, "pardiso": None, "line": "", "building": False, "looking": False}
+# "image": the solver whose image is being built (ADR 0111); "image_said": its last line
+# stays shown after.
+_STATE: dict = {
+    "rows": None,
+    "pardiso": None,
+    "line": "",
+    "building": False,
+    "looking": False,
+    "image": None,
+    "image_said": False,
+}
 _LOCK = threading.Lock()
 
 
@@ -82,6 +92,11 @@ class SolversPanel(QWidget):
         self.repair.setToolTip("Reinstall one of the installed app's solver environments "
                                "from its package list (downloads its packages again)")  # fmt: skip
         self.repair.clicked.connect(self._repair)
+        self.image = QPushButton("Build a solver's image…")
+        self.image.setToolTip("Build MOOSE's, Palace's or another solver's image from "
+                              "Puzzle's source with Docker or Podman (ADR 0111; can take "
+                              "an hour)")  # fmt: skip
+        self.image.clicked.connect(lambda: self._build_image())
         self.wsl = QPushButton("Turn on WSL…")
         self.wsl.setToolTip(
             "Puzzle's Linux machine (ADR 0068) runs solvers in WSL 2: turn "
@@ -92,6 +107,7 @@ class SolversPanel(QWidget):
         row = QHBoxLayout()
         row.addWidget(self.build)
         row.addWidget(self.repair)
+        row.addWidget(self.image)
         row.addWidget(self.wsl)
         row.addStretch()
         layout = QVBoxLayout(self)
@@ -192,6 +208,46 @@ class SolversPanel(QWidget):
         self._show()
         return True
 
+    def _build_image(self, solver: str | None = None) -> bool:
+        """Pick a solver whose image is built from `containers/` and build it on a thread
+        (`puzzle.solver_images`); the list is read again when it ends."""
+        from puzzle import solver_images
+        from puzzle.adapters import SOLVER_NAMES
+
+        if _STATE["image"]:
+            return False
+        names = solver_images.buildable()
+        if solver is None:
+            from PySide6.QtWidgets import QInputDialog
+
+            missing = {r.solver for r in _STATE["rows"] or [] if r.how == "missing"}
+            names.sort(key=lambda s: s not in missing)  # the missing ones first
+            shown = [SOLVER_NAMES.get(s, s) for s in names]
+            picked, ok = QInputDialog.getItem(self, "Build a solver's image", "Solver",
+                                              shown, 0, False)  # fmt: skip
+            if not ok:
+                return False
+            solver = names[shown.index(picked)]
+
+        def work() -> None:
+            def say(line: str) -> None:
+                _STATE["line"] = line
+
+            try:
+                solver_images.build(solver, say=say)
+            except solver_images.ImageError as exc:
+                _STATE["line"] = str(exc)
+            _STATE["image"] = None
+            _STATE["image_said"] = True
+            _STATE["rows"] = None
+
+        _STATE["image"] = solver
+        _STATE["image_said"] = False
+        _STATE["line"] = f"building the image of {SOLVER_NAMES.get(solver, solver)}…"
+        threading.Thread(target=work, name="solver-image", daemon=True).start()
+        self._show()
+        return True
+
     def _show_setup(self) -> None:
         """The first-launch set-up of the solver environments (macOS,
         `puzzle.solver_setup`): how far it is, and the list read again as each is ready."""
@@ -243,7 +299,9 @@ class SolversPanel(QWidget):
         self.pardiso.setText(STATE[state] + (f": {detail}" if detail and state != "built" else ""))
         line = _STATE["line"]
         self.line.setText(line if building() or state == "failed" or "repair" in line.lower()
-                          or "reinstall" in line else "")  # fmt: skip
+                          or "reinstall" in line or _STATE["image"] or _STATE["image_said"]
+                          else "")  # fmt: skip
+        self.image.setEnabled(not _STATE["image"])
         self._show_setup()
         self.build.setEnabled(state in ("ready", "failed", "built"))
         self.build.setText("Build it again" if state == "built" else
