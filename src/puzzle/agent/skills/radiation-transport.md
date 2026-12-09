@@ -1,0 +1,75 @@
+---
+name: radiation-transport
+description: OpenMC: neutron and photon transport on the CAD geometry; point and volume sources, fixed source or k-eigenvalue; heating and flux with their errors, k_eff (ADR 0112)
+adr: 0112
+---
+Read this before a study that transports neutrons (and the photons they make): nuclear
+heating in a shield or a fusion first wall, the flux through a structure, or whether an
+assembly of fissile material is critical. The physics is `radiation_transport`, solved by
+OpenMC (solver `openmc`). Read the nuclear-data skill too: every material needs a
+composition and a density, and the study a library.
+
+## What runs today
+
+- **Fixed source** (a `stationary` step): `point_source` on a vertex or `volume_source`
+  on a body. Values: `spectrum` (a number, by name in the GUI: 0 monoenergetic at `E`,
+  1 D-T fusion and 2 D-D fusion broadened at the ion temperature `kT`, 3 Watt U-235
+  fission, 4 Maxwell at `kT`), `E` (MeV), `kT` (keV), `strength` (particles per second;
+  a volume source's for the whole body). The catalog's default is D-T at 1e18 n/s.
+  Several sources share the histories by their strengths.
+- **k-eigenvalue** (an `eigenvalue` step): `power` (W) scales the heating and flux to
+  that power; 0 leaves them per source neutron. No source is needed (fission starts it
+  in the fissionable bodies); one given is the first guess.
+- **Geometry**: OpenMC tracks on the bodies themselves, faceted (DAGMC): the run reports
+  each body's faceted volume against the CAD's (`openmc.json`). Outer faces are vacuum:
+  particles leaving never come back. `vacuum_boundary` says so on faces; a
+  `reflective_boundary` is refused (not written yet). Every body needs a material.
+  A point source sits on a vertex, so on a face: Puzzle moves it a few micrometres into
+  the body (DAGMC loses particles started on a surface); half its particles leave at
+  once if it is on the outside.
+- **Results**, on the tetrahedral mesh's elements: `nuclear_heating` (W/m³, all
+  particles: photons give theirs to electrons and positrons), `neutron_flux` (1/(m²·s)),
+  each with `<name>_rel_error` (standard deviation over mean; 1 where nothing scored);
+  `k_eff` and `k_eff_std_dev` from an eigenvalue step. Only tetrahedra: a hexahedral
+  mesh is refused.
+- **Library**: `Study.nuclear_data` (`{"library": "fendl-3.2c", "fill": "tendl-2025"}`);
+  unset, FENDL-3.2c with a fusion source, ENDF/B-VII.1 otherwise. Every element and
+  nuclide is checked against it before the run (`nuclear_data_missing` names what is
+  missing). Its checksum is in the run's key: reinstalling it makes the run stale.
+- **Settings** (`solver_settings_set(study, solvers={"openmc": {...}})`): `particles`
+  (per batch, default 100000), `batches` (20), `inactive` (eigenvalue only, 5; fewer than
+  the batches), `seed`, `photon_transport` (true; false deposits photon energy where the
+  photon is born: faster, wrong in thin or light parts), `facet_angle` (degrees, 1).
+
+## Steps
+
+1. Materials: `material_check` and `nuclear_data(library=..., material=...)` for each
+   body's material: a composition, a density, every element in the library.
+2. `submit` the physics `radiation_transport` with its sources on the component, a
+   study with solver `openmc` and one step (`stationary` or `eigenvalue`), and the
+   study's `nuclear_data` when the default isn't the right library.
+3. `check_study`, then `submit(command={"command": "run_study", "study": "<name>"})`.
+4. Read the result with its error: `result_stats` on `nuclear_heating` and
+   `nuclear_heating_rel_error` over the selection you care about; `result_total` of
+   `nuclear_heating` over a body is its power (W). For k, `k_eff` ± `k_eff_std_dev`.
+5. Too noisy? Report what fraction of the selection is above 10 % relative error; the
+   error falls as 1/sqrt(histories): four times the particles halves it.
+
+## Benchmarks
+
+`tests/integration/test_openmc_benchmarks.py`: the uncollided flux from a thermal point
+source in a B-10 absorber, track length per shell within 0.9 % of S e^(-Σr)/(4πr²);
+Godiva (ICSBEP HEU-MET-FAST-001) k_eff 0.99999 ± 0.00046 on ENDF/B-VII.1 and 0.99888 ±
+0.00049 on ENDF/B-VIII.0 against 1.0000 ± 0.0010.
+
+## Mistakes
+
+- Reading a peak without its error: on fine meshes most elements are noisy while the
+  body's total is good to a fraction of a percent; quote totals and errors.
+- A fusion study on ENDF/B or a fission one on FENDL: the defaults are right unless
+  the user asks.
+- Photon transport off for heating in steel or anything thin: the photons carry much
+  of the heat away from where they are born.
+- Too few inactive batches in an eigenvalue run: the fission source must settle first.
+- A point source meant to be in empty space: it must be a vertex of a body; model the
+  space around (air or a void material) and put the source on a vertex there.

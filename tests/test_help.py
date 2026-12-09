@@ -18,7 +18,7 @@ LINK = re.compile(r"\]\((help:[^)\s]+)\)")
 # twin of test_agent_skills.WITH_SKILLS (ADR 0083 decision 3).
 WITH_HELP = {
     "0111",  # MOOSE and Palace: the analyses guide
-    "0112",  # radiation transport: the radiation-transport guide (step 1: nuclear data)
+    "0112",  # radiation transport: the radiation-transport guide (nuclear data; OpenMC studies)
     "0090",  # package 11: New analysis (UX-3)
     "0005",
     "0011",

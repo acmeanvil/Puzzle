@@ -3,7 +3,7 @@ title: Radiation transport
 section: guide
 order: 99
 keys: topic:radiation transport, topic:nuclear data, topic:composition
-summary: Nuclear data libraries for neutron and photon transport (FENDL, TENDL, ENDF/B, IRDFF), installing and checking them, and what materials need: a composition and a density.
+summary: Neutron and photon transport on OpenMC (sources, fixed source or k-eigenvalue, heating and flux with their errors, k_eff), the nuclear data libraries it reads (FENDL, TENDL, ENDF/B, IRDFF), and what materials need: a composition and a density.
 adrs: 0112
 ---
 
@@ -81,3 +81,40 @@ An agent reads the libraries and checks a material against one with
 [nuclear_data](help:mcp:nuclear_data): which of its elements a library has, by which
 nuclides (FENDL has carbon as C-12 and C-13; ENDF/B-VII.1 as natural carbon), and what is
 missing.
+
+## A transport study
+
+Add the physics **Radiation transport** to a component and a study solved by **OpenMC**
+with one step:
+
+- **Fixed source** (a static step): a **Point source** on a vertex or a **Volume
+  source** on a body, each with a spectrum (monoenergetic at E; D-T or D-D fusion,
+  broadened at the plasma's ion temperature kT; Watt fission; Maxwell at kT) and a
+  strength in particles per second. Results are at that rate.
+- **Eigenvalue** (k-eigenvalue): fission keeps the neutrons going; the step's **power**
+  (W) scales the heating and flux, 0 leaves them per source neutron. No source is needed.
+
+OpenMC tracks particles through the bodies themselves, their faces faceted into
+triangles (the solver setting *Facet angle*, 1° by default; the run reports each body's
+faceted volume against the CAD's), and tallies on the tetrahedral mesh. Every body needs
+a material with a composition. The outside is vacuum: a particle that leaves never comes
+back (*Vacuum boundary* on faces says so; a reflective boundary is not written yet). A
+point source is a vertex, so it sits on a face; Puzzle moves it a few micrometres into
+the body.
+
+The study's **nuclear data** is a library by name: FENDL-3.2c for a fusion source,
+ENDF/B-VII.1 otherwise, unless you choose (and a fill for what the library lacks).
+Before a run, Puzzle checks the library has every element and nuclide of every material.
+
+**Results**: *Nuclear heating* (W/m³) and *Neutron flux* (1/(m²·s)) on each element, each
+with its *relative error*, and *k_eff* with its standard deviation. A Monte Carlo result
+is an estimate: on a fine mesh most elements may be 10 % or more uncertain while a body's
+total is good to a fraction of a percent. Quote totals and errors, and run four times the
+particles to halve an error. With photons followed (the default), the heat they carry is
+deposited where they stop; without, where they are made.
+
+**Settings** (Settings for the study's solver): particles per batch (100 000), batches
+(20), inactive batches for an eigenvalue run (5), seed, follow photons, facet angle.
+
+OpenMC runs from Puzzle's image (Docker or Podman), the library read where it is
+installed. How the answers were checked: [Radiation transport](help:verification/radiation-transport).

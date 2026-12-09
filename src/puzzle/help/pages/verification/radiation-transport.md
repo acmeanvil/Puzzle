@@ -1,0 +1,39 @@
+---
+title: Radiation transport
+section: verification
+order: 90
+keys: verification:radiation transport
+summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, and Godiva's k_eff on two libraries against the ICSBEP benchmark.
+adrs: 0112
+---
+
+Radiation transport runs on OpenMC, tracking on the bodies themselves (faceted for
+DAGMC) and tallying on Puzzle's tetrahedra. Monte Carlo answers carry their own
+statistical error, so each check allows for it as well as a fixed tolerance.
+
+| Benchmark | Reference | Library | Test tolerance | Measured |
+| --- | --- | --- | --- | --- |
+| Thermal point source at a corner of a B-10 absorber | S e^(−Σr)/(4πr²), track length per shell | ENDF/B-VII.1 | 1 % + 3σ per shell | −0.02 %, −0.28 %, +0.87 %, +0.06 % (σ 0.2–0.4 %) |
+| Godiva, HEU-MET-FAST-001 | k_eff 1.0000 ± 0.0010 (ICSBEP) | ENDF/B-VII.1 | 3σ, the benchmark's and the run's | 0.99999 ± 0.00046 |
+| Godiva | the same | ENDF/B-VIII.0 | the same | 0.99888 ± 0.00049 |
+
+**The absorber.** A 4 cm cube of boron-10 thinned to 2.16 kg/m³ (Σ about 0.5 /cm), a
+0.0253 eV point source of 10¹² n/s at a corner. B-10 absorbs some 3840 b at that energy
+against about 2 b of scattering, so the flux is the uncollided one to about 5e-4, and in
+a convex body in vacuum nothing comes back. Absorption goes as 1/v, so the nuclei's
+thermal motion leaves the rate unchanged and Σ is N σ at 2200 m/s. The flux times each
+element's volume, summed over the elements in a shell about the source (0.5–1, 1–1.5,
+1.5–2, 2–3 cm), is set against the closed form integrated over the same elements. That
+checks the source's place, its strength, the per-volume and cm-to-m conversions, and the
+exponential's Σ from shell to shell. Element by element, the collision estimator's own
+error estimates are too noisy at a few counts to weigh a fit, so the shells are summed.
+
+**Godiva.** A bare sphere of highly enriched uranium, radius 8.7407 cm, with the
+benchmark's atom densities, faceted at 1° (volume within 1e-4). 2.0 million active
+histories on each library; the two differ by 112 ± 67 pcm.
+
+`tests/integration/test_openmc_benchmarks.py`. `tests/integration/test_openmc.py` checks
+the plumbing: a steel block's heating summed over the mesh equals OpenMC's own total
+for the body, and integrated it equals the body's power. Both skip without OpenMC's
+image or the libraries (`PUZZLE_NUCLEAR_DATA` names where they are). See
+[Radiation transport](help:guides/radiation-transport).

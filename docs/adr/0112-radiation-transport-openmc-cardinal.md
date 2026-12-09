@@ -141,6 +141,45 @@ ENDF/B-VIII.0's).
 | Route A against route B, 1e7 histories each, independent seeds, each run's own σ | totals 0.23 % apart; per element z mean 0.008, std 1.015, 95.3 % within 2σ and 99.74 % within 3σ (Gaussian 95.5, 99.73) |
 | conda-forge OpenMC 0.16.0 (linux-64), MOAB mesh tally | Puzzle's Exodus → legacy VTK → `mbconvert` → `.h5m`; mesh = block tally to 7e−14; 2,017.9 W against 2,018.9 W from libMesh on 0.15.3 |
 
+## Step 2 results (2026-12-08)
+
+Route A in Puzzle: the model (`radiation_transport`, point and volume sources, the
+`eigenvalue` step, `Study.nuclear_data`), B-rep to DAGMC (`mesh/dagmc.py`), and the
+`openmc` adapter, run from Puzzle's image everywhere (the maintainer's choice: DAGMC needs
+pymoab, the mesh tally libMesh). What building it found, beyond step 0:
+
+- **OpenMC 0.15.3's libMesh tally takes linear tetrahedra only, and no unused nodes**: on
+  a tet10 mesh it scored nothing; with the corner nodes as tet4 but the mid-side nodes
+  left in the Exodus file it read every element flat. The tally mesh is each
+  tetrahedron by its four corners, nodes renumbered from 1; a curved tet10's bin is its
+  straight-sided tet, whose volume OpenMC divides by. Other volume elements are refused.
+- **OpenMC multiplies fixed-source tallies by the sources' summed strength**: the job
+  passes each source's share and applies the rate itself.
+- **A point source is a vertex, so on a face**, where DAGMC loses the particles it
+  starts heading out ("no intersection found", the run stopped at its lost-particle
+  limit). It is moved 1e-5 of the model's size (at least 1 µm) into a body it touches,
+  checked inside by winding number; those particles leave at once, as they would have.
+- The fixed-source benchmark the record named (an absorbing sphere's uncollided flux)
+  is made in continuous energy: boron-10 at 0.0253 eV absorbs about 2000 times more than
+  it scatters, and its 1/v absorption is unchanged by thermal motion. A point source sits
+  at a cube's corner (a vertex: the source must be one), and the track length per shell
+  of elements is compared, since element by element the collision estimator's own error
+  estimates were too noisy at few counts to weigh a fit (they biased it by 3 to 10 %).
+- The library's installed checksum is in every radiation-transport study's run key
+  (`nuclear_data.choice.run_key`); no other study's key changed.
+
+| Benchmark (`tests/integration/test_openmc_benchmarks.py`) | Reference | Measured |
+| --- | --- | --- |
+| B-10 absorber, 0.0253 eV point source at a corner, track length per shell 0.5–3 cm | S e^(−Σr)/(4πr²), Σ = N σ(2200 m/s), ENDF/B-VII.1 | −0.02 %, −0.28 %, +0.87 %, +0.06 % (σ 0.2–0.4 %) |
+| Godiva (HEU-MET-FAST-001), 2.0e6 active histories | 1.0000 ± 0.0010 | ENDF/B-VII.1 0.99999 ± 0.00046; ENDF/B-VIII.0 0.99888 ± 0.00049 |
+
+Plumbing (`tests/integration/test_openmc.py`): a steel block's heating summed over the
+mesh equal to OpenMC's own total for the body (the same collision estimates), and the
+W/m³ integrated equal to its power. Not done in step 2: a reflective boundary, the
+heating energy balance and route A against step 0's Cardinal block (both need a source
+off the geometry or the leakage tallied), and the native route (MOAB's HDF5 written by
+Puzzle).
+
 ## Decision
 
 ### 1. Two routes, one physics

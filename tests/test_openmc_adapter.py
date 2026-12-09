@@ -92,7 +92,9 @@ def test_a_fixed_source_run_is_written(tmp_path, library):
     assert sum(shares.values()) == pytest.approx(1.0) and shares["Fe"] > 0.98
     assert {c[0] for c in steel["components"]} == {"element"}
     point, volume = spec["sources"]
-    assert point["kind"] == "point" and point["at"] == pytest.approx([0, 0, 0], abs=1e-9)
+    # The corner, moved a micrometre into the bar: DAGMC loses particles started on a face
+    assert point["kind"] == "point" and point["at"] == pytest.approx([0, 0, 0], abs=1e-3)
+    assert min(point["at"]) > 0 and 0 < point["moved_cm"] < 1e-3
     assert point["spectrum"] == "monoenergetic" and point["E_eV"] == pytest.approx(14.1e6)
     assert point["strength"] == 3e14
     assert volume["kind"] == "volume" and volume["spectrum"] == "dt"

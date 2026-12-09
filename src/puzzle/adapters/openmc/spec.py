@@ -141,6 +141,55 @@ def _bounds(facets, ids: list[int]) -> list[list[float]]:
     return [points.min(axis=0).tolist(), points.max(axis=0).tolist()]
 
 
+def winding(p: np.ndarray, facets, vid: int) -> float:
+    """The faceted volume `vid`'s solid angle seen from `p` (cm) over 4 pi: 1 inside, 0
+    outside (Van Oosterom and Strackee's triangle formula, faces turned outward)."""
+    total = 0.0
+    for s, tri in facets.surfaces.items():
+        forward, reverse = facets.senses[s]
+        if vid not in (forward, reverse):
+            continue
+        t = tri if forward == vid else tri[:, ::-1]
+        a, b, c = (facets.vertices[t[:, k]] * M_TO_CM - p for k in range(3))
+        la, lb, lc = (np.linalg.norm(x, axis=1) for x in (a, b, c))
+        det = np.einsum("ij,ij->i", a, np.cross(b, c))
+        den = (la * lb * lc + np.einsum("ij,ij->i", a, b) * lc
+               + np.einsum("ij,ij->i", a, c) * lb + np.einsum("ij,ij->i", b, c) * la)  # fmt: skip
+        total += float(np.sum(2 * np.arctan2(det, den)))
+    return total / (4 * np.pi)
+
+
+def inside(point: np.ndarray, facets, words: str) -> tuple[np.ndarray, float]:
+    """`point` (cm) moved just inside a volume it touches, and how far (cm). A point
+    source sits on a vertex, so on the geometry's boundary, where DAGMC loses the
+    particles it starts heading out (step 2: "no intersection found"); a few micrometres
+    in, those leave at once as they would have. Each volume whose facets meet the point
+    is tried, along the directions to its nearby facet vertices' mean and to its centre,
+    until one lands inside it (winding number)."""
+    span = float(np.ptp(facets.vertices, axis=0).max()) * M_TO_CM
+    step = max(1e-4, 1e-5 * span)
+    verts = facets.vertices * M_TO_CM
+    near = np.linalg.norm(verts - point, axis=1) < 1e-7 * max(span, 1.0)
+    for vid in facets.volumes:
+        rows = [t for s, t in facets.surfaces.items() if vid in facets.senses[s]]
+        tri = np.concatenate(rows)
+        touching = tri[near[tri].any(axis=1)]
+        if len(touching) == 0:
+            continue
+        fan = verts[np.unique(touching)].mean(axis=0) - point
+        centre = verts[np.unique(tri)].mean(axis=0) - point
+        for d in (fan, centre):
+            if np.linalg.norm(d) == 0:
+                continue
+            p = point + step * d / np.linalg.norm(d)
+            if winding(p, facets, vid) > 0.5:
+                return p, step
+    if any(winding(point, facets, vid) > 0.5 for vid in facets.volumes):
+        return point, 0.0  # inside already (not on a facet vertex)
+    raise InputError(f"{words}: the point is in none of the bodies OpenMC tracks through",
+                     code="invalid")  # fmt: skip
+
+
 def _source(f, mesh: Mesh, facets) -> dict:
     words = f"the {f.type.replace('_', ' ')} on {f.selection}"
     if f.amplitude is not None or f.axes is not None:
@@ -161,7 +210,8 @@ def _source(f, mesh: Mesh, facets) -> dict:
         if group is None or len(group.node_ids) != 1:
             raise InputError(f"{words}: the selection must be one point", code="invalid")
         xyz = mesh.node_coords(group.node_ids)[0] * M_TO_CM
-        return {"kind": "point", "at": xyz.tolist(), **entry}
+        at, moved = inside(xyz, facets, words)
+        return {"kind": "point", "at": at.tolist(), "moved_cm": moved, **entry}
     ids = [v.id for v in facets.volumes.values() if f.selection in v.groups]
     if not ids:
         raise InputError(f"{words}: no body in the geometry is in that selection", code="invalid")
