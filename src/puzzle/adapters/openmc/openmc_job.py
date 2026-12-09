@@ -1,0 +1,244 @@
+"""An OpenMC run from Puzzle's files (ADR 0112 step 2), in OpenMC's own Python without
+Puzzle: `spec.py` copies this file into the run folder beside `spec.json`.
+
+    python openmc_job.py spec.json
+
+1. DAGMC: MOAB writes `dagmc/dagmc.h5m` from Puzzle's facets (`dagmc_h5m_job.py`, copied
+   beside this), each volume a material `v<id>`; DAGMC's check_watertight must pass.
+2. The model: materials from compositions (elements expanded on the library actually
+   read), the DAGMC universe in a vacuum box round it and the sources, the nuclear data
+   from the library (and its fill: an index of both, the library first).
+3. Tallies: heating (all particles: photons pass theirs to electrons and positrons) and
+   neutron flux on Puzzle's own mesh (libMesh reading `tally_mesh.e`, collision
+   estimator), and the heating in each volume.
+4. `results.npz`: each mesh element's centroid (cm), volume (cm³), heating (eV) and flux
+   (cm) per source particle with their standard deviations, each volume's heating, and
+   k_eff; `openmc.json`: what ran (versions, libraries and their checksums, facets) and
+   the normalisation, which `output.py` applies.
+Prints "RESULT {json}" last.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+EV = 1.602176634e-19  # J
+
+
+def cross_sections(spec, work):
+    """The library's index (this machine's path, else the container's mount); with a fill,
+    an index of both in `work`, the library's entries first and the fill's for the rest."""
+    import openmc.data
+
+    paths = []
+    for lib in spec["libraries"]:
+        for p in (lib["host"], lib["container"]):
+            if Path(p).is_file():
+                paths.append(Path(p))
+                break
+        else:
+            raise SystemExit(f"ERROR: nuclear data {lib['id']} not found at {lib['container']} "
+                             "(not mounted into the run?)")  # fmt: skip
+    if len(paths) == 1:
+        return paths[0]
+    merged = openmc.data.DataLibrary()
+    seen = set()
+    for path in paths:
+        lib = openmc.data.DataLibrary.from_xml(path)
+        for entry in lib.libraries:
+            key = (entry["type"], tuple(entry["materials"]))
+            if entry["type"] == "neutron" and set(entry["materials"]) & seen:
+                continue
+            if key in seen:
+                continue
+            seen.add(key)
+            seen.update(entry["materials"] if entry["type"] == "neutron" else ())
+            merged.libraries.append(dict(entry, path=str(Path(entry["path"]).resolve())))
+    out = work / "cross_sections.xml"
+    merged.export_to_xml(out)
+    return out
+
+
+def material(name, m):
+    import openmc
+
+    mat = openmc.Material(name=name)
+    kind = "wo" if m["basis"] == "weight" else "ao"
+    target = m.get("enrichment_target") or "U235"
+    symbol = target.rstrip("0123456789")
+    for what, comp, fraction in m["components"]:
+        if what == "nuclide":
+            mat.add_nuclide(comp, fraction, percent_type=kind)
+        elif m.get("enrichment") and comp == symbol:
+            mat.add_element(
+                comp,
+                fraction,
+                percent_type=kind,
+                enrichment=m["enrichment"],
+                enrichment_target=target,
+                enrichment_type="wo" if m["enrichment_type"] == "weight" else "ao",
+            )
+        else:
+            mat.add_element(comp, fraction, percent_type=kind)
+    mat.set_density("g/cm3", m["density_g_cm3"])
+    return mat
+
+
+def energy(s):
+    import openmc.stats as st
+
+    kind = s["spectrum"]
+    if kind == "monoenergetic":
+        return st.Discrete([s["E_eV"]], [1.0])
+    if kind == "dt":  # D + T -> n + He4: 14.08 MeV, broadened (Muir)
+        return st.muir(e0=14.08e6, m_rat=5.0, kt=s["kT_eV"])
+    if kind == "dd":  # D + D -> n + He3: 2.45 MeV
+        return st.muir(e0=2.45e6, m_rat=4.0, kt=s["kT_eV"])
+    if kind == "watt":  # U-235 thermal fission (OpenMC's own example values)
+        return st.Watt(a=0.988e6, b=2.249e-6)
+    if kind == "maxwell":
+        return st.Maxwell(theta=s["kT_eV"])
+    raise SystemExit(f"ERROR: unknown spectrum {kind}")
+
+
+def sources(spec, mats, lo, hi):
+    import openmc
+    import openmc.stats as st
+
+    out = []
+    # Each source's share of the whole: OpenMC multiplies fixed-source tallies by the
+    # strengths' sum (0.15.3), and the results here are per source particle.
+    total = sum(s["strength"] for s in spec["sources"])
+    for s in spec["sources"]:
+        if s["kind"] == "point":
+            space, extra = st.Point(s["at"]), {}
+        else:
+            space = st.Box(*s["box"])
+            extra = {"constraints": {"domains": [mats[n] for n in s["materials"]]}}
+        out.append(openmc.IndependentSource(space=space, angle=st.Isotropic(), energy=energy(s),
+                                            strength=s["strength"] / total, **extra))  # fmt: skip
+    if not out:  # eigenvalue with no source given: start in the fissionable material
+        out.append(openmc.IndependentSource(space=st.Box(lo, hi),
+                                            constraints={"fissionable": True}))  # fmt: skip
+    return out
+
+
+def padding(spec, lo, hi):
+    """The vacuum box's distance from the DAGMC model (cm): every point source inside."""
+    pad = 1.0
+    for s in spec["sources"]:
+        if s["kind"] == "point":
+            p = np.asarray(s["at"])
+            outside = np.maximum(np.maximum(lo - p, p - hi), 0.0)
+            pad = max(pad, float(outside.max()) + 1.0)
+    return pad
+
+
+def main(argv):
+    import openmc
+
+    spec_path = Path(argv[0]).resolve()
+    work = spec_path.parent
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    sys.path.insert(0, str(work))
+    import dagmc_h5m_job
+
+    libraries = [{k: lib[k] for k in ("id", "checksum")} for lib in spec["libraries"]]
+    info = {"openmc": openmc.__version__, "facets": spec["facets"], "libraries": libraries}
+    h5m = dagmc_h5m_job.write_h5m(work / "dagmc", spec["volumes"])
+    sealed = dagmc_h5m_job.check(h5m)
+    info["watertight"] = sealed
+    if sealed["watertight"] is False:
+        raise SystemExit(f"ERROR: DAGMC finds the geometry leaky: {sealed['check']}")
+    print("PROGRESS DAGMC model written and watertight", flush=True)
+
+    xs = cross_sections(spec, work)
+    openmc.config["cross_sections"] = str(xs)  # before elements expand: on this library
+    mats = {name: material(name, m) for name, m in spec["materials"].items()}
+    dag = openmc.DAGMCUniverse(str(h5m), auto_geom_ids=True)
+    lo, hi = (np.asarray(b) for b in dag.bounding_box)
+    root = dag.bounded_universe(padding_distance=padding(spec, lo, hi))
+    geometry = openmc.Geometry(root)
+
+    settings = openmc.Settings()
+    settings.run_mode = spec["mode"]
+    settings.particles = spec["particles"]
+    settings.batches = spec["batches"]
+    if spec["mode"] == "eigenvalue":
+        settings.inactive = spec["inactive"]
+    settings.seed = spec["seed"]
+    settings.photon_transport = spec["photon_transport"]
+    settings.source = sources(spec, mats, lo, hi)
+    settings.output = {"tallies": False}
+
+    umesh = openmc.UnstructuredMesh(
+        str(work / spec["tally_mesh"]), library="libmesh", length_multiplier=100.0
+    )  # Puzzle's metres -> cm
+    # With photons followed, their energy goes to electrons and positrons, which deposit
+    # it: total heating, no particle filter (step 0). Without, heating-local puts the
+    # photons' energy where they are born.
+    score = "heating" if spec["photon_transport"] else "heating-local"
+    neutron = openmc.ParticleFilter(["neutron"])
+    t_heat = openmc.Tally(name="mesh heating")
+    t_heat.filters = [openmc.MeshFilter(umesh)]
+    t_heat.scores = [score]
+    t_heat.estimator = "collision"  # libMesh tallies: collision only
+    t_flux = openmc.Tally(name="mesh flux")
+    t_flux.filters = [openmc.MeshFilter(umesh), neutron]
+    t_flux.scores = ["flux"]
+    t_flux.estimator = "collision"
+    order = list(mats)
+    t_body = openmc.Tally(name="volume heating")
+    t_body.filters = [openmc.MaterialFilter([mats[n] for n in order])]
+    t_body.scores = [score]
+    model = openmc.Model(geometry, openmc.Materials(mats.values()), settings,
+                         openmc.Tallies([t_heat, t_flux, t_body]))  # fmt: skip
+    print(f"PROGRESS OpenMC {openmc.__version__}: {spec['mode']}, {spec['batches']} batches "
+          f"of {spec['particles']} particles", flush=True)  # fmt: skip
+    statepoint = model.run(cwd=str(work / "openmc"), output=True)
+
+    with openmc.StatePoint(statepoint) as sp:
+        heat = sp.get_tally(name="mesh heating")
+        flux = sp.get_tally(name="mesh flux")
+        body = sp.get_tally(name="volume heating")
+        mesh = heat.find_filter(openmc.MeshFilter).mesh
+        arrays = {
+            "centroids_cm": np.asarray(mesh.centroids).reshape(-1, 3),
+            "volumes_cm3": np.asarray(mesh.volumes).ravel(),
+            "heating_eV": heat.mean.ravel(),
+            "heating_eV_sd": heat.std_dev.ravel(),
+            "flux_cm": flux.mean.ravel(),
+            "flux_cm_sd": flux.std_dev.ravel(),
+            "body_heating_eV": body.mean.ravel(),
+            "body_heating_eV_sd": body.std_dev.ravel(),
+        }
+        if spec["mode"] == "eigenvalue":
+            k = sp.keff
+            arrays["k_eff"] = np.array([k.nominal_value, k.std_dev])
+            info["k_eff"] = [k.nominal_value, k.std_dev]
+        info["histories"] = int(sp.n_particles) * int(sp.n_batches)
+    total = float(arrays["body_heating_eV"].sum())  # eV per source particle
+    if spec["mode"] == "eigenvalue":  # power / (energy per source neutron)
+        rate = spec["power_W"] / (total * EV) if spec["power_W"] > 0 and total > 0 else 1.0
+    else:
+        rate = float(sum(s["strength"] for s in spec["sources"]))
+    info["source_rate_per_s"] = rate
+    info["heating_eV_per_source"] = total
+    info["bodies"] = {
+        spec["materials"][n]["label"] + f" ({n})": [float(m), float(s)]
+        for n, m, s in zip(order, arrays["body_heating_eV"], arrays["body_heating_eV_sd"],
+                           strict=True)
+    }  # fmt: skip
+    info["mesh_heating_over_bodies"] = (
+        float(arrays["heating_eV"].sum()) / total - 1.0 if total else 0.0
+    )
+    np.savez(work / "results.npz", rate=np.array([rate]), body_names=np.array(order), **arrays)
+    (work / "openmc.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+    print("RESULT " + json.dumps(info), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -275,6 +275,18 @@ class SolverAdapter(ABC):
     # processes per run, ADR 0053); the others run one process with every core's threads.
     parallel_processes: ClassVar[bool] = False
 
+    # Whether it tracks on the geometry itself as well as the mesh (ADR 0112: OpenMC's
+    # DAGMC): the run then writes the component as the mesher assembles it to a folder
+    # (`generate_mesh(..., assembly_to=)`) and sets `assembly` before `write_input`.
+    tracks_geometry: ClassVar[bool] = False
+    assembly: Path | None = None
+
+    def mounts(self, project: Project, study: Study) -> list[tuple[Path, str]]:
+        """Folders on this machine a container run reads, as (folder, path inside),
+        mounted read-only: data too large to copy into each run (ADR 0112: nuclear data
+        libraries). A native run reads the folders where they are."""
+        return []
+
     def processes(self) -> int:
         """How many processes a run uses: the setting where it can split, else one."""
         from puzzle.jobs.runtime import process_count

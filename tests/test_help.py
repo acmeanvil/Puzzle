@@ -337,6 +337,7 @@ NOT_BENCHMARKS = {
     "test_agent_workflow.py",
     "test_radiation_runtimes.py",  # ADR 0112: NJOY, OpenMC and Cardinal run (no answer checked)
     "test_dagmc_h5m.py",  # ADR 0112: DAGMC files written and tracked (plumbing, not physics)
+    "test_openmc.py",  # ADR 0112: OpenMC's adapter end to end (plumbing; benchmarks next)
     "test_container_stop.py",
     "test_calculix_smoke.py",
     "test_cli_runs.py",

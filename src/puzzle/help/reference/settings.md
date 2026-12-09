@@ -351,6 +351,51 @@ Choices: Smooth solver (symmetric Gauss-Seidel) (`smoothSolver`), PBiCGStab (DIL
 
 SIMPLE's under-relaxation of the velocity: lower is steadier, slower.
 
+<!-- key: setting:openmc -->
+## OpenMC
+
+<!-- key: setting:openmc:particles -->
+### Particles per batch
+
+`particles`, the solver's `settings.particles`; an integer; default 100000; for every step.
+
+Histories followed in each batch. The relative error of a tally falls as one over the square root of all the histories run.
+
+<!-- key: setting:openmc:batches -->
+### Batches
+
+`batches`, the solver's `settings.batches`; an integer; default 20; for every step.
+
+Batches run; statistics come from the spread between them. An eigenvalue run counts its inactive batches among them.
+
+<!-- key: setting:openmc:inactive -->
+### Inactive batches
+
+`inactive`, the solver's `settings.inactive`; an integer; default 5; for eigenvalue.
+
+Eigenvalue runs: the first batches, run only to converge the fission source, tallying nothing. Must be fewer than the batches.
+
+<!-- key: setting:openmc:seed -->
+### Random seed
+
+`seed`, the solver's `settings.seed`; an integer; default 1; for every step; shown at the power-user level.
+
+The same seed, model and settings give the same answer.
+
+<!-- key: setting:openmc:photon_transport -->
+### Follow photons
+
+`photon_transport`, the solver's `settings.photon_transport`; a bool; default True; for every step.
+
+Follow the photons neutrons make, so their energy is deposited where they go. Off, it is deposited where they are born: faster, wrong in thin or light parts.
+
+<!-- key: setting:openmc:facet_angle -->
+### Facet angle
+
+`facet_angle`, the solver's `dagmc facet angle`; a number; default 1.0; in deg; for every step; shown at the power-user level.
+
+How far each triangle of a curved face may turn: the geometry OpenMC tracks on is faceted, and smaller angles keep its volume closer to the CAD's (each volume's difference is reported). A sphere loses about 1e-4 of its volume at 1 degree.
+
 <!-- key: setting:palace -->
 ## Palace
 

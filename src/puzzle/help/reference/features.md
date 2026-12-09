@@ -564,7 +564,7 @@ Type `neumann`, on a face selection. Written by FEniCSx.
 <!-- key: feature:point_source, feature:radiation_transport:point_source -->
 ### Point source
 
-Type `point_source`, on a vertex selection. No solver writes it yet.
+Type `point_source`, on a vertex selection. Written by OpenMC.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -576,7 +576,7 @@ Type `point_source`, on a vertex selection. No solver writes it yet.
 <!-- key: feature:volume_source, feature:radiation_transport:volume_source -->
 ### Volume source
 
-Type `volume_source`, on a body selection. No solver writes it yet.
+Type `volume_source`, on a body selection. Written by OpenMC.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -588,7 +588,7 @@ Type `volume_source`, on a body selection. No solver writes it yet.
 <!-- key: feature:vacuum_boundary, feature:radiation_transport:vacuum_boundary -->
 ### Vacuum boundary (particles leave)
 
-Type `vacuum_boundary`, on a face selection. No solver writes it yet.
+Type `vacuum_boundary`, on a face selection. Written by OpenMC.
 
 <!-- key: feature:reflective_boundary, feature:radiation_transport:reflective_boundary -->
 ### Reflective boundary (mirror)

@@ -19,6 +19,7 @@ SOLVER_NAMES = {
     "fenicsx": "FEniCSx",
     "moose": "MOOSE",
     "openfoam": "OpenFOAM",
+    "openmc": "OpenMC",
     "opencourant": "OpenCourant",
     "palace": "Palace",
     "pynite": "PyNite",
@@ -30,6 +31,7 @@ BUILT_IN = {
     "opencourant": "puzzle.adapters.opencourant:OpenCourantAdapter",
     "moose": "puzzle.adapters.moose:MooseAdapter",  # ADR 0111
     "palace": "puzzle.adapters.palace:PalaceAdapter",  # ADR 0111
+    "openmc": "puzzle.adapters.openmc:OpenMCAdapter",  # ADR 0112
 }
 
 

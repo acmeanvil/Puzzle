@@ -109,8 +109,9 @@ def test_openmc_and_cardinal_rows(monkeypatch):
     monkeypatch.setenv("PUZZLE_OPENMC_RUNTIME", "docker")
     monkeypatch.setenv("PUZZLE_CARDINAL_RUNTIME", "docker")
     rows = {r.solver: r for r in solver_builds.runtime_rows()}
-    assert rows["openmc"].how == "missing" and "containers/openmc" in rows["openmc"].where
+    assert rows["cardinal"].how == "missing" and "containers/cardinal" in rows["cardinal"].where
+    assert "openmc" not in rows  # its adapter (ADR 0112 step 2) lists it with the solvers
     monkeypatch.setattr(runtime.ContainerRuntime, "available", lambda self, exe: True)
     rows = {r.solver: r for r in solver_builds.runtime_rows()}
     assert rows["cardinal"].how == "container" and "puzzle-cardinal" in rows["cardinal"].where
-    assert "studies to come" in rows["openmc"].name
+    assert "studies to come" in rows["cardinal"].name

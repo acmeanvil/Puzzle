@@ -215,6 +215,22 @@ Solve steps per job: 1.
 
 Solve steps per job: 1.
 
+<!-- key: solver:openmc, capability:openmc -->
+## OpenMC
+
+| Physics | Analyses |
+| --- | --- |
+| Radiation transport | eigenvalue, stationary |
+
+| Capability | Written |
+| --- | --- |
+| features | point_source, vacuum_boundary, volume_source |
+| contacts | bonded_conformal, bonded_nonconformal |
+| dimensions | 3d |
+| time schemes | backward_euler |
+
+Solve steps per job: 1.
+
 <!-- key: solver:palace, capability:palace -->
 ## Palace
 

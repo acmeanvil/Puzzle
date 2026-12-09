@@ -583,8 +583,9 @@ def solvers() -> list[SolverRow]:
     return _with_setup(rows + runtime_rows())
 
 
-# Runtimes Puzzle installs before their adapter exists (ADR 0112 step 1: OpenMC's
-# environment and image, Cardinal's image; their studies come with step 2).
+# Runtimes Puzzle installs before their adapter exists (ADR 0112 step 1: Cardinal's
+# image, its studies to come with step 6). OpenMC's adapter (step 2) lists it with the
+# other solvers now; an entry here is skipped once its adapter is installed.
 RUNTIMES = {
     "openmc": "OpenMC (radiation transport; studies to come)",
     "cardinal": "Cardinal (OpenMC with MOOSE; studies to come)",

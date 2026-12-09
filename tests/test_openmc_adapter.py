@@ -1,0 +1,228 @@
+"""OpenMC's adapter without OpenMC (ADR 0112 step 2): what it writes for a run, what it
+refuses, how its results become SI on Puzzle's elements, the library in the run key, and
+the library mounted read-only into the container."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+from conftest_geometry import BAR, bar_project, write_bar_step
+
+from puzzle.adapters.common import InputError
+from puzzle.adapters.openmc import OpenMCAdapter, output
+from puzzle.geometry import import_step
+from puzzle.mesh.generate import generate_mesh
+from puzzle.model import Feature, Geometry, NamedSelection, Physics, Quantity, SolveStep, Study
+from puzzle.model.schema import Material, NuclearDataChoice
+from puzzle.nuclear_data import store
+
+EV = 1.602176634e-19
+NUCLIDES = ("Fe54", "Fe56", "Fe57", "Fe58", "C0", "Mn55", "P31", "S32", "N14", "Cu63", "Cu65")
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    """A stand-in fendl-3.2c: an index of the steel's nuclides and a manifest."""
+    root = tmp_path / "nuclear-data"
+    monkeypatch.setenv("PUZZLE_NUCLEAR_DATA", str(root))
+    folder = root / "fendl-3.2c"
+    folder.mkdir(parents=True)
+    rows = "".join(f'<library materials="{n}" path="neutron/{n}.h5" type="neutron"/>'
+                   for n in NUCLIDES)  # fmt: skip
+    (folder / "cross_sections.xml").write_text(
+        f"<cross_sections>{rows}</cross_sections>", encoding="utf-8"
+    )
+    entry = store.Installed(id="fendl-3.2c", path=folder,
+                            cross_sections=folder / "cross_sections.xml", checksum="abc",
+                            bytes=1, files=1, temperatures=[294.0], installed="now")  # fmt: skip
+    store.write_manifest(entry)
+    return entry
+
+
+def _bar(tmp_path, features, step=None, settings=None):
+    step_file = write_bar_step(tmp_path / "bar.step")
+    model = import_step(step_file)
+    corner = next(p.name for p in model.of_dim(0)
+                  if all(abs(c) < 1e-9 for c in p.bbox[:3]))  # fmt: skip
+    physics = Physics(type="radiation_transport", features=features)
+    project, comp = bar_project(step_file, [physics], mesh_size_mm=5)
+    project.get(comp.parts[0].geometry, Geometry).selections.append(
+        NamedSelection(name="Corner", entity="vertex", members=[corner]))  # fmt: skip
+    study = project.add(Study(
+        name="Transport", component=comp.id, solver="openmc",
+        steps=[step or SolveStep(type="stationary")],
+        nuclear_data=NuclearDataChoice(library="fendl-3.2c"),
+        solver_settings={"openmc": settings or {}},
+    ))  # fmt: skip
+    return project, comp, study
+
+
+def _write(tmp_path, project, comp, study):
+    mesh = generate_mesh(project, comp.id, tmp_path, tmp_path / "mesh").mesh
+    adapter = OpenMCAdapter()
+    adapter.assembly = tmp_path / "assembly"
+    generate_mesh(project, comp.id, tmp_path, adapter.assembly, assembly_to=adapter.assembly)
+    return adapter, mesh, adapter.write_input(project, study, mesh, tmp_path / "run")
+
+
+def _source(kind, selection, **values):
+    units = {"spectrum": "dimensionless", "E": "MeV", "kT": "keV", "strength": "1/s"}
+    given = {k: Quantity(value=v, unit=units[k]) for k, v in values.items()}
+    return Feature(type=kind, selection=selection, values=given)
+
+
+def test_a_fixed_source_run_is_written(tmp_path, library):
+    features = [
+        _source("point_source", "Bar/Corner", spectrum=0, E=14.1, strength=3e14),
+        _source("volume_source", "Bar/Body", spectrum=1, kT=20, strength=1e14),
+        Feature(type="vacuum_boundary", selection="Bar/Root"),
+    ]
+    project, comp, study = _bar(tmp_path, features)
+    adapter, mesh, run = _write(tmp_path, project, comp, study)
+    spec = json.loads((run.parent / "spec.json").read_text(encoding="utf-8"))
+    assert spec["mode"] == "fixed source" and spec["inactive"] == 0
+    assert spec["particles"] == 100_000 and spec["batches"] == 20 and spec["photon_transport"]
+    ((name, steel),) = spec["materials"].items()
+    assert spec["volumes"] == {name[1:]: name}
+    assert steel["label"] == "Structural steel" and steel["density_g_cm3"] == pytest.approx(7.85)
+    shares = {c[1]: c[2] for c in steel["components"]}
+    assert sum(shares.values()) == pytest.approx(1.0) and shares["Fe"] > 0.98
+    assert {c[0] for c in steel["components"]} == {"element"}
+    point, volume = spec["sources"]
+    assert point["kind"] == "point" and point["at"] == pytest.approx([0, 0, 0], abs=1e-9)
+    assert point["spectrum"] == "monoenergetic" and point["E_eV"] == pytest.approx(14.1e6)
+    assert point["strength"] == 3e14
+    assert volume["kind"] == "volume" and volume["spectrum"] == "dt"
+    assert volume["kT_eV"] == pytest.approx(20e3) and volume["materials"] == [name]
+    lo, hi = volume["box"]  # the bar's box, in cm
+    assert lo == pytest.approx([0, 0, 0], abs=1e-9)
+    assert hi == pytest.approx([b * 100 for b in BAR])
+    lib = spec["libraries"][0]
+    assert lib == {"id": "fendl-3.2c", "host": str(library.cross_sections),
+                   "container": "/nuclear-data/fendl-3.2c/cross_sections.xml",
+                   "checksum": "abc"}  # fmt: skip
+    assert spec["facets"]["worst_volume_error"] < 1e-9  # a box facets exactly
+    assert b"\r" not in run.read_bytes()
+    assert (run.parent / "openmc_job.py").is_file() and (run.parent / "dagmc_h5m_job.py").is_file()
+    # The tally mesh: each tetrahedron by its corners, numbered from 1, nothing unused
+    from scipy.io import netcdf_file
+
+    with netcdf_file(str(run.parent / "tally_mesh.e"), "r", mmap=False) as f:
+        conn = f.variables["connect1"][:].copy()
+        assert f.variables["connect1"].elem_type == b"TETRA4"
+        assert f.dimensions["num_nodes"] == len(np.unique(conn)) == conn.max()
+    elements = np.load(run.parent / "elements.npz")
+    tets = np.concatenate([b.ids for b in mesh.blocks if b.dim == 3])
+    assert sorted(elements["ids"].tolist()) == sorted(tets.tolist())
+    assert adapter.mounts(project, study) == [(library.cross_sections.parent,
+                                               "/nuclear-data/fendl-3.2c")]  # fmt: skip
+    assert adapter.command(run) == ["sh", "run.sh"]
+
+
+def test_what_it_refuses(tmp_path, library):
+    point = _source("point_source", "Bar/Corner", spectrum=0, E=14.1, strength=1e14)
+    for case in "abcdef":
+        (tmp_path / case).mkdir()
+    project, comp, study = _bar(tmp_path / "a", [point])
+    steel = project.get(comp.materials[0].material, Material)
+    steel.composition = None
+    with pytest.raises(InputError, match="composition") as err:
+        _write(tmp_path / "a", project, comp, study)
+    assert err.value.code == "incomplete_material"
+
+    project, comp, study = _bar(tmp_path / "b", [point])
+    study.nuclear_data = NuclearDataChoice(library="endf-b-viii.0")
+    with pytest.raises(InputError, match="nuclear-data install endf-b-viii.0") as err:
+        _write(tmp_path / "b", project, comp, study)
+    assert err.value.code == "nuclear_data_missing"
+
+    project, comp, study = _bar(tmp_path / "c", [point])
+    steel = project.get(comp.materials[0].material, Material)
+    steel.composition = steel.composition.model_copy(update={"fractions": {"Fe": 99, "W": 1}})
+    with pytest.raises(InputError, match="no neutron data for W.*fill") as err:
+        _write(tmp_path / "c", project, comp, study)
+
+    project, comp, study = _bar(tmp_path / "d", [])
+    with pytest.raises(InputError, match="needs a source"):
+        _write(tmp_path / "d", project, comp, study)
+
+    project, comp, study = _bar(tmp_path / "e", [point], SolveStep(type="eigenvalue"),
+                                {"batches": 10, "inactive": 10})  # fmt: skip
+    assert any("inactive batches" in p for p in OpenMCAdapter().check(project, study))
+    reflect = Feature(type="reflective_boundary", selection="Bar/Tip")
+    project, comp, study = _bar(tmp_path / "f", [point, reflect])
+    assert any("reflective_boundary" in p for p in OpenMCAdapter().check(project, study))
+
+
+def test_the_library_is_part_of_the_run_key(tmp_path, library):
+    from puzzle.nuclear_data.choice import chosen, run_key
+    from puzzle.project.graph import run_hashes
+
+    point = _source("point_source", "Bar/Corner", spectrum=1, kT=10, strength=1e14)
+    project, comp, study = _bar(tmp_path, [point])
+    assert run_key(project, study) == ["fendl-3.2c:abc"]
+    before = run_hashes(project, tmp_path)[study.id]["openmc"]
+    store.write_manifest(store.Installed(**{**vars(library), "checksum": "changed"}))
+    assert run_hashes(project, tmp_path)[study.id]["openmc"] != before  # reinstalled: stale
+    study.nuclear_data = None  # by use: a D-T source reads FENDL, a fission one ENDF/B-VII.1
+    assert chosen(project, study) == ("fendl-3.2c", "")
+    point.values["spectrum"] = Quantity(value=3, unit="dimensionless")
+    assert chosen(project, study) == ("endf-b-vii.1", "")
+    assert run_key(project, study) == ["endf-b-vii.1:not installed"]
+    plain = project.add(Study(name="Heat", component=comp.id, solver="calculix",
+                              steps=[SolveStep(type="stationary")]))  # fmt: skip
+    comp.physics = [Physics(type="heat_transfer")]
+    assert run_key(project, plain) is None  # every other study's key stays as it was
+
+
+def test_a_container_run_reads_the_library_read_only(tmp_path):
+    from puzzle.jobs.runtime import ContainerRuntime, NativeRuntime, with_mounts
+
+    native = NativeRuntime()
+    assert with_mounts(native, [(tmp_path, "/nuclear-data/x")]) is native
+    rt = with_mounts(ContainerRuntime(image="img"), [(tmp_path, "/nuclear-data/x")])
+    argv = rt.wrap(["sh", "run.sh"], tmp_path)
+    assert f"{tmp_path.resolve()}:/nuclear-data/x:ro" in argv
+    assert argv.index("img") > argv.index(f"{tmp_path.resolve()}:/nuclear-data/x:ro")
+
+
+def test_results_become_si_on_puzzles_elements(tmp_path):
+    ids = np.array([7, 3, 9])
+    centroids = np.array([[0.0, 0, 0], [0.01, 0, 0], [0.02, 0, 0]])  # m
+    np.savez(tmp_path / "elements.npz", ids=ids, centroids=centroids)
+    order = [2, 0, 1]  # OpenMC's elements in another order
+    np.savez(
+        tmp_path / "results.npz", rate=np.array([1e15]), body_names=np.array(["v1"]),
+        centroids_cm=centroids[order] * 100, volumes_cm3=np.array([2.0, 1.0, 4.0]),
+        heating_eV=np.array([2e6, 1e6, 0.0]), heating_eV_sd=np.array([2e5, 5e4, 0.0]),
+        flux_cm=np.array([4.0, 1.0, 8.0]), flux_cm_sd=np.array([0.4, 0.1, 0.8]),
+        body_heating_eV=np.array([3e6]), body_heating_eV_sd=np.array([1e4]),
+        k_eff=np.array([1.002, 0.001]),
+    )  # fmt: skip
+    r = output.read(tmp_path)
+    (step,) = r.steps
+    f = step.fields
+    assert step.kind == "eigenvalue" and r.solver == "openmc"
+    assert f["nuclear_heating"].ids.tolist() == [9, 7, 3]
+    # 2 MeV per source neutron in 2 cm^3 at 1e15/s: 2e6 eV * EV * 1e15 / 2e-6 m^3
+    assert f["nuclear_heating"].values[0, 0] == pytest.approx(2e6 * EV * 1e15 / 2e-6)
+    assert f["nuclear_heating_rel_error"].values[:, 0] == pytest.approx([0.1, 0.05, 1.0])
+    # 4 cm of track per source neutron in 2 cm^3: 2 /cm^2 = 2e4 /m^2, at 1e15/s
+    assert f["neutron_flux"].values[0, 0] == pytest.approx(2e4 * 1e15)
+    assert f["neutron_flux_rel_error"].values[:, 0] == pytest.approx([0.1] * 3)
+    assert f["k_eff"].values[0, 0] == 1.002 and f["k_eff_std_dev"].values[0, 0] == 0.001
+    np.savez(tmp_path / "elements.npz", ids=ids, centroids=centroids + 0.005)
+    with pytest.raises(InputError, match="one to one"):
+        output.read(tmp_path)
+
+
+def test_registered_with_its_settings():
+    from puzzle.adapters import SOLVER_NAMES, available_adapters
+
+    assert available_adapters()["openmc"] is OpenMCAdapter and SOLVER_NAMES["openmc"] == "OpenMC"
+    keys = [s.key for s in OpenMCAdapter().settings_schema()]
+    assert keys == ["particles", "batches", "inactive", "seed", "photon_transport", "facet_angle"]
+    assert Path(output.__file__).with_name("openmc_job.py").is_file()

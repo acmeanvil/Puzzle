@@ -326,6 +326,11 @@ def run_hashes(project: Project, root: Path | None = None) -> dict[UUID, dict[st
 
         # A preload step put in front (puzzle.preload) changes the solve on that solver.
         preloads = {s: needed(project, study, s) for s in study.all_solvers()}
+        from puzzle.nuclear_data.choice import run_key
+
+        # ADR 0112: the nuclear data as installed here (its checksum); no other study's
+        # key changes
+        data = run_key(project, study)
         runs[study.id] = {
             solver: [
                 _digest(
@@ -333,6 +338,7 @@ def run_hashes(project: Project, root: Path | None = None) -> dict[UUID, dict[st
                         "setup": setup,
                         "solver": solver,
                         **({"preload": preloads[solver]} if preloads[solver] else {}),
+                        **({"nuclear_data": data} if data is not None else {}),
                         **(
                             {
                                 "settings": study.solver_settings.get(solver, {}),

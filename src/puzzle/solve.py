@@ -315,6 +315,10 @@ def _study_run(
             record(progress.Message(text="mesh morphed: " + ", ".join(
                 f"{h.selection} by {h.distance}" for h in study.morph.handles)))  # fmt: skip
     _refuse_detached(project, study, meshed)
+    if adapter.tracks_geometry:  # ADR 0112: OpenMC tracks on the assembled B-rep (DAGMC)
+        adapter.assembly = workdir / "assembly"
+        generate_mesh(project, study.component, root, adapter.assembly,
+                      assembly_to=adapter.assembly)  # fmt: skip
     lap("mesh")
     begin("transfers")
     inputs, heating = [], []
@@ -406,7 +410,10 @@ def _study_run(
             )
             for n, step in enumerate(steps, start=1)
         ]
-    runtime = runtime_for(study.solver)
+    from puzzle.jobs.runtime import with_mounts
+
+    # ADR 0112: data read in place (nuclear data libraries), bound in read-only
+    runtime = with_mounts(runtime_for(study.solver), adapter.mounts(project, study))
     results, job, input_file = None, None, None
     for n, (part, where) in enumerate(parts, start=1):
         where.mkdir(parents=True, exist_ok=True)

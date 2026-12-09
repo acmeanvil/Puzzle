@@ -68,10 +68,22 @@ CONTAINER_CACHES = {"fenicsx": ("puzzle-fenicsx-cache", "/cache")}
 # release zips are built (step 3).
 # MOOSE and Palace (ADR 0111) have no native build of Puzzle's: their images first
 # everywhere, a user's own install (PUZZLE_MOOSE_PATH, PUZZLE_PALACE_PATH) otherwise.
+# OpenMC (ADR 0112 step 2, the maintainer's choice): its image first everywhere, since
+# writing DAGMC needs pymoab and the mesh tally libMesh, which conda-forge's build lacks;
+# native runs follow once Puzzle writes MOAB's HDF5 itself.
 CONTAINER_FIRST = {
-    "win32": ("fenicsx", "elmer", "code_aster", "opencourant", "moose", "palace", "cardinal"),
-    "darwin": ("opencourant", "moose", "palace", "cardinal"),
-    "linux": ("opencourant", "moose", "palace", "cardinal"),
+    "win32": (
+        "fenicsx",
+        "elmer",
+        "code_aster",
+        "opencourant",
+        "moose",
+        "palace",
+        "cardinal",
+        "openmc",
+    ),  # fmt: skip
+    "darwin": ("opencourant", "moose", "palace", "cardinal", "openmc"),
+    "linux": ("opencourant", "moose", "palace", "cardinal", "openmc"),
 }
 
 # Solvers whose image is published (pulled on first use): with an engine here, "auto"
@@ -375,6 +387,8 @@ class ContainerRuntime(Runtime):
     image: str
     engine: str = "docker"
     caches: tuple[tuple[str, str], ...] = ()  # (named volume, mount point), kept between runs
+    # (folder here, path inside) read-only: data a run reads in place (ADR 0112)
+    mounts: tuple[tuple[str, str], ...] = ()
 
     def wrap(self, command: list[str], workdir: Path) -> list[str]:
         exe = find_engine(self.engine) or self.engine
@@ -383,6 +397,8 @@ class ContainerRuntime(Runtime):
                 "-v", f"{workdir.resolve()}:{CONTAINER_WORKDIR}"]  # fmt: skip
         for volume, mount in self.caches:
             argv += ["-v", f"{volume}:{mount}"]
+        for folder, mount in self.mounts:
+            argv += ["-v", f"{folder}:{mount}:ro"]
         argv += ["-w", CONTAINER_WORKDIR]
         if hasattr(os, "getuid"):  # keep output files owned by the user
             # That user has no home directory in the image; some solvers need one.
@@ -521,6 +537,18 @@ def remote_host() -> str | None:
     if remote is None:
         return None
     return getattr(remote[0], "name", None) or str(remote[0])
+
+
+def with_mounts(rt: Runtime, mounts: list[tuple[Path, str]]) -> Runtime:
+    """`rt` reading `mounts` (folder, path inside) read-only: a container run gets them
+    bound in (a warm batch container, started without them, gives way to a run of its
+    own); a native run reads the folders in place; a remote host has its own (ADR 0112:
+    nuclear data at a configured path there)."""
+    if not mounts or not isinstance(rt, ContainerRuntime):
+        return rt
+    given = tuple((str(Path(f).resolve()), m) for f, m in mounts)
+    return ContainerRuntime(image=rt.image, engine=rt.engine, caches=rt.caches,
+                            mounts=rt.mounts + given)  # fmt: skip
 
 
 def runtime_for(solver: str) -> Runtime:

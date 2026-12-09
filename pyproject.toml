@@ -56,6 +56,7 @@ pynite = "puzzle.adapters.pynite:PyNiteAdapter"
 opencourant = "puzzle.adapters.opencourant:OpenCourantAdapter"
 moose = "puzzle.adapters.moose:MooseAdapter"
 palace = "puzzle.adapters.palace:PalaceAdapter"
+openmc = "puzzle.adapters.openmc:OpenMCAdapter"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/puzzle"]
