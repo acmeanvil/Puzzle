@@ -531,7 +531,7 @@ def neo_hookean(m: Material, stress: float = 1.0) -> dict[str, float]:
     h = m.models.hyperelasticity
     if h.model != "neo_hookean" or h.c01:
         raise InputError(f"material '{m.name}': MOOSE writes Neo-Hookean hyperelasticity, "
-                         "not Mooney-Rivlin", code="unsupported")  # fmt: skip
+                         f"not {h.label()}; CalculiX solves it", code="unsupported")  # fmt: skip
     if h.d1 <= 0:
         raise InputError(f"material '{m.name}': MOOSE's Neo-Hookean needs D1 above zero "
                          "(a compressible material)", code="invalid")  # fmt: skip
@@ -631,7 +631,7 @@ def _young(m: Material) -> float:
     above a floor from its small-strain E, 6 C10, 670 times smaller); 0 when it has none."""
     h = m.models.hyperelasticity
     if h is not None:
-        return 2 / h.d1 if h.d1 > 0 else 6 * (h.c10 + h.c01)
+        return 2 / h.d1 if h.d1 > 0 else 3 * h.shear_modulus()
     return _properties(m).get("youngs_modulus", 0.0)
 
 

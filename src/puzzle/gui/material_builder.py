@@ -595,7 +595,24 @@ class MaterialEditor(QWidget):
                 "orthotropic_elasticity",
                 ["e1", "e2", "e3", "nu12", "nu13", "nu23", "g12", "g13", "g23"],
             ),
-            ("hyperelasticity", ["c10", "c01", "d1"]),
+            (
+                "hyperelasticity",
+                [
+                    "c10",
+                    "c01",
+                    "c20",
+                    "c30",
+                    "mu1",
+                    "alpha1",
+                    "mu2",
+                    "alpha2",
+                    "mu3",
+                    "alpha3",
+                    "mu",
+                    "lambda_m",
+                    "d1",
+                ],
+            ),  # fmt: skip
             (
                 "johnson_cook",
                 ["a", "b", "n", "c", "reference_strain_rate", "max_stress", "rate_cutoff"],
@@ -609,16 +626,20 @@ class MaterialEditor(QWidget):
             form.addRow(self.model_on[model])
             if model == "hyperelasticity":
                 self.hyper_kind = QComboBox()
-                self.hyper_kind.addItem("Neo-Hookean", "neo_hookean")
-                self.hyper_kind.addItem("Mooney-Rivlin", "mooney_rivlin")
+                for value, label in HYPER_LABELS.items():
+                    self.hyper_kind.addItem(label, value)
+                self.hyper_kind.currentIndexChanged.connect(lambda _: self._hyper_rows())
                 self.hyper_kind.currentIndexChanged.connect(lambda _: self.on_change())
                 form.addRow("Model", self.hyper_kind)
+                self.hyper_form = form
             self.fields[model] = {}
             for n in names:
                 line = QLineEdit()
                 line.textChanged.connect(lambda _: self.on_change())
                 form.addRow(_field_label(n), line)
                 self.fields[model][n] = line
+            if model == "hyperelasticity":
+                self._hyper_rows()
             column.addWidget(box)
         for box in self.model_on.values():
             box.toggled.connect(lambda _: self.on_change())
@@ -1015,11 +1036,17 @@ class MaterialEditor(QWidget):
             data = getattr(m, model)
             self.model_on[model].setChecked(data is not None)
             for n, line in fields.items():
-                line.setText(f"{_to_display(n, getattr(data, n)):.6g}" if data is not None else "")
+                unused = model == "hyperelasticity" and data is not None and (
+                    n not in HYPER_FIELDS[data.model])  # fmt: skip
+                if data is None or unused:
+                    line.setText("")
+                    continue
+                line.setText(f"{_to_display(n, getattr(data, n)):.6g}")
                 if data is not None:
                     self.kept[(model, n)] = (line.text(), getattr(data, n))
         if m.hyperelasticity is not None:
             self.hyper_kind.setCurrentIndex(self.hyper_kind.findData(m.hyperelasticity.model))
+        self._hyper_rows()
         self._curve_label()
         self.keyword_texts = dict(material.solver_keywords)
         self._show_keywords()
@@ -1046,6 +1073,12 @@ class MaterialEditor(QWidget):
         for w in widgets:
             w.blockSignals(False)
         self.on_change()
+
+    def _hyper_rows(self) -> None:
+        """Show the chosen strain energy's constants only."""
+        names = HYPER_FIELDS[self.hyper_kind.currentData()]
+        for n, line in self.fields.get("hyperelasticity", {}).items():
+            self.hyper_form.setRowVisible(line, n in names)
 
     def material(self):
         """The edited Material; ValueError (in words) when a field is wrong."""
@@ -1094,8 +1127,10 @@ class MaterialEditor(QWidget):
             data = {}
             for n, line in fields.items():
                 text = line.text().strip()
-                if not text and model == "hyperelasticity" and n in ("c01", "d1"):
-                    continue
+                if model == "hyperelasticity" and (
+                    not text or n not in HYPER_FIELDS[self.hyper_kind.currentData()]
+                ):
+                    continue  # unused or empty: 0, and the model's check says what it needs
                 if not text and model == "failure" and n != "strain":
                     continue  # D2-D4 and ε̇0 left empty: their defaults
                 if kept.get((model, n), ("",))[0] == line.text() and text:
@@ -1779,6 +1814,22 @@ def _differences(entry: dict, parent: str) -> dict:
     return out
 
 
+HYPER_LABELS = {
+    "neo_hookean": "Neo-Hookean",
+    "mooney_rivlin": "Mooney-Rivlin",
+    "yeoh": "Yeoh",
+    "ogden": "Ogden",
+    "arruda_boyce": "Arruda-Boyce",
+}
+# Each strain energy's constants (ADR 0111), the rest hidden and stored as 0
+HYPER_FIELDS = {
+    "neo_hookean": ("c10", "d1"),
+    "mooney_rivlin": ("c10", "c01", "d1"),
+    "yeoh": ("c10", "c20", "c30", "d1"),
+    "ogden": ("mu1", "alpha1", "mu2", "alpha2", "mu3", "alpha3", "d1"),
+    "arruda_boyce": ("mu", "lambda_m", "d1"),
+}
+
 FIELD_LABELS = {
     "e1": "E1",
     "e2": "E2",
@@ -1791,6 +1842,16 @@ FIELD_LABELS = {
     "g23": "G23",
     "c10": "C10",
     "c01": "C01",
+    "c20": "C20",
+    "c30": "C30",
+    "mu1": "μ1",
+    "alpha1": "α1",
+    "mu2": "μ2",
+    "alpha2": "α2",
+    "mu3": "μ3",
+    "alpha3": "α3",
+    "mu": "μ",
+    "lambda_m": "Locking stretch λm",
     "d1": "D1 (1/Pa; 0 incompressible)",
     # Johnson–Cook (ADR 0085): (A + B εpⁿ)(1 + C ln(ε̇/ε̇0))
     "a": "A (yield stress)",
@@ -1812,7 +1873,25 @@ FIELD_LABELS = {
 # Model fields in a kind of unit (shown in the display units; stored in SI).
 FIELD_KINDS = {
     **dict.fromkeys(
-        ["e1", "e2", "e3", "g12", "g13", "g23", "c10", "c01", "a", "b", "max_stress"],
+        [
+            "e1",
+            "e2",
+            "e3",
+            "g12",
+            "g13",
+            "g23",
+            "c10",
+            "c01",
+            "c20",
+            "c30",
+            "mu1",
+            "mu2",
+            "mu3",
+            "mu",
+            "a",
+            "b",
+            "max_stress",
+        ],  # fmt: skip
         ("pressure", "Pa"),
     ),
     **dict.fromkeys(["k1", "k2", "k3"], ("conductivity", "W/(m*K)")),

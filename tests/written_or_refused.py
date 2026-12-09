@@ -548,7 +548,9 @@ def make(world: World, case: Case, change: Callable | None = None):
     if case.variant == "coupled":
         comp.couplings = ["thermal_expansion"]
     if case.variant == "nonlinear" and case.physics == "solid_mechanics":
-        _material_with(project, comp, _model("plasticity"))
+        # FEniCSx solves no plasticity: its nonlinear solid is finite strain, a rubber's
+        nonlinear = "hyperelasticity" if case.solver == "fenicsx" else "plasticity"
+        _material_with(project, comp, _model(nonlinear))
     settings = dict(STEP_SETTINGS.get(case.step, {}))
     if case.variant == "modal":
         settings["method"] = "modal"

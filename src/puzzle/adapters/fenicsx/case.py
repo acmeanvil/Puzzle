@@ -407,12 +407,22 @@ LARGE_FEATURES = {"fixed", "displacement", "force", "pressure", "traction", "bod
 
 def _hyperelastic(m: Material) -> dict:
     """A hyperelastic material's constants for study.py (ADR 0111): Mooney-Rivlin's, C01 = 0
-    for Neo-Hookean, D1 = 0 fully incompressible."""
+    for Neo-Hookean, Yeoh's C20 and C30 beside, or Arruda-Boyce's mu and lambda_m; D1 = 0
+    fully incompressible."""
     h = m.models.hyperelasticity
     if h is None:
         return {}
+    if h.model == "ogden":  # its principal stretches' derivatives are singular at rest
+        raise InputError(f"material '{m.name}': FEniCSx doesn't solve Ogden materials "
+                         "(UFL's principal stretches have no derivative where two are "
+                         "equal, as at rest); CalculiX does", code="unsupported")  # fmt: skip
     c01 = h.c01 if h.model == "mooney_rivlin" else 0.0
-    return {"hyperelastic": {"c10": h.c10, "c01": c01, "d1": h.d1}}
+    out = {"c10": h.c10, "c01": c01, "d1": h.d1}
+    if h.model == "yeoh":
+        out |= {"c20": h.c20, "c30": h.c30}
+    if h.model == "arruda_boyce":  # its own series and volumetric term
+        out = {"c10": 0.0, "c01": 0.0, "d1": h.d1, "mu": h.mu, "lambda_m": h.lambda_m}
+    return {"hyperelastic": out}
 
 
 def _large(project, comp, mesh: Mesh, physics: str, step, features, thermal_load) -> dict | None:
@@ -456,6 +466,11 @@ def _large(project, comp, mesh: Mesh, physics: str, step, features, thermal_load
     if mixed:
         need = (f"a fully incompressible material ({', '.join(incompressible)})"
                 if incompressible else "mixed u-p elements")  # fmt: skip
+        if any(m.models.hyperelasticity.model == "arruda_boyce"
+               and m.models.hyperelasticity.d1 > 0 for m in rubbers):  # fmt: skip
+            raise InputError("FEniCSx: displacement and pressure take Arruda-Boyce only fully "
+                             "incompressible (D1 = 0); its compressible volume term isn't "
+                             "written in that form", code="unsupported")  # fmt: skip
         if len(rubbers) != len(comp.materials):
             raise InputError(f"FEniCSx: {need} is solved in displacement and pressure, which "
                              "takes hyperelastic bodies only: give every body a hyperelastic "

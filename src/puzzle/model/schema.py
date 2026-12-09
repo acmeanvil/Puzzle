@@ -381,15 +381,86 @@ class OrthotropicElasticity(BaseModel):
 
 
 class Hyperelasticity(BaseModel):
-    """Rubber-like materials: Neo-Hookean (C10) or Mooney-Rivlin (C10, C01); D1 sets
-    compressibility (0: incompressible). Pa, and 1/Pa for D1."""
+    """Rubber-like materials, by strain energy (ADR 0111; Abaqus's forms, as CalculiX's):
+    Neo-Hookean (C10), Mooney-Rivlin (C10, C01), Yeoh (C10, C20, C30: powers of I1b - 3),
+    Ogden (up to three pairs mu_i, alpha_i: sum 2 mu_i / alpha_i^2 (lambda_b^alpha_i
+    summed - 3)) and Arruda-Boyce (mu and the locking stretch lambda_m, its five-term
+    series). D1 sets compressibility (0: incompressible): (J - 1)^2 / D1, and for
+    Arruda-Boyce ((J^2 - 1)/2 - ln J) / D1. Pa, and 1/Pa for D1.
+
+    The constants added after the first two models are left out of the stored file (and
+    so of content hashes) at their defaults, so an older rubber keeps its run key."""
 
     model_config = ConfigDict(extra="forbid")
 
-    model: Literal["neo_hookean", "mooney_rivlin"] = "neo_hookean"
-    c10: float
+    model: Literal["neo_hookean", "mooney_rivlin", "yeoh", "ogden", "arruda_boyce"] = "neo_hookean"
+    c10: float = 0.0
     c01: float = 0.0
+    c20: float = 0.0  # Yeoh
+    c30: float = 0.0
+    mu1: float = 0.0  # Ogden: (mu_i, alpha_i); a pair with mu_i = 0 is unused
+    alpha1: float = 0.0
+    mu2: float = 0.0
+    alpha2: float = 0.0
+    mu3: float = 0.0
+    alpha3: float = 0.0
+    mu: float = 0.0  # Arruda-Boyce
+    lambda_m: float = 0.0
     d1: float = 0.0
+
+    ADDED: ClassVar[tuple[str, ...]] = ("c20", "c30", "mu1", "alpha1", "mu2", "alpha2",
+                                        "mu3", "alpha3", "mu", "lambda_m")  # fmt: skip
+
+    @model_serializer(mode="wrap")
+    def _without_unused_constants(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            for key in self.ADDED:
+                if data.get(key) == 0.0:
+                    data.pop(key, None)
+        return data
+
+    @model_validator(mode="after")
+    def _constants_of_its_model(self) -> Hyperelasticity:
+        if self.d1 < 0:
+            raise ValueError("D1 must be 0 (incompressible) or positive")
+        if self.model in ("neo_hookean", "yeoh") and self.c10 <= 0:
+            raise ValueError(f"a {self.label()} material needs C10 > 0")
+        if self.model == "mooney_rivlin" and self.c10 + self.c01 <= 0:
+            raise ValueError("a Mooney-Rivlin material needs C10 + C01 > 0")
+        if self.model == "ogden":
+            pairs = self.ogden_terms()
+            if not pairs or any(a == 0 for _m, a in pairs):
+                raise ValueError("an Ogden material needs mu1 and alpha1 (each alpha nonzero)")
+            if sum(m for m, _a in pairs) <= 0:
+                raise ValueError("an Ogden material needs mu1 + mu2 + mu3 > 0 (its shear "
+                                 "modulus)")  # fmt: skip
+        if self.model == "arruda_boyce" and (self.mu <= 0 or self.lambda_m <= 1):
+            raise ValueError("an Arruda-Boyce material needs mu > 0 and a locking stretch "
+                             "lambda_m > 1")  # fmt: skip
+        return self
+
+    def label(self) -> str:
+        return {"neo_hookean": "Neo-Hookean", "mooney_rivlin": "Mooney-Rivlin", "yeoh": "Yeoh",
+                "ogden": "Ogden", "arruda_boyce": "Arruda-Boyce"}[self.model]  # fmt: skip
+
+    def ogden_terms(self) -> list[tuple[float, float]]:
+        """The Ogden pairs (mu_i, alpha_i) in use: up to the last with mu_i nonzero."""
+        pairs = [(self.mu1, self.alpha1), (self.mu2, self.alpha2), (self.mu3, self.alpha3)]
+        while pairs and pairs[-1][0] == 0:
+            pairs.pop()
+        return pairs
+
+    def shear_modulus(self) -> float:
+        """The initial shear modulus, Pa: what sets a rubber's stiffness at rest."""
+        if self.model == "ogden":
+            return sum(m for m, _a in self.ogden_terms())  # 2 mu/alpha^2: mu0 = sum mu_i
+        if self.model == "arruda_boyce":
+            lm2 = self.lambda_m**2
+            return self.mu * (1 + 3 / (5 * lm2) + 99 / (175 * lm2**2) + 513 / (875 * lm2**3)
+                              + 42039 / (67375 * lm2**4))  # fmt: skip
+        c01 = self.c01 if self.model == "mooney_rivlin" else 0.0
+        return 2 * (self.c10 + c01)
 
 
 class AnisotropicConductivity(BaseModel):

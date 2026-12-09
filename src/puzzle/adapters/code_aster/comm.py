@@ -2476,8 +2476,18 @@ def _material(
                 f"material '{m.name}': give a compressible hyperelastic material (D1 > 0; "
                 "2/D1 is the bulk modulus); FEniCSx solves D1 = 0 in displacement and "
                 "pressure", code="unsupported")  # fmt: skip
+        # its energy is C10 (I1b-3) + C01 (I2b-3) + C20 (I1b-3)^2 + K/2 (J-1)^2: a
+        # Yeoh material with C30 = 0, but no Ogden or Arruda-Boyce
+        if h.model in ("ogden", "arruda_boyce") or (h.model == "yeoh" and h.c30):
+            raise InputError(
+                f"material '{m.name}': Code_Aster's ELAS_HYPER takes Neo-Hookean, "
+                f"Mooney-Rivlin and Yeoh with C30 = 0, not {h.label()}"
+                f"{' with C30' if h.model == 'yeoh' else ''}; CalculiX solves it",
+                code="unsupported")  # fmt: skip
         c01 = h.c01 if h.model == "mooney_rivlin" else 0.0
-        return f"ELAS_HYPER=_F(C10={h.c10:.12g}, C01={c01:.12g}, K={2 / h.d1:.12g}{rho})"
+        c20 = f", C20={h.c20:.12g}" if h.model == "yeoh" else ""
+        return (f"ELAS_HYPER=_F(C10={h.c10:.12g}, C01={c01:.12g}{c20}, K={2 / h.d1:.12g}"
+                f"{rho})")  # fmt: skip
     o = m.models.orthotropic_elasticity
     if o is not None:  # in the material axes (ADR 0049), L T N taken as `order` of 1 2 3
         a = need("thermal_expansion")[0] if expansion else None

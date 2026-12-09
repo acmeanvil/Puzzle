@@ -762,6 +762,9 @@ def solve_solid_mixed(case, msh, degree, dx, ds, facets, tag, piecewise, out) ->
 
 # --- finite strain (ADR 0111: hyperelasticity, large deflection) -------------------------
 
+# Arruda-Boyce's series, W = mu sum C_i / lambda_m^(2i-2) (I1b^i - 3^i), as CalculiX's
+AB_SERIES = (1 / 2, 1 / 20, 11 / 1050, 19 / 7000, 519 / 673750)
+
 
 def solve_solid_large(case, msh, degree, dx, ds, facets, tag, piecewise, out) -> None:
     """Static finite strain by Newton with UFL's exact Jacobian, the loads and prescribed
@@ -770,7 +773,9 @@ def solve_solid_large(case, msh, degree, dx, ds, facets, tag, piecewise, out) ->
     Strain energies, per material: a hyperelastic one CalculiX's and Code_Aster's
     Mooney-Rivlin (Neo-Hookean at C01 = 0),
         W = C10 (I1b - 3) + C01 (I2b - 3) + (J - 1)^2 / D1,
-    I1b = J^-2/3 I1 and I2b = J^-4/3 I2 of C = F^T F; any other St Venant-Kirchhoff,
+    I1b = J^-2/3 I1 and I2b = J^-4/3 I2 of C = F^T F, plus Yeoh's C20 (I1b - 3)^2 +
+    C30 (I1b - 3)^3, or Arruda-Boyce's series with ((J^2 - 1)/2 - ln J) / D for its
+    volume (Ogden is refused by case.py); any other St Venant-Kirchhoff,
     lambda/2 tr(E)^2 + mu E:E of the Green-Lagrange E, as their elastic materials under
     large deflection. `case["large"]["mixed"]`: displacement and pressure (Taylor-Hood
     P2-P1), the volumetric term p (J - 1) - D1 p^2 / 4, stationary in p where
@@ -800,6 +805,8 @@ def solve_solid_large(case, msh, degree, dx, ds, facets, tag, piecewise, out) ->
         return f
 
     rubber, c10, c01, inv_d1, d1, mu, lam, rho = ({} for _ in range(8))
+    c20, c30, chain = {}, {}, {}
+    ab = [{} for _ in AB_SERIES]  # Arruda-Boyce's terms mu C_i / lambda_m^(2i-2)
     for m in case["materials"]:
         g, props, h = m["group"], m["properties"], m.get("hyperelastic")
         if "density" in props:
@@ -807,6 +814,11 @@ def solve_solid_large(case, msh, degree, dx, ds, facets, tag, piecewise, out) ->
         if h is not None:
             rubber[g], c10[g], c01[g], d1[g] = 1.0, h["c10"], h["c01"], h["d1"]
             inv_d1[g] = 1.0 / h["d1"] if h["d1"] > 0 else 0.0
+            c20[g], c30[g] = h.get("c20", 0.0), h.get("c30", 0.0)
+            if "lambda_m" in h:
+                chain[g] = 1.0
+                for i, c in enumerate(AB_SERIES):
+                    ab[i][g] = h["mu"] * c / h["lambda_m"] ** (2 * i)
             continue
         if mixed:  # case.py refuses it; never solve an elastic body with no volume term
             raise SystemExit("the mixed finite-strain solve takes hyperelastic bodies only")
@@ -816,6 +828,9 @@ def solve_solid_large(case, msh, degree, dx, ds, facets, tag, piecewise, out) ->
         mu[g], lam[g] = e / (2 * (1 + nu)), e * nu / ((1 + nu) * (1 - 2 * nu))
     rubber, c10, c01, inv_d1, d1, mu, lam = (cellwise(x) for x in
                                              (rubber, c10, c01, inv_d1, d1, mu, lam))  # fmt: skip
+    yeoh, chains = any(c20.values()) or any(c30.values()), bool(chain)
+    c20, c30, chain = cellwise(c20), cellwise(c30), cellwise(chain)
+    ab = [cellwise(a) for a in ab]
 
     w = fem.Function(W)
     test = ufl.TestFunction(W)
@@ -830,17 +845,38 @@ def solve_solid_large(case, msh, degree, dx, ds, facets, tag, piecewise, out) ->
     J = ufl.det(F)
     I1 = ufl.tr(C)
     I2 = (I1**2 - ufl.tr(C * C)) / 2
-    iso = c10 * (J ** (-2 / 3) * I1 - 3) + c01 * (J ** (-4 / 3) * I2 - 3)
+    I1b = J ** (-2 / 3) * I1
+    E = (C - identity) / 2
+    svk = lam / 2 * ufl.tr(E) ** 2 + mu * ufl.inner(E, E)
+
+    def stress_of(iso, volume):  # the first Piola-Kirchhoff stress
+        if mixed:
+            psi = iso + p * (J - 1) - d1 * p**2 / 4
+        else:
+            psi = rubber * (iso + inv_d1 * volume) + (1 - rubber) * svk
+        return ufl.diff(psi, F)
+
+    iso = c10 * (I1b - 3) + c01 * (J ** (-4 / 3) * I2 - 3)
+    volume = (J - 1) ** 2
+    # Quadrature as for Mooney-Rivlin: UFL's estimate grows with each power of I1b (the
+    # Yeoh bar took over 30 min at its estimate, against 3 for Neo-Hookean), and the
+    # stretch in a quadratic element needs no more
+    from ufl.algorithms import estimate_total_polynomial_degree
+    from ufl.algorithms.apply_algebra_lowering import apply_algebra_lowering
+    from ufl.algorithms.apply_derivatives import apply_derivatives
+
+    base = ufl.inner(stress_of(iso, volume), ufl.grad(v))  # lowered as FFCx does
+    degree_q = estimate_total_polynomial_degree(apply_derivatives(apply_algebra_lowering(base)))
+    dq = dx(metadata={"quadrature_degree": degree_q})
+    if yeoh:
+        iso += c20 * (I1b - 3) ** 2 + c30 * (I1b - 3) ** 3
+    if chains:  # Arruda-Boyce's series and volume term
+        iso += sum(a * (I1b ** (i + 1) - 3 ** (i + 1)) for i, a in enumerate(ab))
+        volume = (1 - chain) * volume + chain * ((J**2 - 1) / 2 - ufl.ln(J))
+    P = stress_of(iso, volume)
+    residual = ufl.inner(P, ufl.grad(v)) * dq
     if mixed:
-        psi = iso + p * (J - 1) - d1 * p**2 / 4
-    else:
-        E = (C - identity) / 2
-        svk = lam / 2 * ufl.tr(E) ** 2 + mu * ufl.inner(E, E)
-        psi = rubber * (iso + inv_d1 * (J - 1) ** 2) + (1 - rubber) * svk
-    P = ufl.diff(psi, F)  # the first Piola-Kirchhoff stress
-    residual = ufl.inner(P, ufl.grad(v)) * dx
-    if mixed:
-        residual += ((J - 1) - d1 * p / 2) * q * dx
+        residual += ((J - 1) - d1 * p / 2) * q * dq
 
     factor = fem.Constant(msh, 0.0)  # the load factor, 0 to 1 over the step
     n0 = ufl.FacetNormal(msh)

@@ -302,7 +302,8 @@ The maintainer accepted the record as written and answered its three open points
      tolerance 0.1 %). Next on it: fully incompressible materials through mixed u–p
      (Code_Aster's 3D_INCO_UPG, ADR 0082; it can't, so FEniCSx solves them: "Fully
      incompressible rubber, on FEniCSx" below), more forms (Yeoh, Ogden, Arruda–Boyce where
-     the solvers have them), fitting constants to test data in the material builder,
+     the solvers have them: "More strain energies" below), fitting constants to test data
+     in the material builder,
      and hyperelasticity on MOOSE as its shoot-out partner;
    - **MOOSE's other modules** join this record's plan after its step 4, each claimed
      on its benchmark: Navier–Stokes (a third CFD solver beside OpenFOAM and
@@ -1132,3 +1133,38 @@ sides draw in by λ^−½ to 2e-17 m (tolerance 1e-10); Mooney–Rivlin and the 
 the same, at most 9e-15. Large deflection (`test_element_choice.py`): the pressed
 cantilever −27.2247 mm down, −2.1354 mm in (CalculiX −27.2247, −2.1355), the elastica
 0.3004 L and 0.0560 L, CalculiX's.
+
+## More strain energies: Yeoh, Ogden, Arruda–Boyce (2026-12-08)
+
+Amendment 3's next item. `Hyperelasticity.model` takes `yeoh` (C10, C20, C30: powers of
+Ī1 − 3), `ogden` (up to three pairs μᵢ, αᵢ; W = Σ 2μᵢ/αᵢ² (λ̄1^αᵢ + λ̄2^αᵢ + λ̄3^αᵢ − 3), so
+the shear modulus is Σμᵢ) and `arruda_boyce` (μ and the locking stretch λm, the five-term
+series; its volume term ((J² − 1)/2 − ln J)/D), Abaqus's forms, which CalculiX takes. The
+new constants are left out of the stored file at 0 (a wrapping serializer), so a rubber
+stored before keeps its content hash and run key; each model's validator asks for its own
+constants in words. `Hyperelasticity.shear_modulus()` sizes MOOSE's tolerances and the
+test's D1.
+
+- CalculiX writes all three (`inp._hyperelastic_cards`): YEOH's D2 and D3 and Ogden's
+  D2… as 1e30, since rubber.f divides by each; Ogden's constants eight a line.
+- Code_Aster's ELAS_HYPER is C10, C01, C20 and K: it writes Yeoh with C30 = 0 and refuses
+  C30, Ogden and Arruda–Boyce, pointing to CalculiX.
+- FEniCSx adds Yeoh's terms and Arruda–Boyce's series and volume term to its energy
+  (cellwise, only when a body uses them), compressible or, at D1 = 0, in u–p (Arruda–
+  Boyce with D1 > 0 is refused there). It refuses Ogden: UFL's principal stretches have
+  no derivative where two are equal, as at rest. UFL's quadrature estimate grows with
+  each power of Ī1 (the Yeoh bar took over 30 minutes against Neo-Hookean's 3), so the
+  residual is integrated at the degree estimated for Mooney–Rivlin, which the earlier
+  figures keep to the digit: the Yeoh bar takes 36 s.
+- MOOSE stays Neo-Hookean and names the form it refuses.
+- The material builder offers the five models, showing each one's constants only.
+
+**Measured** (`test_the_other_strain_energies_follow_their_closed_forms`, the same bar, bulk
+modulus 1000 times the shear modulus, against the incompressible uniaxial closed forms
+P = dW/dλ; tolerance 0.1 %), at 1.5 and 0.7: Yeoh (0.4, −0.04, 0.01 MPa) −0.046 % and
+−0.022 % on CalculiX and FEniCSx; Yeoh without C30 −0.066 % and −0.030 % on CalculiX,
+Code_Aster and FEniCSx; Treloar's three-pair Ogden −0.047 % and −0.028 % on CalculiX;
+Arruda–Boyce (0.8 MPa, λm = 3) −0.060 % and −0.028 % on CalculiX and FEniCSx. The solvers
+agree with each other to six digits in every case. Fully incompressible on FEniCSx, Yeoh
+and Arruda–Boyce join the D1 = 0 test: all eight cases within 2.9e-15 of the closed form
+(4e-16 to 7e-15 before the quadrature change), the sides within 8e-18 m.

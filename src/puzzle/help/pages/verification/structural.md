@@ -300,7 +300,21 @@ and −0.032 %, CalculiX's and Code_Aster's figures to the digit (2026-12-08).
 `test_a_fully_incompressible_bar_is_the_closed_form` sets D1 = 0, which FEniCSx alone
 solves, in displacement and pressure (Taylor–Hood): J = 1 holds exactly, the stretch is
 homogeneous and quadratic elements represent it whole, so the force must be the closed
-form to 1e-10 and the sides draw in by λ^−½ to 1e-12 m. Measured 7e-15 and 2e-17 m.
+form to 1e-10 and the sides draw in by λ^−½ to 1e-12 m. Measured within 2.9e-15 and
+8e-18 m, Yeoh and Arruda–Boyce too.
+
+`test_the_other_strain_energies_follow_their_closed_forms` runs the same bar in Yeoh
+(C10 0.4, C20 −0.04, C30 0.01 MPa; and without C30, which Code_Aster takes), Ogden
+(Treloar's three pairs) and Arruda–Boyce (μ 0.8 MPa, λm = 3), against the incompressible
+nominal stress P = dW/dλ, for Ogden
+
+$$P = \sum_i \frac{2 \mu_i}{\alpha_i} \left(\lambda^{\alpha_i - 1} - \lambda^{-\alpha_i/2 - 1}\right)$$
+
+and for the forms in Ī1 alone P = 2 (λ − λ⁻²) ∂W/∂Ī1 at Ī1 = λ² + 2/λ. Tolerance 0.1 %;
+measured at 1.5 and 0.7: Yeoh −0.046 % and −0.022 % (CalculiX, FEniCSx), Yeoh without
+C30 −0.066 % and −0.030 % (CalculiX, Code_Aster, FEniCSx), Ogden −0.047 % and −0.028 %
+(CalculiX), Arruda–Boyce −0.060 % and −0.028 % (CalculiX, FEniCSx), the solvers equal to
+six digits (2026-12-08).
 
 ## MOOSE
 

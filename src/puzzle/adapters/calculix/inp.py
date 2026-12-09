@@ -938,10 +938,7 @@ def _material_cards(m: Material, comp: Component, expansion: bool = False) -> li
                 "(D1 > 0; 2/D1 is the bulk modulus, about 1000 times the shear modulus "
                 "2 (C10 + C01) for a rubber); FEniCSx solves D1 = 0 in displacement and "
                 "pressure", code="unsupported")  # fmt: skip
-        if hyper.model == "neo_hookean":
-            cards += ["*HYPERELASTIC, NEO HOOKE", _row_floats([hyper.c10, hyper.d1])]
-        else:
-            cards += ["*HYPERELASTIC, MOONEY-RIVLIN", _row_floats([hyper.c10, hyper.c01, hyper.d1])]
+        cards += _hyperelastic_cards(hyper)
         if "density" in p:
             cards += ["*DENSITY", f"{p['density']:.10g}"]
     elif "solid_mechanics" in types and ortho is not None:  # in the material axes (ADR 0049)
@@ -993,6 +990,30 @@ def _material_cards(m: Material, comp: Component, expansion: bool = False) -> li
 
 def _row_floats(values) -> str:
     return ", ".join(f"{v:.10g}" for v in values)
+
+
+# A higher volumetric term (J - 1)^2i / D_i left out: CalculiX divides by each D_i
+# (rubber.f), so it is written huge rather than 0
+NO_VOLUME_TERM = 1e30
+
+
+def _hyperelastic_cards(h) -> list[str]:
+    """*HYPERELASTIC for a material's strain energy (ADR 0111), CalculiX's (Abaqus's)
+    constants in its order; at most eight a line."""
+    if h.model == "neo_hookean":
+        return ["*HYPERELASTIC, NEO HOOKE", _row_floats([h.c10, h.d1])]
+    if h.model == "mooney_rivlin":
+        return ["*HYPERELASTIC, MOONEY-RIVLIN", _row_floats([h.c10, h.c01, h.d1])]
+    if h.model == "yeoh":
+        values = [h.c10, h.c20, h.c30, h.d1, NO_VOLUME_TERM, NO_VOLUME_TERM]
+        return ["*HYPERELASTIC, YEOH", _row_floats(values)]
+    if h.model == "arruda_boyce":
+        return ["*HYPERELASTIC, ARRUDA-BOYCE", _row_floats([h.mu, h.lambda_m, h.d1])]
+    pairs = h.ogden_terms()
+    values = [v for pair in pairs for v in pair]
+    values += [h.d1] + [NO_VOLUME_TERM] * (len(pairs) - 1)
+    rows = [values[i : i + 8] for i in range(0, len(values), 8)]
+    return [f"*HYPERELASTIC, OGDEN, N={len(pairs)}"] + [_row_floats(r) for r in rows]
 
 
 def _orientation(project: Project, assignment, m: Material, name: str) -> list[str]:

@@ -95,6 +95,31 @@ def test_make_a_plastic_material_with_a_table_and_a_variant(app):
     assert v.models.plasticity.curves[0].points[0] == (0.0, 400e6)
 
 
+def test_a_rubber_shows_its_own_strain_energy_constants(app):
+    """ADR 0111: each model's constants only, typed in MPa; the others stored as 0."""
+    b = MaterialBuilder()
+    b.new()
+    e = b.editor
+    e.name.setText("Treloar rubber")
+    e.model_on["hyperelasticity"].setChecked(True)
+    e.hyper_kind.setCurrentIndex(e.hyper_kind.findData("ogden"))
+    rows = e.hyper_form
+    shown = {n for n, line in e.fields["hyperelasticity"].items() if rows.isRowVisible(line)}
+    assert shown == {"mu1", "alpha1", "mu2", "alpha2", "mu3", "alpha3", "d1"}
+    e.fields["hyperelasticity"]["c10"].setText("5")  # hidden: not Ogden's, left out
+    e.fields["hyperelasticity"]["mu1"].setText("0.63")
+    e.fields["hyperelasticity"]["alpha1"].setText("1.3")
+    e.fields["hyperelasticity"]["d1"].setText("1e-9")
+    h = e.material().models.hyperelasticity
+    assert (h.model, h.mu1, h.alpha1, h.c10) == ("ogden", pytest.approx(0.63e6), 1.3, 0.0)
+    assert h.shear_modulus() == pytest.approx(0.63e6)
+    e.hyper_kind.setCurrentIndex(e.hyper_kind.findData("arruda_boyce"))
+    e.fields["hyperelasticity"]["mu"].setText("0.8")
+    e.fields["hyperelasticity"]["lambda_m"].setText("1")
+    with pytest.raises(ValueError, match="lambda_m > 1"):
+        e.material()
+
+
 def test_editing_a_shipped_material_saves_your_copy(app):
     b = MaterialBuilder()
     choose(b, "structural_steel")
