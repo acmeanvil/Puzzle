@@ -184,6 +184,11 @@ def test_heat_and_structure_solved_together_bend_the_bar(tmp_path, solver):
         f"hottest {hot - 273.15:.4f} C"
     )
     assert hot == pytest.approx(120 + 273.15, abs=1e-6)
+    # the displacements' kernels take the temperature (d eps_th / dT in the Jacobian):
+    # Newton then converges in one iteration, as a linear problem should (four without)
+    log = next((tmp_path / "run").rglob("solver.log")).read_text(encoding="utf-8")
+    assert "Missing coupled" not in log
+    assert "2 Nonlinear |R|" not in log
     assert lift == pytest.approx(LIFT, rel=0.02)
     assert stretch == pytest.approx(STRETCH, rel=0.02)
     if not available("calculix"):
@@ -274,6 +279,8 @@ def test_a_hot_bar_softens_as_its_table_says(tmp_path, solver):
     text = next((tmp_path / "run").rglob("job.i")).read_text(encoding="utf-8")
     assert "ComputeVariableIsotropicElasticityTensor" in text
     assert "eigenstrain" not in text
+    log = next((tmp_path / "run").rglob("solver.log")).read_text(encoding="utf-8")
+    assert "Missing coupled" not in log  # dC/dT in the displacements' Jacobian
     u = run.results.last("displacement")
     x = run.mesh.node_coords(u.ids)[:, 0]
     stretch = u.values[x > L - 1e-9][:, 0].mean()

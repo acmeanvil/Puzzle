@@ -1079,8 +1079,15 @@ The record's smaller pieces still open, built in this order (the maintainer, 202
   physics' variables (`progress.physics_of`: the displacements together, temperature,
   potential, contact's multipliers, gap heat flux) and reports each over the total's first
   residual against the total's criterion, capped at the total (it prints six digits), so
-  the panel draws a curve per physics under the total. On thermal bending the
-  temperature meets the criterion at the third iteration and the displacements at the
-  fourth. MOOSE's last set-up warning ran into the residuals with no blank line and had
-  swallowed them; a message now ends at a residual line. `tests/test_progress_moose.py`
+  the panel draws a curve per physics under the total. On the recorded thermal bending
+  run the temperature met the criterion at the third iteration and the displacements at
+  the fourth. MOOSE's last set-up warning ran into the residuals with no blank line and
+  had swallowed them; a message now ends at a residual line. `tests/test_progress_moose.py`
   on the recorded run (`moose_coupled`); the coupled integration tests unchanged.
+- **The temperature in the displacements' Jacobian** (decision 6): that recorded run
+  warned "Missing coupled variables {temperature}" once per displacement kernel: the
+  SolidMechanics action wasn't given the temperature, so Newton missed d ε_th/dT and
+  dC/dT. `inputfile._solid` now sets `temperature` on the action beside thermal
+  expansion or temperature-dependent elasticity (not with AD, whose Jacobian is whole).
+  Thermal bending now converges in one Newton iteration instead of four, the answers
+  unchanged; `test_moose.py` asserts no warning and no second iteration.

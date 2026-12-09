@@ -771,6 +771,11 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
     ad = "AD" if plastic else ""
     if ad:
         quasi.set(use_automatic_differentiation=True)
+    elif thermal or softened:
+        # the stress's dependence on T in the Jacobian (d eps_th / dT, dC/dT): without
+        # it Newton saw only the temperature's own block, and MOOSE warned "Missing
+        # coupled variables {temperature}" once per displacement kernel
+        quasi.set(temperature="temperature")
     quasi.close().close().close()
     materials = inp["Materials"]
     reference = reference_temperature(comp) if thermal else None
