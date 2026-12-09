@@ -204,8 +204,9 @@ everything up while installing.
   them.
 - Running a study that has a pending job: that solves it again. Resume it in Jobs.
 - A stall is not a failure: a big factorisation can be quiet for minutes.
-- Load stepping on Elmer or FEniCSx (or anything but increments on MOOSE), or a direct
-  linear solver on Code_Saturne or OpenFOAM: refused. Leave the setting unset.
+- Load stepping on Elmer (or anything but increments on MOOSE and on FEniCSx, which
+  takes them in finite strain only: large deflection or a rubber), or a direct linear
+  solver on Code_Saturne or OpenFOAM: refused. Leave the setting unset.
 - A setting that can do nothing in its step is refused, never quietly dropped: load
   stepping outside a static structural step, a tolerance or iteration limit in a
   modal, buckling or harmonic step, output thinning where there are no increments.

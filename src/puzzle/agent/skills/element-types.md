@@ -74,6 +74,10 @@ solver's own type outright (expert use: it is written as given).
   as a follower load (TYPE_CHARGE='SUIV').
 - The two agree to five digits on a pressed cantilever, and both match the elastica
   within 1 %.
+- FEniCSx (ADR 0111) solves static 3D steps by Newton on St Venant–Kirchhoff (rubber on
+  its Mooney–Rivlin energy), the loads over `increments` (10), pressure following the
+  face: the pressed cantilever and the elastica equal to CalculiX's to four digits. No
+  springs, remote loads, imported fields or rotation there yet.
 - On Code_Aster, beams become POU_D_T_GD (geometrically exact) under large deflection:
   the elastica to four digits. Their section forces (`beam_forces`) are constant along
   each element (one Gauss point), so a member's end shows the first element's middle:

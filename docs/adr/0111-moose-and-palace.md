@@ -300,7 +300,8 @@ The maintainer accepted the record as written and answered its three open points
      P = 2 (C10 + C01/λ)(λ − λ⁻²): −0.057 %, −0.051 %, −0.027 %, −0.032 %, CalculiX and
      Code_Aster equal to six digits (`tests/integration/test_hyperelasticity.py`,
      tolerance 0.1 %). Next on it: fully incompressible materials through mixed u–p
-     (Code_Aster's 3D_INCO_UPG, ADR 0082), more forms (Yeoh, Ogden, Arruda–Boyce where
+     (Code_Aster's 3D_INCO_UPG, ADR 0082; it can't, so FEniCSx solves them: "Fully
+     incompressible rubber, on FEniCSx" below), more forms (Yeoh, Ogden, Arruda–Boyce where
      the solvers have them), fitting constants to test data in the material builder,
      and hyperelasticity on MOOSE as its shoot-out partner;
    - **MOOSE's other modules** join this record's plan after its step 4, each claimed
@@ -1091,3 +1092,43 @@ The record's smaller pieces still open, built in this order (the maintainer, 202
   expansion or temperature-dependent elasticity (not with AD, whose Jacobian is whole).
   Thermal bending now converges in one Newton iteration instead of four, the answers
   unchanged; `test_moose.py` asserts no warning and no second iteration.
+
+## Fully incompressible rubber, on FEniCSx (2026-12-08)
+
+Amendment 3's next item for hyperelasticity, mixed u–p for D1 = 0. Code_Aster was the
+candidate named (3D_INCO_UPG, ADR 0082), and it can't: measured on the rubber bar,
+STAT_NON_LINE stops with ELEMENTS3_16 "Comportement: GREEN_LAGRANGE non implanté" on
+MINC_TETRA10, and ELAS_HYPER takes Green–Lagrange alone. A rubber puts the whole step
+under Green–Lagrange, so Code_Aster now refuses any `mixed_up` element choice beside a
+hyperelastic material before writing (it had written it and failed in the solver).
+CalculiX has no hybrid elements. So the solver for a fully incompressible rubber is
+FEniCSx, where u–p is exact:
+
+- `study.solve_solid_large`: static 3D finite strain by Newton with UFL's exact
+  Jacobian. Strain energies per material: CalculiX's and Code_Aster's Mooney–Rivlin,
+  W = C10 (Ī1 − 3) + C01 (Ī2 − 3) + (J − 1)²/D1 (Neo-Hookean at C01 = 0), the same
+  energy the other two solve; elastic bodies St Venant–Kirchhoff, as their elastic
+  materials under large deflection. D1 = 0, or the bodies choosing `mixed_up`:
+  Taylor–Hood P2–P1 with p (J − 1) − D1 p²/4, which is the compressible energy again
+  where D1 > 0 and holds J = 1 at D1 = 0 (every body hyperelastic, quadratic
+  tetrahedra; refused otherwise).
+- Loads ramped over the shared `increments` (10 by default; refused on a linear step,
+  where it would do nothing), an increment that fails halved and grown back by 1.5.
+  The first Newton correction of an increment carries the held dofs' change from the
+  tangent at the converged state: moving them first crushed the element layer under
+  a moved face (a 2.5 mm pull gave an 11 mm first correction and J < 0). Forces,
+  tractions and body loads dead; a pressure follows the face (−p J F⁻ᵀN). Each
+  increment is a step: displacement, Cauchy stress and `reaction_force`, the residual
+  at the held dofs. `case.LARGE_FEATURES`, kept in step with study.py by a test.
+- With it FEniCSx takes `geometric_nonlinearity` on static 3D steps (it refused it
+  before) and claims `hyperelasticity`.
+
+**Measured** (`tests/integration/test_hyperelasticity.py`, the 10 x 10 x 100 mm bar on
+tet10): with bulk modulus 1000 times the shear, Neo-Hookean and Mooney–Rivlin at 1.5
+and 0.7: −0.057 %, −0.051 %, −0.027 %, −0.032 % of the incompressible closed form,
+CalculiX's and Code_Aster's figures to the digit. At D1 = 0 the stretch is homogeneous
+and quadratic elements hold it whole: the force is the closed form to 7e-15 and the
+sides draw in by λ^−½ to 2e-17 m (tolerance 1e-10); Mooney–Rivlin and the squashed bar
+the same, at most 9e-15. Large deflection (`test_element_choice.py`): the pressed
+cantilever −27.2247 mm down, −2.1354 mm in (CalculiX −27.2247, −2.1355), the elastica
+0.3004 L and 0.0560 L, CalculiX's.

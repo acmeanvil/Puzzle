@@ -363,6 +363,12 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
             raise InputError(
                 f"Code_Aster: hyperelastic materials are solved in static and transient "
                 f"structural steps here, not {step.type} steps", code="unsupported")  # fmt: skip
+        if any(c.formulation == "mixed_up" for c in comp.elements):  # measured 2026-12-08
+            raise InputError(
+                "Code_Aster: its mixed u-p elements (3D_INCO_UPG) don't take ELAS_HYPER's "
+                "Green-Lagrange strain (ELEMENTS3_16), which a hyperelastic material puts on "
+                "the whole step; leave the element choice out, or solve a fully "
+                "incompressible rubber on FEniCSx", code="unsupported")  # fmt: skip
         nlgeom = True
     if nlgeom and (thermal or step.type not in ("stationary", "transient")):
         raise InputError(  # ADR 0082 decision 6: DYNA_NON_LINE takes it too
@@ -2468,7 +2474,8 @@ def _material(
         if h.d1 <= 0.0:
             raise InputError(
                 f"material '{m.name}': give a compressible hyperelastic material (D1 > 0; "
-                "2/D1 is the bulk modulus)", code="unsupported")  # fmt: skip
+                "2/D1 is the bulk modulus); FEniCSx solves D1 = 0 in displacement and "
+                "pressure", code="unsupported")  # fmt: skip
         c01 = h.c01 if h.model == "mooney_rivlin" else 0.0
         return f"ELAS_HYPER=_F(C10={h.c10:.12g}, C01={c01:.12g}, K={2 / h.d1:.12g}{rho})"
     o = m.models.orthotropic_elasticity

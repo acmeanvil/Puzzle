@@ -146,8 +146,9 @@ Solve steps per job: 1.
 | couplings | joule_heating |
 | dimensions | 2d_axisymmetric, 2d_planar, 3d |
 | time schemes | backward_euler, bdf2, crank_nicolson, theta |
+| material models | hyperelasticity |
 | amplitude features | force, heat_flux, pressure |
-| shared settings | linear_solver, max_iterations, output_every, tolerance |
+| shared settings | increments, linear_solver, max_iterations, output_every, tolerance |
 | axes features | acceleration:cartesian, displacement:cartesian, displacement:cylindrical, force:cartesian, gravity:cartesian, rotation:cartesian, rotation:cylindrical |
 | field features | body_force:fx, body_force:fy, body_force:fz, body_temperature:T, convection:T_inf, convection:h, displacement:x, displacement:y, displacement:z, heat_flux:q, heat_generation:q, pressure:p, traction:tx, traction:ty, traction:tz |
 | field spectra | pressure:p |

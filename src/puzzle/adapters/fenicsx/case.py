@@ -35,7 +35,6 @@ from puzzle.adapters.common import (
     match_points,
     plane_thickness,
     rayleigh,
-    refuse_large_deflection,
     refuse_line_bodies,
     remote_load,
     remote_values,
@@ -168,7 +167,6 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
         check_thermal_helpers(comp, "FEniCSx")
     check_contacts(comp, set(), "FEniCSx", THREADS)
     refuse_line_bodies(mesh, "FEniCSx")
-    refuse_large_deflection(study.solve_steps(), "FEniCSx")
     serendipity = {b.element for b in mesh.blocks} & {"hex20", "wedge15", "quad8", "pyramid13"}
     if serendipity:  # ADR 0082: DOLFINx's cells are Lagrange
         raise InputError(
@@ -266,9 +264,11 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
             raise InputError(f"FEniCSx steps magnetic transients by backward Euler or BDF2, "
                              f"not {scheme}", code="unsupported")  # fmt: skip
 
-    mixed = _mixed_up(comp, mesh, physics, step, features, thermal_load)
+    large = _large(project, comp, mesh, physics, step, features, thermal_load)
+    mixed = large is None and _mixed_up(comp, mesh, physics, step, features, thermal_load)
     case = {
         "physics": physics,
+        **({"large": large} if large is not None else {}),  # ADR 0111: finite strain
         **({"joule": True} if joule else {}),  # ADR 0111: the heat solved after it
         **({"mixed_up": True} if mixed else {}),  # ADR 0082: Taylor-Hood P2-P1
         "dimension": comp.dimension,  # ADR 0048
@@ -289,6 +289,7 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
                     k: q.to_si() for k, q in project.get(a.material, Material).properties.items()
                 }
                 | _thickness(comp, a.selection, physics),
+                **_hyperelastic(project.get(a.material, Material)),
                 "tables": (
                     thermal_tables(project.get(a.material, Material), comp)
                     if physics == "heat_transfer" or joule
@@ -398,6 +399,74 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
 SOLID_3D = {"fixed", "displacement", "force", "pressure", "traction", "body_force",
             "elastic_support", "remote_force", "remote_displacement", "gravity",
             "acceleration", "rotation"}  # fmt: skip
+# What study.solve_solid_large writes (ADR 0111: finite strain): supports, dead loads
+# and a follower pressure.
+LARGE_FEATURES = {"fixed", "displacement", "force", "pressure", "traction", "body_force",
+                  "gravity", "acceleration"}  # fmt: skip
+
+
+def _hyperelastic(m: Material) -> dict:
+    """A hyperelastic material's constants for study.py (ADR 0111): Mooney-Rivlin's, C01 = 0
+    for Neo-Hookean, D1 = 0 fully incompressible."""
+    h = m.models.hyperelasticity
+    if h is None:
+        return {}
+    c01 = h.c01 if h.model == "mooney_rivlin" else 0.0
+    return {"hyperelastic": {"c10": h.c10, "c01": c01, "d1": h.d1}}
+
+
+def _large(project, comp, mesh: Mesh, physics: str, step, features, thermal_load) -> dict | None:
+    """The finite-strain solve's settings (ADR 0111), or None for a linear one: a static 3D
+    structural step with large deflection or a hyperelastic material. Displacement and
+    pressure (Taylor-Hood) when a rubber is fully incompressible (D1 = 0) or the bodies
+    choose mixed u-p; every body is then hyperelastic, on quadratic tetrahedra."""
+    materials = [project.get(a.material, Material) for a in comp.materials]
+    rubbers = [m for m in materials if m.models.hyperelasticity is not None]
+    large = physics == "solid_mechanics" and (
+        bool(step.settings.get("geometric_nonlinearity")) or bool(rubbers))  # fmt: skip
+    if not large:
+        if step.settings.get("increments") is not None:  # a linear solve has no load steps
+            raise InputError("FEniCSx steps loads only in finite strain (large deflection or a "
+                             "hyperelastic material): remove the increments",
+                             code="unsupported")  # fmt: skip
+        return None
+    why = None
+    if step.type != "stationary" or comp.dimension != "3d":
+        why = (f"{'hyperelastic materials' if rubbers else 'large deflection'} are solved in "
+               "static 3D steps so far")  # fmt: skip
+    elif thermal_load is not None or comp.welds or any(c.thread for c in comp.contacts):
+        why = "temperature loads, welds and threads aren't written with finite strain yet"
+    elif other := sorted({f.type for f in features} - LARGE_FEATURES):
+        why = f"finite strain doesn't take {', '.join(other)} yet"
+    elif any(f.type == "displacement" and (f.axes is not None or f.fields) for f in features):
+        why = "finite strain takes constant Cartesian displacements only"
+    elif any(f.fields for f in features):
+        why = "finite strain doesn't take values from imported fields yet"
+    elif any(f.type in ("gravity", "acceleration") and f.axes is not None for f in features):
+        why = "finite strain takes body loads along the global axes only"
+    if why:
+        raise InputError(f"FEniCSx: {why}", code="unsupported")
+    from puzzle.element_choice import choice_for
+
+    blocks = [b for b in mesh.blocks if b.dim == 3]
+    chosen = any((c := choice_for(comp, mesh, b)) is not None and c.formulation == "mixed_up"
+                 for b in blocks)  # fmt: skip
+    incompressible = [m.name for m in rubbers if m.models.hyperelasticity.d1 <= 0]
+    mixed = chosen or bool(incompressible)
+    if mixed:
+        need = (f"a fully incompressible material ({', '.join(incompressible)})"
+                if incompressible else "mixed u-p elements")  # fmt: skip
+        if len(rubbers) != len(comp.materials):
+            raise InputError(f"FEniCSx: {need} is solved in displacement and pressure, which "
+                             "takes hyperelastic bodies only: give every body a hyperelastic "
+                             "material, or the rubber a D1 > 0", code="unsupported")  # fmt: skip
+        if any(b.element != "tet10" for b in blocks):
+            raise InputError(f"FEniCSx: {need} is solved on quadratic tetrahedra "
+                             "(Taylor-Hood): set the mesh recipe's element order to 2",
+                             code="unsupported")  # fmt: skip
+    return {"mixed": mixed, "increments": int(step.settings.get("increments") or 10)}
+
+
 # The time schemes study.solve_magnetodynamics steps magnetic transients by.
 MAGNETIC_SCHEMES = ("backward_euler", "bdf2")
 # The loads and supports the mixed (u, p) solve writes (`study.solve_solid_mixed`).
@@ -622,6 +691,16 @@ def read_results(workdir: Path) -> Results:
         return Field(name, "node", comps, ids[order], values[order])
 
     results = Results(solver="fenicsx")
+    if "large_times" in data:  # finite strain (ADR 0111): a step per increment
+        series = ("large_times", "displacement_series", "stress_series", "reaction_series")
+        for t, u, s, r in zip(*(data[k] for k in series), strict=True):
+            fields = {
+                "displacement": field("displacement", ["x", "y", "z"], u),
+                "stress": field("stress", ["xx", "yy", "zz", "xy", "yz", "zx"], s),
+                "reaction_force": field("reaction_force", ["x", "y", "z"], r),
+            }
+            results.steps.append(StepResult(1, "", float(t), None, fields))
+        return results
     if "dynamic_times" in data:  # a structural transient (ADR 0041)
         for t, u, s in zip(
             data["dynamic_times"], data["displacement_series"], data["stress_series"], strict=True

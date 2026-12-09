@@ -279,3 +279,86 @@ def test_case_refuses_what_study_py_does_not_write_for_3d_solids():
     named |= set(re.findall(r'"(\w+)"', loads))
     assert named >= case.SOLID_3D
     assert "else:  # case.py refuses" in body
+
+
+def test_finite_strain_is_written_for_large_deflection_and_rubber(tmp_path):
+    """ADR 0111: a static step with large deflection, or a hyperelastic material, is
+    study.solve_solid_large's: the increments asked for, the rubber's constants (C01 = 0
+    for Neo-Hookean), displacement and pressure only when D1 = 0 on quadratic tets."""
+    from puzzle.model.schema import Hyperelasticity, Material, MaterialModels
+
+    fixed = Feature(type="fixed", selection="Bar/Root")
+    pull = Feature(type="force", selection="Bar/Tip", values={"x": Quantity(value=10, unit="N")})
+    large = SolveStep(type="stationary", settings={"geometric_nonlinearity": True,
+                                                   "increments": 4})  # fmt: skip
+    script, _ = _case(tmp_path / "a", [fixed, pull], large)
+    case = json.loads((script.parent / "case.json").read_text(encoding="utf-8"))
+    assert case["large"] == {"mixed": False, "increments": 4}
+    assert "hyperelastic" not in case["materials"][0]
+
+    def rubber(d1, order=2):
+        work = tmp_path / f"r{d1}{order}"
+        work.mkdir()
+        stepfile = write_bar_step(work / "bar.step")
+        structure = Physics(type="solid_mechanics", features=[fixed, pull])
+        project, comp = bar_project(stepfile, [structure], mesh_size_mm=5)
+        m = project.get(comp.materials[0].material, Material)
+        m.models = MaterialModels(hyperelasticity=Hyperelasticity(c10=4e5, c01=1e5, d1=d1))
+        project.objects[comp.mesh].element_order = order
+        study = project.add(Study(name="s", component=comp.id, solver="fenicsx",
+                                  steps=[SolveStep(type="stationary")]))  # fmt: skip
+        mesh = generate_mesh(project, comp.id, work, work / "m").mesh
+        FenicsxAdapter().write_input(project, study, mesh, work / "case")
+        return json.loads((work / "case" / "case.json").read_text(encoding="utf-8"))
+
+    case = rubber(1e-9)
+    assert case["large"] == {"mixed": False, "increments": 10}
+    assert case["materials"][0]["hyperelastic"] == {"c10": 4e5, "c01": 0.0, "d1": 1e-9}
+    assert rubber(0.0)["large"]["mixed"] is True
+    with pytest.raises(InputError, match="quadratic tetrahedra"):
+        rubber(0.0, order=1)
+
+
+def test_finite_strain_refuses_what_it_does_not_write(tmp_path):
+    fixed = Feature(type="fixed", selection="Bar/Root")
+    large = {"geometric_nonlinearity": True}
+    with pytest.raises(InputError, match="static 3D steps"):
+        _case(tmp_path / "a", [fixed], SolveStep(type="modal", settings=large))
+    spring = Feature(type="elastic_support", selection="Bar/Tip",
+                     values={"kn": Quantity(value=1e6, unit="N/m^3")})  # fmt: skip
+    with pytest.raises(InputError, match="doesn't take elastic_support"):
+        _case(tmp_path / "b", [fixed, spring], SolveStep(type="stationary", settings=large))
+    with pytest.raises(InputError, match="remove the increments") as info:  # linear: void
+        _case(tmp_path / "c", [fixed], SolveStep(type="stationary", settings={"increments": 5}))
+    assert info.value.code == "unsupported"
+
+
+def test_finite_strain_results_are_a_step_per_increment(tmp_path):
+    large = SolveStep(type="stationary", settings={"geometric_nonlinearity": True})
+    script, mesh = _case(tmp_path, [Feature(type="fixed", selection="Bar/Root")], large)
+    work, n = script.parent, len(mesh.node_ids)
+    series = np.stack([mesh.coords * t for t in (0.5, 1.0)])
+    np.savez(work / "results.npz", coords=mesh.coords, large_times=np.array([0.5, 1.0]),
+             displacement_series=series, stress_series=np.ones((2, n, 6)),
+             reaction_series=series * 3, displacement=series[-1])  # fmt: skip
+    steps = read_results(work).steps
+    assert [s.value for s in steps] == [0.5, 1.0]
+    last = steps[-1].fields
+    assert set(last) == {"displacement", "stress", "reaction_force"}
+    reaction = last["reaction_force"]
+    assert np.allclose(reaction.values, 3 * mesh.node_coords(reaction.ids))
+
+
+def test_finite_strain_takes_what_study_py_writes():
+    """case.LARGE_FEATURES is what study.solve_solid_large has a branch for."""
+    import re
+
+    from puzzle.adapters.fenicsx import case
+
+    source = case.SCRIPT.read_text(encoding="utf-8")
+    body = source[source.index("def solve_solid_large(") : source.index("def _dofs_of(")]
+    named = set(re.findall(r'f\["type"\] == "(\w+)"', body))
+    for group in re.findall(r'f\["type"\] in \(([^)]*)\)', body):
+        named |= set(re.findall(r'"(\w+)"', group))
+    assert named == case.LARGE_FEATURES
+    assert "else:  # case.LARGE_FEATURES" in body

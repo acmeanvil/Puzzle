@@ -936,7 +936,8 @@ def _material_cards(m: Material, comp: Component, expansion: bool = False) -> li
             raise InputError(
                 f"material '{m.name}': CalculiX needs a compressible hyperelastic material "
                 "(D1 > 0; 2/D1 is the bulk modulus, about 1000 times the shear modulus "
-                "2 (C10 + C01) for a rubber)", code="unsupported")  # fmt: skip
+                "2 (C10 + C01) for a rubber); FEniCSx solves D1 = 0 in displacement and "
+                "pressure", code="unsupported")  # fmt: skip
         if hyper.model == "neo_hookean":
             cards += ["*HYPERELASTIC, NEO HOOKE", _row_floats([hyper.c10, hyper.d1])]
         else:

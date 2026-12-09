@@ -25,14 +25,15 @@ response are on [Dynamics, buckling and explicit](help:verification/dynamics).
 | Elastic support | p h / E + p / kn | all four; tilted CalculiX against Code_Aster | 0.2 %; 1e-5 | 0.000 %; 4e-6 |
 | Orthotropic elasticity and conduction | F L / A E_i, k_i | CalculiX, Code_Aster | 0.5 %, 1 % | exact; 1.3861 K of 1.3863 |
 | Plasticity, small and large strain | bilinear hardening | CalculiX, Code_Aster, MOOSE | 2e-5, 1e-8, 1e-6; 0.5 % | CalculiX +0.19 %, Code_Aster −0.08 %, MOOSE exact and −0.004 % |
-| Hyperelasticity, stretched and squashed | incompressible uniaxial P(λ) | CalculiX, Code_Aster, MOOSE (Neo-Hookean) | 0.1 % | within 0.06 %; equal to 6 digits; MOOSE −0.014 %, −0.065 % |
+| Hyperelasticity, stretched and squashed | incompressible uniaxial P(λ) | CalculiX, Code_Aster, FEniCSx, MOOSE (Neo-Hookean) | 0.1 % | within 0.06 %; equal to 6 digits, FEniCSx too; MOOSE −0.014 %, −0.065 % |
+| Hyperelasticity, fully incompressible (D1 = 0) | incompressible uniaxial P(λ), sides λ^−½ | FEniCSx (displacement and pressure) | 1e-10 | 7e-15 |
 | MOOSE on the bar | Timoshenko; CalculiX on the same mesh; σ = E ε | MOOSE | 2 %; 1e-5; 1e-6 | +2.21e-7 from CalculiX; exact |
 | 2D: strip, Kirsch, Lamé, axisymmetric bar | closed forms | all four | 0.2 % to 2 % | Kirsch 3.030 to 3.046 σ |
 | 2D totals and result tools | p A, p W, p H t, p a / t | CalculiX, Code_Aster | 0.2 %, 0.5 % | to 5 digits |
 | 2D body and thermal loads | spinning disc, hanging strip, free expansion | all four | 0.5 %, 1 % | exact |
 | Second-order bricks | Timoshenko | per brick | 1 % | 0.9951, 0.9956, 0.9957 |
 | Element choices | Timoshenko, Euler-Bernoulli | per element | 1e-6 to 2 % | C3D8I 0.9934, p:2 0.995 |
-| Large deflection | Bisshopp and Drucker's elastica | CalculiX, Code_Aster, MOOSE | 1 % to 4 % | 0.3004 L and 0.0560 L on all three |
+| Large deflection | Bisshopp and Drucker's elastica | CalculiX, Code_Aster, MOOSE, FEniCSx | 1 % to 4 % | 0.3004 L and 0.0560 L on all four |
 | Plates and the Scordelis-Lo roof | plate tables; 0.3024 | CalculiX, Code_Aster | 1.5 %, 2 % | −1.04 % to +0.74 % |
 | Thick and quadrilateral shells | Kirchhoff, Mindlin | Code_Aster, CalculiX, PyNite | 0.5 % to 2 % | +0.04 %, +0.19 % |
 | Beams and frames | Timoshenko; matrix analysis | CalculiX, Code_Aster | 1 % | −0.85 % to +0.48 % |
@@ -294,6 +295,13 @@ must be above 0. MOOSE (ADR 0111 step 6) runs the Neo-Hookean bar as its compres
 `ComputeNeoHookeanStress` with the same μ = 2 C10 and K = 2/D1: measured −0.014 %
 stretched and −0.065 % squashed (2026-12-06); it has no Mooney–Rivlin.
 
+FEniCSx (ADR 0111) solves the same strain energy by Newton: −0.057 %, −0.051 %, −0.027 %
+and −0.032 %, CalculiX's and Code_Aster's figures to the digit (2026-12-08).
+`test_a_fully_incompressible_bar_is_the_closed_form` sets D1 = 0, which FEniCSx alone
+solves, in displacement and pressure (Taylor–Hood): J = 1 holds exactly, the stretch is
+homogeneous and quadratic elements represent it whole, so the force must be the closed
+form to 1e-10 and the sides draw in by λ^−½ to 1e-12 m. Measured 7e-15 and 2e-17 m.
+
 ## MOOSE
 
 `tests/integration/test_moose.py` (ADR 0111) runs MOOSE on the cantilever bar, the
@@ -410,18 +418,19 @@ hourglassed, 6.3 and 3.6 times too soft.
 
 ## Large deflection
 
-`tests/integration/test_element_choice.py`, CalculiX, Code_Aster and (ADR 0111 step 6)
-MOOSE:
+`tests/integration/test_element_choice.py`, CalculiX, Code_Aster, (ADR 0111 step 6)
+MOOSE and FEniCSx:
 
 - `test_follower_pressure_under_large_deflection`: the bar pressed on its top face to
   about L/7; the tip must fall short of the small-deflection w L⁴ / 8EI and draw in,
   and each solver must agree with CalculiX within 2 % down and 5 % in. ADR 0082 records
   −27.2247 and −27.2248 mm down, −2.1355 mm in: five digits; MOOSE (finite strain, ten
-  increments) −27.2224 mm down, −2.1286 mm in (2026-12-06);
+  increments) −27.2224 mm down, −2.1286 mm in (2026-12-06); FEniCSx (ADR 0111) −27.2247
+  mm down, −2.1354 mm in (2026-12-08);
 - `test_the_elastica`: a 200 x 10 x 2 mm strip under a tip load of fixed direction,
   P L² / EI = 1. Bisshopp and Drucker's elastica puts the tip 0.3017 L down and
   0.0566 L in; asserted within 2 % and 4 %. ADR 0082 records 0.3004 L and 0.0560 L on
-  both, and MOOSE gives the same (2026-12-06);
+  both, and MOOSE (2026-12-06) and FEniCSx (2026-12-08) give the same;
 - `test_the_elastica_on_beams` (static): a 1 m frame of line elements, within 1 % and
   3 %. ADR 0082 records Code_Aster (POU_D_T_GD) 0.3017 L and 0.0564 L, CalculiX
   0.2996 L and 0.0558 L. On Code_Aster the bending moment at a quarter, half and three

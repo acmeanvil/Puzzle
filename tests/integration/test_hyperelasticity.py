@@ -44,7 +44,7 @@ def nominal(model: str, stretch: float) -> float:
     return 2 * (C10 + c01 / stretch) * (stretch - stretch**-2)
 
 
-@over("calculix", "code_aster", "moose")
+@over("calculix", "code_aster", "moose", "fenicsx")
 @pytest.mark.parametrize("model", ["neo_hookean", "mooney_rivlin"])
 @pytest.mark.parametrize("stretch", [1.5, 0.7])
 def test_a_rubber_bar_stretches_as_the_closed_form_says(solver, model, stretch, tmp_path):
@@ -62,3 +62,33 @@ def test_a_rubber_bar_stretches_as_the_closed_form_says(solver, model, stretch, 
           f"{force / expected - 1:+.3%}; tip {reach * 1e3:.4f} mm")  # fmt: skip
     assert reach == pytest.approx((stretch - 1) * L, rel=1e-6)
     assert force == pytest.approx(expected, rel=1e-3)  # measured within 0.06 %
+
+
+@over("fenicsx")
+@pytest.mark.parametrize("model", ["neo_hookean", "mooney_rivlin"])
+@pytest.mark.parametrize("stretch", [1.5, 0.7])
+def test_a_fully_incompressible_bar_is_the_closed_form(solver, model, stretch, tmp_path):
+    """D1 = 0 (ADR 0111): FEniCSx solves displacement and pressure (Taylor-Hood), J = 1
+    held exactly, so the closed form above is the answer itself: the stretch is
+    homogeneous and quadratic elements hold it whole. The sides draw in by
+    lambda^-1/2. CalculiX and Code_Aster refuse D1 = 0 (Code_Aster's mixed elements,
+    3D_INCO_UPG, don't take ELAS_HYPER's Green-Lagrange strain)."""
+    from puzzle.model.schema import Material
+
+    p = rubber_bar(solver, model, stretch)
+    rubber = next(o for o in p.objects.values() if isinstance(o, Material))
+    rubber.models.hyperelasticity.d1 = 0.0
+    study = next(s for s in p.objects.values() if s.name == "Pull")
+    run = run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=1800)
+    last = run.results.steps[-1].fields
+    tip = run.mesh.groups["Bar/Tip"].node_ids
+    force = float(last["reaction_force"].at(tip)[:, 0].sum())
+    expected = nominal(model, stretch) * AREA
+    ids = last["displacement"].ids
+    xyz = run.mesh.node_coords(ids)
+    side = np.abs(last["displacement"].values[:, 1] - (stretch**-0.5 - 1) * xyz[:, 1]).max()
+    print(f"{model} at {stretch}, incompressible: force {force:.12g} N ({expected:.12g}), "
+          f"{force / expected - 1:+.2e}; sides off lambda^-1/2 by {side:.2e} m")  # fmt: skip
+    # measured 7e-15 (Neo-Hookean at 1.5)
+    assert force == pytest.approx(expected, rel=1e-10)
+    assert side < 1e-12

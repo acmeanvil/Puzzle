@@ -190,11 +190,17 @@ def main() -> None:
         solve_heat(case, msh, degree, dx, ds, facets, tag, of_temperature, out)
     elif case["physics"] == "electric_currents":  # ADR 0111, with Joule heating
         solve_currents(case, msh, degree, dx, ds, facets, tag, piecewise, of_temperature, out)
+    elif case.get("large"):  # ADR 0111: hyperelasticity, large deflection
+        case["_cells"] = lambda g: cells.find(tag(g))
+        solve_solid_large(case, msh, degree, dx, ds, facets, tag, piecewise, out)
     elif case.get("mixed_up"):  # ADR 0082: Taylor-Hood displacement and pressure
         solve_solid_mixed(case, msh, degree, dx, ds, facets, tag, piecewise, out)
     else:
         solve(case, msh, degree, dx, ds, facets, tag, piecewise, out)
-    if not transient and step["type"] != "frequency_domain":  # one solve: one increment
+    if case.get("large"):  # its increments were reported as they converged
+        for k, u in enumerate(out["displacement_series"], start=1):
+            track("displacement", out["coords"], u, k, time=float(out["large_times"][k - 1]))
+    elif not transient and step["type"] != "frequency_domain":  # one solve: one increment
         if "displacement" in out:
             track("displacement", out["coords"], out["displacement"], 1)
         if "temperature" in out:
@@ -752,6 +758,207 @@ def solve_solid_mixed(case, msh, degree, dx, ds, facets, tag, piecewise, out) ->
     trial, test = ufl.TrialFunction(S), ufl.TestFunction(S)
     out["stress"] = solve_linear(ufl.inner(trial, test) * dx, ufl.inner(voigt, test) * dx, [],
                                  S, "s", mass_matrix=True).x.array.reshape(-1, 6)  # fmt: skip
+
+
+# --- finite strain (ADR 0111: hyperelasticity, large deflection) -------------------------
+
+
+def solve_solid_large(case, msh, degree, dx, ds, facets, tag, piecewise, out) -> None:
+    """Static finite strain by Newton with UFL's exact Jacobian, the loads and prescribed
+    displacements ramped over increments (an increment that fails is halved).
+
+    Strain energies, per material: a hyperelastic one CalculiX's and Code_Aster's
+    Mooney-Rivlin (Neo-Hookean at C01 = 0),
+        W = C10 (I1b - 3) + C01 (I2b - 3) + (J - 1)^2 / D1,
+    I1b = J^-2/3 I1 and I2b = J^-4/3 I2 of C = F^T F; any other St Venant-Kirchhoff,
+    lambda/2 tr(E)^2 + mu E:E of the Green-Lagrange E, as their elastic materials under
+    large deflection. `case["large"]["mixed"]`: displacement and pressure (Taylor-Hood
+    P2-P1), the volumetric term p (J - 1) - D1 p^2 / 4, stationary in p where
+    p = 2 (J - 1) / D1, and J = 1 held exactly at D1 = 0 (fully incompressible).
+
+    Forces, tractions and body loads stay as given (dead loads); a pressure follows the
+    face, -p J F^-T N on the reference face. Each increment's displacement, Cauchy
+    stress and reactions (the residual at the held dofs) are kept."""
+    import basix.ufl
+
+    large = case["large"]
+    mixed = bool(large.get("mixed"))
+    cell = msh.basix_cell()
+    if mixed:
+        W = fem.functionspace(msh, basix.ufl.mixed_element([
+            basix.ufl.element("Lagrange", cell, 2, shape=(3,)),
+            basix.ufl.element("Lagrange", cell, 1)]))  # fmt: skip
+        Vu, _ = W.sub(0).collapse()
+    else:
+        W = Vu = fem.functionspace(msh, ("Lagrange", degree, (3,)))
+    space0 = fem.functionspace(msh, ("DG", 0))
+
+    def cellwise(values: dict) -> fem.Function:
+        f = fem.Function(space0)
+        for group, value in values.items():
+            f.x.array[case["_cells"](group)] = value
+        return f
+
+    rubber, c10, c01, inv_d1, d1, mu, lam, rho = ({} for _ in range(8))
+    for m in case["materials"]:
+        g, props, h = m["group"], m["properties"], m.get("hyperelastic")
+        if "density" in props:
+            rho[g] = props["density"]
+        if h is not None:
+            rubber[g], c10[g], c01[g], d1[g] = 1.0, h["c10"], h["c01"], h["d1"]
+            inv_d1[g] = 1.0 / h["d1"] if h["d1"] > 0 else 0.0
+            continue
+        if mixed:  # case.py refuses it; never solve an elastic body with no volume term
+            raise SystemExit("the mixed finite-strain solve takes hyperelastic bodies only")
+        if "youngs_modulus" not in props or "poissons_ratio" not in props:
+            raise SystemExit(f"material for '{g}' is missing Young's modulus or Poisson's ratio")
+        e, nu = props["youngs_modulus"], props["poissons_ratio"]
+        mu[g], lam[g] = e / (2 * (1 + nu)), e * nu / ((1 + nu) * (1 - 2 * nu))
+    rubber, c10, c01, inv_d1, d1, mu, lam = (cellwise(x) for x in
+                                             (rubber, c10, c01, inv_d1, d1, mu, lam))  # fmt: skip
+
+    w = fem.Function(W)
+    test = ufl.TestFunction(W)
+    if mixed:
+        u, p = ufl.split(w)
+        v, q = ufl.split(test)
+    else:
+        u, v = w, test
+    identity = ufl.Identity(3)
+    F = ufl.variable(identity + ufl.grad(u))
+    C = F.T * F
+    J = ufl.det(F)
+    I1 = ufl.tr(C)
+    I2 = (I1**2 - ufl.tr(C * C)) / 2
+    iso = c10 * (J ** (-2 / 3) * I1 - 3) + c01 * (J ** (-4 / 3) * I2 - 3)
+    if mixed:
+        psi = iso + p * (J - 1) - d1 * p**2 / 4
+    else:
+        E = (C - identity) / 2
+        svk = lam / 2 * ufl.tr(E) ** 2 + mu * ufl.inner(E, E)
+        psi = rubber * (iso + inv_d1 * (J - 1) ** 2) + (1 - rubber) * svk
+    P = ufl.diff(psi, F)  # the first Piola-Kirchhoff stress
+    residual = ufl.inner(P, ufl.grad(v)) * dx
+    if mixed:
+        residual += ((J - 1) - d1 * p / 2) * q * dx
+
+    factor = fem.Constant(msh, 0.0)  # the load factor, 0 to 1 over the step
+    n0 = ufl.FacetNormal(msh)
+    held = []  # (value, the correction's condition, its values on the collapsed space)
+    for f in case["features"]:
+        vals = f.get("values", {})
+        where = ds(tag(f["group"]))
+        if f["type"] in ("fixed", "displacement"):
+            for i, axis in enumerate("xyz"):
+                if f["type"] == "displacement" and axis not in vals:
+                    continue
+                value = 0.0 if f["type"] == "fixed" else float(vals[axis])
+                sub = W.sub(0).sub(i) if mixed else W.sub(i)
+                S, _ = sub.collapse()
+                step_of = fem.Function(S)
+                held.append((value, fem.dirichletbc(step_of, held_dofs((sub, S), f["group"]),
+                                                    sub), step_of))  # fmt: skip
+        elif f["type"] == "force":
+            traction = np.array([vals.get(c, 0.0) for c in "xyz"]) / f["area"]
+            residual -= factor * ufl.inner(fem.Constant(msh, traction), v) * where
+        elif f["type"] == "traction":
+            t = fem.Constant(msh, np.array([vals.get(c, 0.0) for c in ("tx", "ty", "tz")]))
+            residual -= factor * ufl.inner(t, v) * where
+        elif f["type"] == "pressure":  # follows the face: -p J F^-T N dA
+            residual += factor * vals["p"] * J * ufl.inner(ufl.inv(F).T * n0, v) * where
+        elif f["type"] == "body_force":
+            b = fem.Constant(msh, np.array([vals.get(c, 0.0) for c in ("fx", "fy", "fz")]))
+            residual -= factor * ufl.inner(b, v) * dx(tag(f["group"]))
+        elif f["type"] in ("gravity", "acceleration") and f["load"]["uniform"] is not None:
+            b = fem.Constant(msh, np.asarray(f["load"]["uniform"], dtype=float))
+            residual -= factor * cellwise(rho) * ufl.inner(b, v) * dx(tag(f["group"]))
+        else:  # case.LARGE_FEATURES keeps the two in step
+            raise SystemExit(f"{f['type']} is not written for finite strain")
+    jacobian = ufl.derivative(residual, w, ufl.TrialFunction(W))
+    bcs = [bc for _v, bc, _s in held]
+    limit, tolerance = setting("max_iterations", 30), setting("tolerance", 1e-8)
+    displacement_dofs = _sub_dofs(W, mixed)
+
+    def newton(increment: int, step: float) -> bool:
+        """This increment's Newton iterations from the last converged state: whether
+        the displacement correction fell below the tolerance. The first correction
+        carries the held dofs' change, from the tangent at the converged state (moving
+        them first would crush the elements under them before the rest could follow);
+        the later ones hold them still."""
+        for i in range(1, limit + 1):
+            for value, _bc, step_of in held:
+                step_of.x.array[:] = value * step if i == 1 else 0.0
+            delta = solve_linear(jacobian, -residual, bcs, W, "newton")
+            if not np.all(np.isfinite(delta.x.array)):
+                return False
+            w.x.array[:] += delta.x.array
+            size = max(np.abs(w.x.array[displacement_dofs]).max(), 1e-300)
+            change = float(np.abs(delta.x.array[displacement_dofs]).max() / size)
+            emit("iteration", increment=increment, number=i,
+                 residuals={"correction": change}, criteria={"correction": tolerance})  # fmt: skip
+            if change <= tolerance:
+                return True
+        return False
+
+    stress_space = fem.functionspace(msh, ("Lagrange", degree, (6,)))
+    sigma = P * F.T / J
+    voigt = ufl.as_vector([sigma[0, 0], sigma[1, 1], sigma[2, 2], sigma[0, 1], sigma[1, 2],
+                           sigma[2, 0]])  # fmt: skip
+    trial, test_s = ufl.TrialFunction(stress_space), ufl.TestFunction(stress_space)
+    mass = ufl.inner(trial, test_s) * dx
+    held_rows = np.unique(np.concatenate([_dofs_of(bc) for bc in bcs])) if bcs else []
+    _points(out, Vu)
+    times, displacements, stresses, reactions = [], [], [], []
+    count = int(large.get("increments", 10))
+    done, size, increment = 0.0, 1.0 / count, 0
+    while done < 1.0 - 1e-12:
+        step = min(size, 1.0 - done)
+        saved = w.x.array.copy()
+        factor.value = done + step
+        increment += 1
+        emit("increment", number=increment, size=step, time=done + step, end_time=1.0)
+        if not newton(increment, step):
+            w.x.array[:] = saved
+            size = step / 2
+            emit("diverged", increment=increment, reason="Newton did not converge: cut back")
+            if size < 1e-4:
+                raise SystemExit("finite strain: the increment fell below 1e-4 of the step")
+            continue
+        done += step
+        emit("converged", increment=increment, time=done)
+        uh = w.sub(0).collapse() if mixed else w
+        times.append(done)
+        displacements.append(uh.x.array.reshape(-1, 3).copy())
+        s = solve_linear(mass, ufl.inner(voigt, test_s) * dx, [], stress_space, "s",
+                         mass_matrix=True)  # fmt: skip
+        stresses.append(s.x.array.reshape(-1, 6).copy())
+        r = fem.Function(W)
+        r.x.array[:] = _vector(residual, len(r.x.array))
+        keep = np.zeros_like(r.x.array)
+        keep[held_rows] = r.x.array[held_rows]  # the free dofs' residual is round-off
+        r.x.array[:] = keep
+        reactions.append((r.sub(0).collapse() if mixed else r).x.array.reshape(-1, 3).copy())
+        size = min(size * 1.5, 1.0 / count)  # back up to the nominal after a cut
+    every = setting("output_every", 1)
+    pick = slice(every - 1, None, every) if every > 1 else slice(None)
+    out["large_times"] = np.asarray(times)[pick]
+    out["displacement_series"] = np.asarray(displacements)[pick]
+    out["stress_series"] = np.asarray(stresses)[pick]
+    out["reaction_series"] = np.asarray(reactions)[pick]
+    out["displacement"] = displacements[-1]
+
+
+def _dofs_of(bc) -> np.ndarray:
+    """The dofs (of the whole space) a boundary condition holds."""
+    return np.asarray(bc.dof_indices()[0])
+
+
+def _sub_dofs(W, mixed: bool) -> np.ndarray:
+    """The displacement's dofs in the whole space's array."""
+    if not mixed:
+        return np.arange(len(fem.Function(W).x.array))
+    _S, dofs = W.sub(0).collapse()
+    return np.asarray(dofs)
 
 
 # --- structural dynamics (ADR 0041) -----------------------------------------------------

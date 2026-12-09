@@ -47,6 +47,9 @@ class FenicsxAdapter(SolverAdapter):
     max_solve_steps = 1
     capabilities = Capabilities(
         welds=frozenset({"line"}),  # ADR 0078 step 3: springs added to K, as threads'
+        # ADR 0111: static finite strain (study.solve_solid_large), fully incompressible
+        # rubber in displacement and pressure (test_hyperelasticity.py)
+        material_models=frozenset({"hyperelasticity"}),
         planned_physics={  # not written yet (ADR 0072): listed, never offered as working
             "electromagnetic_waves": frozenset({"frequency_domain"}),
             # ADR 0090 FENICS-3: case.py solves custom PDEs steady or transient only
@@ -70,7 +73,8 @@ class FenicsxAdapter(SolverAdapter):
         | SUPPORT_FEATURES
         | VECTOR_LOAD_FEATURES,  # ADR 0044 stage 2, uniform or from fields
         shared_settings=frozenset(  # ADR 0023
-            {"linear_solver", "tolerance", "max_iterations", "output_every"}
+            # increments: finite strain's load steps (ADR 0111; refused on linear steps)
+            {"linear_solver", "tolerance", "max_iterations", "output_every", "increments"}
         ),
         amplitude_features=frozenset({"heat_flux", "force", "pressure"}),  # benchmarked
         axes_features=frozenset(

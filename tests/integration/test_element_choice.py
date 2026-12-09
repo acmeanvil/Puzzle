@@ -240,12 +240,12 @@ def test_lumped_capacity_has_no_undershoot(tmp_path, solver):
     assert coldest >= 293.15 - 1e-6
 
 
-@over("calculix", "code_aster", "moose")
+@over("calculix", "code_aster", "moose", "fenicsx")
 def test_follower_pressure_under_large_deflection(tmp_path, solver):
     """ADR 0082 decision 6: a cantilever bar pressed on its top face to about a quarter
     of its length's deflection, large deflection on. CalculiX's pressure follows the face
-    under NLGEOM; Code_Aster's now does too (TYPE_CHARGE='SUIV'). Both land on the same
-    tip, and short of the small-deflection wL⁴/8EI."""
+    under NLGEOM; Code_Aster's now does too (TYPE_CHARGE='SUIV'), and FEniCSx's (ADR 0111,
+    -p J F^-T N). All land on the same tip, and short of the small-deflection wL⁴/8EI."""
     from puzzle.geometry import import_step
     from puzzle.model.schema import NamedSelection
 
@@ -279,7 +279,7 @@ def test_follower_pressure_under_large_deflection(tmp_path, solver):
 FOLLOWED: dict = {}
 
 
-@over("calculix", "code_aster", "moose")
+@over("calculix", "code_aster", "moose", "fenicsx")
 def test_the_elastica(tmp_path, solver):
     """A thin strip (200 x 10 x 2 mm) as a cantilever under a tip load of fixed
     direction, PL²/EI = 1: Bisshopp & Drucker's elastica (Quart. Appl. Math. 3, 1945)
