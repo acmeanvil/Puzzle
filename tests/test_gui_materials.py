@@ -120,6 +120,43 @@ def test_a_rubber_shows_its_own_strain_energy_constants(app):
         e.material()
 
 
+def test_constants_fitted_to_test_data_fill_the_rubber(app):
+    """ADR 0111: Fit to test data… fits the pasted tests, draws them, and its constants
+    go into the fields, kept exact behind the digits shown."""
+    from puzzle.gui.hyperelastic_fit import HyperelasticFit
+    from puzzle.materials import hyperfit
+    from puzzle.model.schema import Hyperelasticity
+
+    rubber = Hyperelasticity(model="mooney_rivlin", c10=0.3e6, c01=0.05e6)
+    dialog = HyperelasticFit("mooney_rivlin")
+    for mode, stretches in (("uniaxial", [1.2, 1.5, 2.0, 3.0]), ("planar", [1.2, 1.6, 2.2])):
+        stress = hyperfit.nominal_stress(rubber, mode, stretches) / 1e6
+        dialog.tests[mode].setPlainText(
+            "strain, stress [MPa]\n" + "\n".join(f"{s - 1:.17g}, {p:.17g}" for s, p in
+                                                 zip(stretches, stress, strict=True)))  # fmt: skip
+    assert not dialog.ok.isEnabled()
+    fitted = dialog.fit()
+    assert fitted is not None, dialog.message.text()
+    assert fitted.material.c01 == pytest.approx(0.05e6, rel=1e-9)
+    assert dialog.ok.isEnabled() and len(dialog.plot.series) == 4
+    assert "R² 1.00000" in dialog.report.text()
+    dialog._accept()
+    b = MaterialBuilder()
+    b.new()
+    e = b.editor
+    e.ask_fit = lambda model: (dialog.result, dialog.note())
+    e.fit_constants()
+    assert e.model_on["hyperelasticity"].isChecked()
+    assert e.hyper_kind.currentData() == "mooney_rivlin"
+    h = e.material().models.hyperelasticity
+    assert (h.c10, h.c01) == (fitted.material.c10, fitted.material.c01)  # exact
+    assert "fitted to test data" in e.sources.toPlainText()
+    dialog.tests["uniaxial"].setPlainText("")
+    dialog.tests["planar"].setPlainText("")
+    assert dialog.fit() is None and "at least one test" in dialog.message.text()
+    dialog.deleteLater()
+
+
 def test_editing_a_shipped_material_saves_your_copy(app):
     b = MaterialBuilder()
     choose(b, "structural_steel")

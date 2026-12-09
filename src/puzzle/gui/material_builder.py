@@ -640,6 +640,10 @@ class MaterialEditor(QWidget):
                 self.fields[model][n] = line
             if model == "hyperelasticity":
                 self._hyper_rows()
+                fit = QPushButton("Fit to test data…")
+                fit.setToolTip("Constants from uniaxial, equibiaxial and planar tests")
+                fit.clicked.connect(lambda: self.fit_constants())
+                form.addRow(fit)
             column.addWidget(box)
         for box in self.model_on.values():
             box.toggled.connect(lambda _: self.on_change())
@@ -1270,6 +1274,37 @@ class MaterialEditor(QWidget):
             self.sources.appendPlainText(f"Hardening curve: {built.note}")
         self._curve_label()
         self.on_change()
+
+    def fit_constants(self) -> None:
+        """Fit to test data…: the fitted strain energy's constants into the fields (the
+        exact values kept behind the six digits shown), and a line in the sources."""
+        fitted = self.ask_fit(self.hyper_kind.currentData())
+        if fitted is None:
+            return
+        h, note = fitted
+        if not hasattr(self, "kept"):
+            self.kept = {}
+        self.model_on["hyperelasticity"].setChecked(True)
+        self.hyper_kind.setCurrentIndex(self.hyper_kind.findData(h.model))
+        for n, line in self.fields["hyperelasticity"].items():
+            if n not in HYPER_FIELDS[h.model] or (h.model == "ogden" and getattr(h, n) == 0
+                                                   and n != "d1"):  # fmt: skip
+                line.setText("")
+                continue
+            line.setText(f"{_to_display(n, getattr(h, n)):.6g}")
+            self.kept[("hyperelasticity", n)] = (line.text(), getattr(h, n))
+        if note not in self.sources.toPlainText():
+            self.sources.appendPlainText(note)
+        self._hyper_rows()
+        self.on_change()
+
+    def ask_fit(self, model: str):
+        """(the fitted Hyperelasticity, a note for the sources), or None (tests replace
+        this)."""
+        from puzzle.gui.hyperelastic_fit import HyperelasticFit
+
+        dialog = HyperelasticFit(model, self)
+        return (dialog.result, dialog.note()) if dialog.exec() else None
 
     def ask_curve(self, modulus, yield_strength, ultimate):
         """The curve builder's result (materials.curves.Hardening), or None (tests

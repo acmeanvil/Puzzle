@@ -1053,6 +1053,54 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         }
 
     @tool(
+        description="Hyperelastic constants fitted to rubber test data (ADR 0111): `tests` a "
+        "list of {mode: uniaxial|equibiaxial|planar, data: text of two columns strain, "
+        "stress (or file: a CSV in the project), strain: engineering|stretch|true, "
+        "stress_unit (default MPa; a header 'stress [psi]' wins), true_stress: bool}; "
+        "`model` neo_hookean, mooney_rivlin, yeoh, ogden (`terms` 1-3) or arruda_boyce; "
+        "relative errors by default; D1 from `d1` (1/Pa) or `poisson`, else 0. Returns the "
+        "constants (SI), R² and RMS relative error per test, the stretches where each test "
+        "is stable (Drucker) and warnings. With `material` (a project material), also "
+        "`command`: the edit setting its hyperelasticity, to pass to submit; nothing is "
+        "changed here."
+    )
+    @guarded
+    def material_fit_hyperelastic(tests: list[dict[str, Any]], model: str, terms: int = 2,
+                                  relative: bool = True, d1: float | None = None,
+                                  poisson: float | None = None,
+                                  material: str = "") -> dict[str, Any]:  # fmt: skip
+        from puzzle.commands import resolve
+        from puzzle.commands.model import Edit
+        from puzzle.materials import hyperfit
+        from puzzle.model.schema import Material
+
+        curves = []
+        try:
+            for t in tests:
+                text = t.get("data", "")
+                if t.get("file"):
+                    path = (root / t["file"]).resolve()
+                    if not path.is_relative_to(root.resolve()) or not path.is_file():
+                        raise PuzzleError(f"no file '{t['file']}' in the project", code="not_found")
+                    text = path.read_text(encoding="utf-8-sig")
+                curves.append(hyperfit.read_curve(
+                    text, t.get("mode", "uniaxial"), stress_unit=t.get("stress_unit", "MPa"),
+                    strain_kind=t.get("strain", "engineering"),
+                    true_stress=bool(t.get("true_stress", False))))  # fmt: skip
+            result = hyperfit.fit(curves, model, terms=terms, relative=relative, d1=d1,
+                                  poisson=poisson)  # fmt: skip
+        except ValueError as exc:
+            raise PuzzleError(str(exc), code="invalid") from None
+        out = result.summary()
+        if material:
+            target = resolve(session().project, material, Material)
+            data = result.material.model_dump(mode="json")
+            out["command"] = Edit(object=target.name, ops=[
+                {"op": "set", "path": "models.hyperelasticity", "value": data}
+            ]).model_dump(mode="json")  # fmt: skip
+        return out
+
+    @tool(
         description="Nuclear data libraries for radiation transport (ADR 0112): each one's role, "
         "whether it is installed here (size, entries, where), how to install it (the IAEA's "
         "FENDL-3.2c and IRDFF-II only as files the user downloads in a browser), its terms and "

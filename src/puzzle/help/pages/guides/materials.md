@@ -94,6 +94,21 @@ temperature-dependent materials setting off.
 - Plasticity's Hardening curve… starts at the yield stress at zero plastic strain, with
   strains increasing. Curve builder… makes one from Ramberg-Osgood, the ASME Annex 3-D
   curve or a bilinear fit.
+- Hyperelasticity's Fit to test data… finds a strain energy's constants from a rubber's
+  uniaxial, equibiaxial and planar (pure shear) tests. Paste each test as two columns,
+  strain then stress, or load it from a CSV; a header such as `stress [psi]` names the
+  stress's unit. Choose whether the first column is engineering strain, stretch or true
+  strain, and whether the stress is nominal or true. Then choose the strain energy (and
+  Ogden's number of terms) and Fit. The tests are drawn as points and the fit as lines.
+  Each test shows its R², its RMS relative error, and the stretches between which it is
+  stable (Drucker's condition, checked from 0.1 to 10). Use these constants fills in the
+  fields and adds a line to Sources.
+
+  The fit uses relative error by default, so small strains count as much as large ones;
+  Absolute favours the large ones. The tests fix only the shear behaviour, so D1 is 0
+  unless you give a Poisson's ratio (D1 = 2/K, with K = 2μ₀(1 + ν)/(3(1 − 2ν))) or D1
+  itself. Fitting to one kind of test is warned of: the constants may not follow the
+  other kinds.
 - Failure needs plasticity (a table or Johnson–Cook), and only explicit runs use it.
 - For material axes, give the assignment a coordinate system in Properties
   ([Components](help:guides/components)).

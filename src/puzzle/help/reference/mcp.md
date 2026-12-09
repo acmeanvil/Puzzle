@@ -315,6 +315,13 @@ What a material can be used for (ADR 0020): for each solver and analysis, the pr
 
 Arguments: `material`.
 
+<!-- key: mcp:material_fit_hyperelastic -->
+### material_fit_hyperelastic
+
+Hyperelastic constants fitted to rubber test data (ADR 0111): `tests` a list of {mode: uniaxial|equibiaxial|planar, data: text of two columns strain, stress (or file: a CSV in the project), strain: engineering|stretch|true, stress_unit (default MPa; a header 'stress [psi]' wins), true_stress: bool}; `model` neo_hookean, mooney_rivlin, yeoh, ogden (`terms` 1-3) or arruda_boyce; relative errors by default; D1 from `d1` (1/Pa) or `poisson`, else 0. Returns the constants (SI), R² and RMS relative error per test, the stretches where each test is stable (Drucker) and warnings. With `material` (a project material), also `command`: the edit setting its hyperelasticity, to pass to submit; nothing is changed here.
+
+Arguments: `d1`, `material`, `model`, `poisson`, `relative`, `terms`, `tests`.
+
 <!-- key: mcp:materials_export -->
 ### materials_export
 
@@ -749,7 +756,7 @@ Load a group of tools by area (the built-in agent starts with a core set; readin
 - frames: frames of members, section tables, member design, seismic, combinations
 - mesh: mesh quality, element types, convergence, error estimates, adaptivity, mesh shoot-outs
 - physics: symmetry, magnetics and wavelength checks, explicit dynamics estimates, modes and matrices, couplings, electromagnetic ports
-- materials: checking materials, exporting the library
+- materials: checking materials, exporting the library, fitting rubber constants
 - fields: imported fields: importing and checking them
 - results: more results: derived results, probes and paths, integrals, histories, exports, solver logs
 - operators: operators, recipes and the schematic: values, adding, wiring, exports

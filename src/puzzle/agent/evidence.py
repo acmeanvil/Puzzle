@@ -55,6 +55,7 @@ VERBS = {
     "contact_check": "Checked the contacts of {component}",
     "contacts_find": "Looked for contacts in {component}",
     "material_check": "Checked the material {material}",
+    "material_fit_hyperelastic": "Fitted {model} constants to rubber test data",
     "solver_settings": "Read the solver settings of {study}",
     "versions_list": "Listed the versions",
     "version_save": "Saved a version",

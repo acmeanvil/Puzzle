@@ -98,6 +98,31 @@ In `models`, each a typed block. Values are SI numbers (Pa, W/(m K)), not quanti
   Code_Aster.
 - `hyperelasticity` (ADR 0111): `model` Neo-Hookean (`c10`), Mooney-Rivlin (`c10`, `c01`), Yeoh (`c10`, `c20`, `c30`), Ogden (`mu1`, `alpha1`, up to `mu3`, `alpha3`; shear modulus mu1 + mu2 + mu3) or Arruda-Boyce (`mu`, `lambda_m` > 1), Pa, with `d1` in 1/Pa (the bulk modulus is 2/d1: about 1000 times the shear modulus, 2 (c10 + c01), for a rubber). Yeoh, Ogden and Arruda-Boyce: CalculiX writes all three; Code_Aster Yeoh with c30 = 0 only; FEniCSx Yeoh and Arruda-Boyce (not Ogden); MOOSE none. CalculiX (`*HYPERELASTIC`) and Code_Aster (`ELAS_HYPER`) in static and transient steps, always solved with large deflection; d1 = 0 (fully incompressible) is refused there (FEniCSx solves it, below), as are modal and buckling steps, plasticity or material axes on the same material, and (Code_Aster) thermal expansion. Such a material needs no Young's modulus or Poisson's ratio. MOOSE (ADR 0111 step 6) writes Neo-Hookean only, in static steps, as its compressible `ComputeNeoHookeanStress` with the same shear modulus 2 c10 and bulk modulus 2/d1; it refuses Mooney-Rivlin, thermal expansion and plasticity in the same model. FEniCSx (ADR 0111) writes both models in static 3D steps by Newton on the same strain energy, the loads in `increments` (10 by default); d1 = 0 there is solved in displacement and pressure (Taylor-Hood, quadratic tetrahedra, every body hyperelastic), J = 1 held exactly: the solver for a fully incompressible rubber. Benchmark: a rubber bar stretched to 1.5 and pressed to 0.7, within 0.07 % of the closed form for every model on each solver that writes it; fully incompressible on FEniCSx, the closed form to 1e-14.
 
+Constants from test data: `material_fit_hyperelastic`. Use it when the user has a
+rubber's test curves rather than its constants.
+
+- **`tests`**: a list of `{mode: uniaxial|equibiaxial|planar, data: "strain, stress"
+  lines}`, or `file` for a CSV in the project.
+  - `strain` is `engineering` (the default), `stretch` or `true`.
+  - `stress_unit` is MPa by default; a header such as `stress [psi]` overrides it.
+  - Set `true_stress: true` when the second column is true stress.
+- **`model`**: the strain energy. For Ogden, `terms` gives the number of pairs (1-3).
+- **Compressibility**: `poisson` (for example 0.49) or `d1`; with neither, D1 is 0.
+- **What it returns**:
+  - the constants in SI;
+  - R² and RMS relative error for each test;
+  - `stable_stretch`, the Drucker-stable range of each test within 0.1 to 10;
+  - warnings.
+- **With `material`**, it also returns `command`, an edit that sets that material's
+  hyperelasticity; submit it.
+
+Mistakes:
+- Fitting many constants to one kind of test (Ogden's three terms to a uniaxial curve
+  alone): the fit follows that test and can be wrong, even unstable, in others. Give
+  uniaxial plus equibiaxial or planar data where it exists; one kind alone is warned of.
+- Using constants whose stable range ends inside the strains the model will reach.
+- Treating strain in % as a fraction. Divide it by 100 first.
+
 Elmer and FEniCSx refuse these models, but only for a study that solves the model's
 physics: a plastic steel still serves a heat study there. For the material axes, give
 the assignment an `axes` (a coordinate system's id); without it, `axis1` and `axis2`

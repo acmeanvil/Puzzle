@@ -55,8 +55,8 @@ GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
                 "modes and matrices, couplings, electromagnetic ports",
                 ("symmetry_plane", "symmetry_repeat", "magnetic_check", "wave_check",
                  "explicit_estimate", "em_results", "couplings", "ports")),
-    "materials": ("checking materials, exporting the library",
-                  ("material_check", "materials_export")),
+    "materials": ("checking materials, exporting the library, fitting rubber constants",
+                  ("material_check", "materials_export", "material_fit_hyperelastic")),
     "fields": ("imported fields: importing and checking them",
                ("field_import", "field_check")),
     "results": ("more results: derived results, probes and paths, integrals, histories, "
@@ -100,7 +100,7 @@ READ_ONLY = frozenset({
     # planners: they return the commands to submit and change nothing themselves
     "frame_geometry", "frame_grid", "parts_split", "bolts_generate", "bolt_make_modelled",
     "bolt_make_beam", "weld_add", "weld_make_modelled", "weld_make_line", "field_import",
-    "weak_springs", "em_results",
+    "weak_springs", "em_results", "material_fit_hyperelastic",
 })  # fmt: skip
 DESTRUCTIVE = frozenset({"version_restore", "job_cancel", "unlink"})
 

@@ -303,7 +303,7 @@ The maintainer accepted the record as written and answered its three open points
      (Code_Aster's 3D_INCO_UPG, ADR 0082; it can't, so FEniCSx solves them: "Fully
      incompressible rubber, on FEniCSx" below), more forms (Yeoh, Ogden, Arruda–Boyce where
      the solvers have them: "More strain energies" below), fitting constants to test data
-     in the material builder,
+     in the material builder ("Constants fitted to test data" below),
      and hyperelasticity on MOOSE as its shoot-out partner;
    - **MOOSE's other modules** join this record's plan after its step 4, each claimed
      on its benchmark: Navier–Stokes (a third CFD solver beside OpenFOAM and
@@ -1168,3 +1168,49 @@ Arruda–Boyce (0.8 MPa, λm = 3) −0.060 % and −0.028 % on CalculiX and FEni
 agree with each other to six digits in every case. Fully incompressible on FEniCSx, Yeoh
 and Arruda–Boyce join the D1 = 0 test: all eight cases within 2.9e-15 of the closed form
 (4e-16 to 7e-15 before the quadrature change), the sides within 8e-18 m.
+
+## Constants fitted to test data (2026-12-09)
+
+This is Amendment 3's next item. A rubber is usually known by its test curves, not by its
+constants. `puzzle/materials/hyperfit.py` fits any of the five strain energies to
+uniaxial, equibiaxial and planar (pure shear) tests: Treloar's three incompressible,
+homogeneous tests with free lateral faces. Each test is nominal stress against stretch.
+
+- **Stresses.** Each test's stress is P = g W1 + h W2, the strain energy's derivatives
+  by Ī1 and Ī2 times each test's factors; Ogden uses its principal form. The tests check
+  these formulas against the work of each strain energy along each test's path, P =
+  dW/dλ over the faces pulled, written out apart from them (to 1e-7).
+- **Fitting.** Every form is linear in its moduli once its shape constants are fixed.
+  So the moduli are linear least squares inside a search over the shape constants
+  (variable projection):
+  - Neo-Hookean, Mooney–Rivlin and Yeoh are solved directly.
+  - Arruda–Boyce takes a bounded search over λm.
+  - Ogden runs SciPy's `least_squares` over the exponents, from each combination of
+    seven starting exponents.
+
+  Errors are relative by default, as in Abaqus, so small strains count as much as large
+  ones; absolute errors are a choice.
+- **Stability.** Drucker's condition is checked in each test, as Abaqus checks it: the
+  true stress must rise with the logarithmic strain. Each test reports the range of
+  stretches about 1, between 0.1 and 10, where it does.
+- **Warnings.** A fit warns when it is unstable inside a test's own stretches, when it is
+  stable only over a narrow range, and when one kind of test was fitted with more than
+  one constant.
+- **D1.** These tests are incompressible, so they don't fix D1. It is 0, typed in, or
+  taken from a Poisson's ratio: K = 2μ0(1 + ν)/(3(1 − 2ν)), D1 = 2/K.
+- **The way in.**
+  - The material builder's Fit to test data… (`gui/hyperelastic_fit.py`) takes pasted or
+    loaded tests. A header's `[unit]` names the stress unit. The strain can be
+    engineering, stretch or true, and the stress nominal or true. The dialog draws the
+    tests and the fit, and its constants go into the fields, kept exact.
+  - The MCP tool `material_fit_hyperelastic` returns the fit and, for a project
+    material, the edit to submit. It reads files inside the project only.
+  - The `materials` skill and guide describe both.
+
+**Measured** (`tests/test_hyperfit.py`, on data made from known constants in the three
+tests):
+- Neo-Hookean, Mooney–Rivlin and Yeoh come back to 1e-15.
+- Arruda–Boyce's λm and μ come back to 1.2e-9 and 7.2e-10.
+- Ogden's three pairs for Treloar's rubber, as usually quoted (0.63, 0.0012, −0.01 MPa;
+  1.3, 5, −2), come back in 0.8 s, the stresses to 1.4e-15. Those constants are
+  Drucker-unstable in equibiaxial tension past a stretch of 3.98, which the fit reports.
