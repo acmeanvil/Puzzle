@@ -83,7 +83,10 @@ submit(command={"command": "create", "kind": "probe", "data": {"name": "Tip defl
   harmonic frequencies, counted k of n) and nonlinear iterations (Picard or Newton on
   FEniCSx, `ComputeChange` on Elmer, as a relative change against the tolerance; on
   MOOSE Newton's residual over its first, `relative`, against the looser of nl_rel_tol
-  and nl_abs_tol over the first). MOOSE's cut-backs show as attempts of one time step
+  and nl_abs_tol over the first; physics solved together also give each physics' part,
+  `temperature`, `displacement`, `electric potential`, `contact`, over the same first
+  residual and against the same criterion, so the one still above it is the physics
+  holding Newton back). MOOSE's cut-backs show as attempts of one time step
   (a frictional static step's pseudo-step too); it prints "Aborting as solve did not
   converge" after every failed attempt, so read `final` for whether it gave up. Its
   probes aren't followed while solving.

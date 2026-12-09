@@ -2,6 +2,8 @@
 
 - moose_static: test_moose.py's cantilever (Steady, tet10): two Newton iterations.
 - moose_transient: its transient conduction (backward Euler, 60 steps of 10 s).
+- moose_coupled: test_moose.py's heat and structure solved together (thermal bending),
+  each physics' residual printed (`[Debug] show_var_residual_norms`, ADR 0111).
 - moose_cutback: the frictional stack that diverges (test_gap_conductance.py's, held on
   its symmetry planes and without automatic scaling) with dtmin lowered to 0.25, so MOOSE
   cuts its pseudo-step twice before it gives up."""
@@ -113,6 +115,30 @@ def test_cut_backs_and_a_run_that_gives_up(tmp_path):
     s = state(events)
     assert s.cutbacks == 2 and s.failed
     assert [d.code for d in diagnose(events)] == []  # three cut-backs make "cutbacks"
+
+
+def test_a_coupled_solve_gives_each_physics_residual(tmp_path):
+    """Each physics' part of Newton's residual, over the same first residual and against
+    the same criterion: under the total, never above it; the temperature converges first
+    (by the third iteration), the displacements decide."""
+    events = _feed(_parser("moose_coupled", tmp_path), "moose_coupled")
+    its = _of(events, Iteration)
+    assert [e.number for e in its] == [1, 2, 3, 4]
+    for e in its:
+        assert set(e.residuals) == {"relative", "temperature", "displacement"}
+        assert set(e.criteria) == set(e.residuals)
+        largest = max(e.residuals["temperature"], e.residuals["displacement"])
+        assert largest <= e.residuals["relative"]
+        parts = e.residuals["temperature"] ** 2 + e.residuals["displacement"] ** 2
+        assert parts**0.5 == pytest.approx(e.residuals["relative"], rel=1e-5)
+    third = its[2]  # the temperature has converged, the displacements haven't
+    assert third.residuals["temperature"] < third.criteria["temperature"]
+    assert third.residuals["displacement"] > 1e3 * third.criteria["displacement"]
+    assert its[-1].residuals["displacement"] < its[-1].criteria["displacement"]
+    assert _of(events, Converged)
+    assert state(events).line().count("relative") == 1  # the status line: the total
+    warned = [m for m in _of(events, Message) if m.level == "warning"]
+    assert len(warned) == 3 and all("Missing coupled" in m.text for m in warned)
 
 
 def test_the_log_window_colours_moose_lines():

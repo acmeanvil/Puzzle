@@ -78,7 +78,9 @@ advice, such as too-large steps, chattering contact or a body held by nothing.
 
 A result tool whose Follow option is on is plotted while the solve runs. CalculiX tracks
 all of them; Code_Aster up to four columns; FEniCSx and Elmer displacements and
-temperatures. MOOSE shows its time steps, Newton iterations and cut-backs, but its
+temperatures. MOOSE shows its time steps, Newton iterations and cut-backs (and, for
+physics solved together, a residual curve per physics under the total, so you see
+which one is slow to converge), but its
 results are read when the solve ends, so its result tools aren't plotted while it
 runs.
 Palace shows each frequency, time step or terminal it solves, counted over every

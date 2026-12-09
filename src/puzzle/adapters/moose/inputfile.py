@@ -333,6 +333,8 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                      absolute=floor, newmark=dynamic,
                      settings=_settings(study, step, touching))  # fmt: skip
     inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
+    if len(solved) > 1 and not modes:  # each physics' residual, for the Solution panel
+        inp["Debug"].set(show_var_residual_norms=True)
     text = inp.text()
     expert = study.expert_settings.get("moose", {})
     if expert:  # ADR 0023: placed in the input, or refused; never dropped

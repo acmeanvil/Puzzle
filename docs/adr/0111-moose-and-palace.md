@@ -1074,3 +1074,13 @@ The record's smaller pieces still open, built in this order (the maintainer, 202
   in an installed app, which ships no `containers/`, from Puzzle's source), and Build a
   solver's image… (or `puzzle solvers --image moose`) runs the engine that answers on
   `containers/<solver>`, tagged as solves look for it. `tests/test_solver_images.py`.
+- **Each physics' residual** (decision 6, the Solution panel): a MOOSE input solving
+  several physics writes `[Debug] show_var_residual_norms`; the parser sums each
+  physics' variables (`progress.physics_of`: the displacements together, temperature,
+  potential, contact's multipliers, gap heat flux) and reports each over the total's first
+  residual against the total's criterion, capped at the total (it prints six digits), so
+  the panel draws a curve per physics under the total. On thermal bending the
+  temperature meets the criterion at the third iteration and the displacements at the
+  fourth. MOOSE's last set-up warning ran into the residuals with no blank line and had
+  swallowed them; a message now ends at a residual line. `tests/test_progress_moose.py`
+  on the recorded run (`moose_coupled`); the coupled integration tests unchanged.

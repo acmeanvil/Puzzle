@@ -8,6 +8,11 @@
 - ` i Nonlinear |R| = r`: Newton's residual, i = 0 the initial one. Reported as
   r / r0 against the looser of `nl_rel_tol` and `nl_abs_tol` / r0, since MOOSE stops
   when either holds (the absolute one decides once the initial residual is tiny).
+- `|residual|_2 of individual variables:` then `name: value` lines, just before the
+  `|R|` line they belong to (`[Debug] show_var_residual_norms`, written when physics
+  are solved together): each physics' part (`PHYSICS_OF`: the displacements together,
+  temperature, potential, contact's multipliers) over the same r0 and against the same
+  criterion, so it sits under the total and shows which physics holds Newton back.
 - `Solve Converged!` / `Solve Did NOT Converge!`, the latter after PETSc's reason
   (`Nonlinear solve did not converge due to DIVERGED_DTOL iterations 3`); then
   `Aborting as solve did not converge` after every failed attempt, so the run's end is
@@ -42,6 +47,23 @@ _REASON = re.compile(r"Nonlinear solve did not converge due to (\w+)")
 _DOFS = re.compile(r"^Num DOFs:\s*(\d+)")
 _PROCESSORS = re.compile(r"^Num Processors:\s*(\d+)")
 _SETTING = r"^\s*{}\s*=\s*" + _NUM
+_VARIABLES = "|residual|_2 of individual variables:"
+_VARIABLE = re.compile(r"^(\w+):\s*" + _NUM + "$")
+
+
+def physics_of(variable: str) -> str:
+    """The physics a MOOSE variable belongs to, by Puzzle's names for them (inputfile)."""
+    if variable.startswith("disp_"):
+        return "displacement"
+    if variable == "potential":
+        return "electric potential"
+    if variable.endswith("_lm"):  # the mortar contact's multipliers
+        return "contact"
+    if variable.startswith("gap") and variable.endswith("_flux"):
+        return "gap heat flux"
+    return variable.replace("_", " ")
+
+
 # PETSc's SNES reasons, in words
 REASONS = {
     "DIVERGED_DTOL": "the residual grew past its divergence limit",
@@ -87,6 +109,7 @@ class MooseProgress(Parser):
         self.failure = ""  # Newton's last reason
         self.error = ""  # MOOSE's last error
         self.ended = False
+        self.variables: dict[str, float] | None = None  # each physics' squared norm, read
 
     def _start(self) -> list[Event]:
         if self.started:
@@ -110,8 +133,17 @@ class MooseProgress(Parser):
         out = self._start()
         text = line.strip()
         if self.block is not None:
-            return out + self._in_block(text)
-        if text in ("*** Warning ***", "*** ERROR ***", "*** Info ***"):
+            # a warning just before the solve runs straight into its residuals
+            if not (text == _VARIABLES or _RESIDUAL.match(text) or _TIME.match(text)):
+                return out + self._in_block(text)
+            out += self._in_block("")
+        if self.variables is not None and (m := _VARIABLE.match(text)):
+            name = physics_of(m.group(1))
+            self.variables[name] = self.variables.get(name, 0.0) + float(m.group(2)) ** 2
+            return out
+        if text == _VARIABLES:
+            self.variables = {}
+        elif text in ("*** Warning ***", "*** ERROR ***", "*** Info ***"):
             level = {"W": "warning", "E": "error", "I": "info"}[text[4]]
             self.block = (level, [], [text], self.lines)
         elif text.endswith("System:"):
@@ -128,6 +160,7 @@ class MooseProgress(Parser):
                 out += self._increment(k, time, size)
         elif m := _RESIDUAL.match(text):
             i, r = int(m.group(1)), float(m.group(2))
+            parts, self.variables = self.variables or {}, None
             if not self.increment:  # a Steady executioner: one increment, no time
                 out += self._increment(1, None, None)
             if i == 0 or self.first is None:
@@ -135,9 +168,13 @@ class MooseProgress(Parser):
             if i > 0:
                 self.iteration = i
                 crit = max(self.rel_tol, self.abs_tol / self.first)
+                residuals = {"relative": r / self.first}
+                if len(parts) > 1:  # one physics alone is the total again
+                    # never above the total: MOOSE prints each to six digits
+                    residuals |= {k: min(v**0.5, r) / self.first for k, v in parts.items()}
                 out.append(Iteration(step=self.step, increment=self.increment, number=i,
-                                     residuals={"relative": r / self.first},
-                                     criteria={"relative": crit}))  # fmt: skip
+                                     residuals=residuals,
+                                     criteria=dict.fromkeys(residuals, crit)))  # fmt: skip
         elif m := _REASON.search(text):
             self.reason = REASONS.get(m.group(1), m.group(1))
         elif text == "Solve Converged!":

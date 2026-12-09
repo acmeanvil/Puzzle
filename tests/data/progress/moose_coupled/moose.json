@@ -1,0 +1,1 @@
+{"physics": ["heat_transfer", "solid_mechanics"], "step": "stationary", "stepped": false, "modes": 0, "kick": 0.0, "scale": {"length": 1.0, "stress": 1.0}, "contacts": []}
