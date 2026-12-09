@@ -17,6 +17,20 @@ composition and a density, and the study a library.
   fission, 4 Maxwell at `kT`), `E` (MeV), `kT` (keV), `strength` (particles per second;
   a volume source's for the whole body). The catalog's default is D-T at 1e18 n/s.
   Several sources share the histories by their strengths.
+- **Plasma source** (`plasma_source`, on the void body holding the plasma): a tokamak
+  plasma through openmc-plasma-source, about the global z axis. Values: `major_radius`,
+  `minor_radius`, `pedestal_radius`, `shafranov_shift` (m), `elongation`,
+  `triangularity`, `mode` (1 L, 2 H, 3 A), `fuel` (1 D-T 50:50, 2 D-D), ion densities
+  at the centre, pedestal and separatrix (1/m³) with `ion_density_peaking`, ion
+  temperatures there (keV) with `ion_temperature_peaking` and `ion_temperature_beta`,
+  `start_angle` and `angle` (deg, 360 a whole torus). Its neutron rate comes from its
+  profiles, not a strength; the run records its fusion power, rate and volume
+  (`openmc.json` `plasma`). Puzzle refuses one whose last closed surface reaches
+  outside its body. The catalog's defaults are EU-DEMO-sized.
+- **Empty space**: assign the library's **Vacuum (void)** to a plasma chamber, a gap or a
+  port. It is a void to OpenMC (no material, no data needed); heat and structure refuse
+  it. A volume source can't go in a void (it is placed by its material): use a point or
+  plasma source there.
 - **k-eigenvalue** (an `eigenvalue` step): `power` (W) scales the heating and flux to
   that power; 0 leaves them per source neutron. No source is needed (fission starts it
   in the fissionable bodies); one given is the first guess.
@@ -70,6 +84,10 @@ so a temperature can be good while most elements are noisy; a temperature gradie
 or a peak in a small region is what needs more particles.
 
 ## Benchmarks
+
+`tests/integration/test_openmc_fusion.py`: a D-T plasma in a torus of vacuum inside a
+steel wall: the run's source rate is the plasma's, times 17.59 MeV its fusion power;
+the wall's two halves take the same heat within statistics.
 
 `tests/integration/test_openmc_benchmarks.py`: the uncollided flux from a thermal point
 source in a B-10 absorber, track length per shell within 0.9 % of S e^(-Σr)/(4πr²);

@@ -71,6 +71,33 @@ def test_two_boxes_share_their_face_once(tmp_path):
     assert sorted(g for v in f.volumes.values() for g in v.groups) == ["Left", "Right"]
 
 
+def test_a_shell_round_a_core_shares_a_centre_and_has_a_cavity(tmp_path):
+    """ADR 0112 step 4: nested bodies (a tokamak's wall round its chamber, the LiD
+    sphere's shells) share a centre of mass, so the re-read volumes are matched by volume
+    too; the shell's boundary is two closed surfaces, the outside and the cavity, each
+    turned to point out of the shell."""
+
+    def nested():
+        import gmsh
+
+        outer = gmsh.model.occ.addSphere(0, 0, 0, 0.1)
+        inner = gmsh.model.occ.addSphere(0, 0, 0, 0.06)
+        gmsh.model.occ.fragment([(3, outer)], [(3, inner)])
+        return ["Core", "Shell"]
+
+    f = dagmc.facets(_assembly(tmp_path, nested), facet_angle=2.0)
+    volumes = {v.groups[0]: v for v in f.volumes.values()}
+    import math
+
+    core = 4 / 3 * math.pi * 0.06**3
+    assert volumes["Core"].brep_volume == pytest.approx(core, rel=1e-6)
+    assert volumes["Shell"].brep_volume == pytest.approx(4 / 3 * math.pi * 0.1**3 - core, rel=1e-6)
+    for v in f.volumes.values():  # positive and close: every face pointing out of its body
+        assert abs(v.error) < 2e-3, (v.groups, v.error)
+    (shared,) = [s for s, (fw, rv) in f.senses.items() if rv]
+    assert set(f.senses[shared]) == set(f.volumes)
+
+
 def test_from_the_mesher_to_the_files(tmp_path):
     from conftest_geometry import bar_project, write_bar_step
 

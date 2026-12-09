@@ -32,7 +32,7 @@ EV = 1.602176634e-19  # J
 M_TO_CM = 100.0
 JOB = "openmc_job.py"
 SPEC = "spec.json"
-SOURCES = ("point_source", "volume_source")
+SOURCES = ("point_source", "volume_source", "plasma_source")
 DATA_MOUNT = "/nuclear-data"  # where a container run reads library <id> (`mounts`)
 
 
@@ -118,20 +118,92 @@ def check_coverage(materials: dict, entries: list) -> None:
                      code="nuclear_data_missing")  # fmt: skip
 
 
-def _volume_materials(project: Project, comp: Component, facets) -> dict[int, dict]:
-    """Each DAGMC volume's composition, by the material assigned to a group it is in."""
+def _volume_materials(project: Project, comp: Component, facets) -> dict[int, dict | None]:
+    """Each DAGMC volume's composition, by the material assigned to a group it is in;
+    None for a void (the library's Vacuum: a plasma chamber, a gap)."""
+    from puzzle.materials.registry import is_void
+
     out = {}
     for v in facets.volumes.values():
         given = [a for a in comp.materials if a.selection in v.groups]
         if not given:
             raise InputError(f"body {', '.join(v.groups)} has no material: radiation transport "
-                             "needs one on every body", code="incomplete_material")  # fmt: skip
+                             "needs one on every body (Vacuum (void) for empty space)",
+                             code="incomplete_material")  # fmt: skip
         if len({a.material for a in given}) > 1:
             raise InputError(f"body {', '.join(v.groups)} has two materials assigned "
                              f"({', '.join(a.selection for a in given)})",
                              code="invalid")  # fmt: skip
-        out[v.id] = _composition(project, given[0].material, given[0].selection)
+        void = is_void(project.get(given[0].material, Material))
+        out[v.id] = None if void else _composition(project, given[0].material, given[0].selection)
     return out
+
+
+def _plasma(f, facets, words: str) -> dict:
+    """A plasma source's parameters as openmc-plasma-source takes them (cm, m^-3, eV,
+    radians), its last closed surface checked inside the body it names."""
+    from puzzle.model.catalog import PLASMA_FUELS, PLASMA_MODES
+
+    def v(key):
+        q = f.values.get(key)
+        if q is None:
+            from puzzle.model.catalog import PLASMA
+
+            value, unit = PLASMA[key]
+            q = Quantity(value=value, unit=unit)
+        return q.to_si() if isinstance(q, Quantity) else float(q)
+
+    cm = M_TO_CM
+    kev = 1.0 / EV  # J -> eV
+    mode, fuel = int(round(v("mode"))), int(round(v("fuel")))
+    if mode not in PLASMA_MODES or fuel not in PLASMA_FUELS:
+        raise InputError(f"{words}: mode is one of {sorted(PLASMA_MODES)} and fuel one of "
+                         f"{sorted(PLASMA_FUELS)}", code="invalid")  # fmt: skip
+    r0, a, kappa, delta = v("major_radius"), v("minor_radius"), v("elongation"), v("triangularity")
+    if not (0 < a < r0) or kappa <= 0 or not abs(delta) < 1:
+        raise InputError(f"{words}: the minor radius must be above zero and below the major "
+                         "radius, the elongation above zero, the triangularity within -1 to 1",
+                         code="invalid")  # fmt: skip
+    if not 0 < v("pedestal_radius") <= a:
+        raise InputError(f"{words}: the pedestal radius is within the minor radius",
+                         code="invalid")  # fmt: skip
+    start, angle = v("start_angle"), v("angle")
+    if not 0 < abs(angle) <= 2 * np.pi + 1e-9:
+        raise InputError(f"{words}: its angle is above 0 and at most 360 degrees",
+                         code="invalid")  # fmt: skip
+    ids = [x.id for x in facets.volumes.values() if f.selection in x.groups]
+    if not ids:
+        raise InputError(f"{words}: no body in the geometry is in that selection", code="invalid")
+    # Its last closed surface (R0 + a cos(t + delta sin t), kappa a sin t) at a few toroidal
+    # angles, a hair inside: every point must be in the body (the plasma's void)
+    t = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    shrink = 0.98
+    rr = r0 + shrink * a * np.cos(t + delta * np.sin(t))
+    zz = shrink * kappa * a * np.sin(t)
+    for phi in start + angle * np.array([0.05, 0.5, 0.95]):
+        for r, z in zip(rr, zz, strict=True):
+            p = np.array([r * np.cos(phi), r * np.sin(phi), z]) * cm
+            if not any(winding(p, facets, i) > 0.5 for i in ids):
+                raise InputError(f"{words}: the plasma reaches outside {f.selection} (at R "
+                                 f"{r:.3g} m, Z {z:.3g} m): the body holding it must enclose "
+                                 "it, about the global z axis", code="invalid")  # fmt: skip
+    return {
+        "major_radius": r0 * cm, "minor_radius": a * cm, "elongation": kappa,
+        "triangularity": delta, "mode": PLASMA_MODES[mode][0],
+        "ion_density_centre": v("ion_density_centre"),
+        "ion_density_peaking_factor": v("ion_density_peaking"),
+        "ion_density_pedestal": v("ion_density_pedestal"),
+        "ion_density_separatrix": v("ion_density_separatrix"),
+        "ion_temperature_centre": v("ion_temperature_centre") * kev,
+        "ion_temperature_peaking_factor": v("ion_temperature_peaking"),
+        "ion_temperature_beta": v("ion_temperature_beta"),
+        "ion_temperature_pedestal": v("ion_temperature_pedestal") * kev,
+        "ion_temperature_separatrix": v("ion_temperature_separatrix") * kev,
+        "pedestal_radius": v("pedestal_radius") * cm,
+        "shafranov_factor": v("shafranov_shift") * cm,
+        "start_angle": start, "rotation_angle": angle,
+        "fuel": PLASMA_FUELS[fuel][0],
+    }  # fmt: skip
 
 
 def _bounds(facets, ids: list[int]) -> list[list[float]]:
@@ -190,10 +262,12 @@ def inside(point: np.ndarray, facets, words: str) -> tuple[np.ndarray, float]:
                      code="invalid")  # fmt: skip
 
 
-def _source(f, mesh: Mesh, facets) -> dict:
+def _source(f, mesh: Mesh, facets, void: set[int] = frozenset()) -> dict:
     words = f"the {f.type.replace('_', ' ')} on {f.selection}"
     if f.amplitude is not None or f.axes is not None:
         raise InputError(f"{words} takes no amplitude or local axes", code="unsupported")
+    if f.type == "plasma_source":  # its strength is its own: from its profiles
+        return {"kind": "plasma", "params": _plasma(f, facets, words)}
     strength = _value(f, "strength")
     if not strength > 0:
         raise InputError(f"{words}: its strength must be above zero (particles per second)",
@@ -215,6 +289,10 @@ def _source(f, mesh: Mesh, facets) -> dict:
     ids = [v.id for v in facets.volumes.values() if f.selection in v.groups]
     if not ids:
         raise InputError(f"{words}: no body in the geometry is in that selection", code="invalid")
+    if set(ids) & set(void):
+        raise InputError(f"{words}: a volume source is placed by its body's material, and "
+                         "this body is a void (a plasma source goes in a void)",
+                         code="invalid")  # fmt: skip
     return {"kind": "volume", "materials": [f"v{i}" for i in ids],
             "box": _bounds(facets, ids), **entry}  # fmt: skip
 
@@ -268,10 +346,15 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     except dagmc.FacetError as exc:
         raise InputError(f"the geometry can't be faceted for OpenMC: {exc}") from None
     report = dagmc.write(facets, workdir / "dagmc")
-    materials = _volume_materials(project, comp, facets)
+    given = _volume_materials(project, comp, facets)
+    void = {vid for vid, m in given.items() if m is None}
+    materials = {vid: m for vid, m in given.items() if m is not None}
+    if not materials:
+        raise InputError("every body is a void: radiation transport needs some material",
+                         code="invalid")  # fmt: skip
     entries = libraries(project, study)
     check_coverage(materials, entries)
-    sources = [_source(f, mesh, facets) for f in _sources(comp)]
+    sources = [_source(f, mesh, facets, void) for f in _sources(comp)]
     eigen = step.type == "eigenvalue"
     if not sources and not eigen:
         raise InputError("a fixed-source transport needs a source: add a point or volume "
@@ -292,7 +375,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         "seed": int(settings["seed"]),
         "photon_transport": bool(settings["photon_transport"]),
         "materials": {f"v{vid}": m for vid, m in materials.items()},
-        "volumes": {str(vid): f"v{vid}" for vid in materials},
+        "volumes": {str(vid): ("void" if vid in void else f"v{vid}") for vid in given},
         "sources": sources,
         "libraries": [
             {

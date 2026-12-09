@@ -585,6 +585,33 @@ Type `volume_source`, on a body selection. Written by OpenMC.
 | `kT` | 20.0 | keV |
 | `strength` | 1e+18 | 1/s |
 
+<!-- key: feature:plasma_source, feature:radiation_transport:plasma_source -->
+### Plasma source (tokamak)
+
+Type `plasma_source`, on a body selection. Written by OpenMC.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `major_radius` | 9.06 | m |
+| `minor_radius` | 2.92258 | m |
+| `elongation` | 1.557 | dimensionless |
+| `triangularity` | 0.27 | dimensionless |
+| `mode` | 2.0 | dimensionless |
+| `fuel` | 1.0 | dimensionless |
+| `ion_density_centre` | 1.09e+20 | 1/m^3 |
+| `ion_density_peaking` | 1.0 | dimensionless |
+| `ion_density_pedestal` | 1.09e+20 | 1/m^3 |
+| `ion_density_separatrix` | 3e+19 | 1/m^3 |
+| `ion_temperature_centre` | 45.9 | keV |
+| `ion_temperature_peaking` | 8.06 | dimensionless |
+| `ion_temperature_beta` | 6.0 | dimensionless |
+| `ion_temperature_pedestal` | 6.09 | keV |
+| `ion_temperature_separatrix` | 0.1 | keV |
+| `pedestal_radius` | 2.338 | m |
+| `shafranov_shift` | 0.44789 | m |
+| `start_angle` | 0.0 | deg |
+| `angle` | 360.0 | deg |
+
 <!-- key: feature:vacuum_boundary, feature:radiation_transport:vacuum_boundary -->
 ### Vacuum boundary (particles leave)
 

@@ -91,13 +91,19 @@ with one step:
   source** on a body, each with a spectrum (monoenergetic at E; D-T or D-D fusion,
   broadened at the plasma's ion temperature kT; Watt fission; Maxwell at kT) and a
   strength in particles per second. Results are at that rate.
+- **Plasma source** (fusion): a tokamak plasma described by its shape (major and minor
+  radius, elongation, triangularity, Shafranov shift), its confinement mode, fuel (D-T
+  or D-D) and its ion density and temperature profiles, about the global z axis, in a
+  body of **Vacuum (void)**: its neutron rate and fusion power follow from the profiles
+  (openmc-plasma-source, MIT). Puzzle checks the plasma stays inside that body.
 - **Eigenvalue** (k-eigenvalue): fission keeps the neutrons going; the step's **power**
   (W) scales the heating and flux, 0 leaves them per source neutron. No source is needed.
 
 OpenMC tracks particles through the bodies themselves, their faces faceted into
 triangles (the solver setting *Facet angle*, 1° by default; the run reports each body's
 faceted volume against the CAD's), and tallies on the tetrahedral mesh. Every body needs
-a material with a composition. The outside is vacuum: a particle that leaves never comes
+a material with a composition, or the library's **Vacuum (void)** for empty space (a
+plasma chamber, a gap): nothing to transport through, so no data needed. The outside is vacuum: a particle that leaves never comes
 back (*Vacuum boundary* on faces says so; a reflective boundary is not written yet). A
 point source is a vertex, so it sits on a face; Puzzle moves it a few micrometres into
 the body.

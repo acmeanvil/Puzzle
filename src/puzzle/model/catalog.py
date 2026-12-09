@@ -40,6 +40,31 @@ SOURCE = {
     "strength": (1e18, "1/s"),
 }
 
+# A tokamak plasma (ADR 0112 step 4): openmc-plasma-source's parameters in Puzzle's units
+# (Fausser et al., Fus. Eng. Des. 2012), about the global z axis. The defaults are the
+# EU-DEMO-sized set step 0 checked (with the Shafranov shift in metres).
+PLASMA = {
+    "major_radius": (9.06, "m"),
+    "minor_radius": (2.92258, "m"),
+    "elongation": (1.557, "dimensionless"),
+    "triangularity": (0.270, "dimensionless"),
+    "mode": (2.0, "dimensionless"),  # PLASMA_MODES
+    "fuel": (1.0, "dimensionless"),  # PLASMA_FUELS
+    "ion_density_centre": (1.09e20, "1/m^3"),
+    "ion_density_peaking": (1.0, "dimensionless"),
+    "ion_density_pedestal": (1.09e20, "1/m^3"),
+    "ion_density_separatrix": (3e19, "1/m^3"),
+    "ion_temperature_centre": (45.9, "keV"),
+    "ion_temperature_peaking": (8.06, "dimensionless"),
+    "ion_temperature_beta": (6.0, "dimensionless"),
+    "ion_temperature_pedestal": (6.09, "keV"),
+    "ion_temperature_separatrix": (0.1, "keV"),
+    "pedestal_radius": (2.338, "m"),
+    "shafranov_shift": (0.44789, "m"),
+    "start_angle": (0.0, "deg"),
+    "angle": (360.0, "deg"),
+}
+
 CATALOG: dict[str, list[FeatureSpec]] = {
     "solid_mechanics": [
         FeatureSpec("fixed", "Fixed support"),
@@ -329,6 +354,8 @@ CATALOG: dict[str, list[FeatureSpec]] = {
     "radiation_transport": [
         FeatureSpec("point_source", "Point source", entity="vertex", values=SOURCE),
         FeatureSpec("volume_source", "Volume source", entity="body", values=SOURCE),
+        # step 4: a tokamak plasma (openmc-plasma-source) inside a void body round it
+        FeatureSpec("plasma_source", "Plasma source (tokamak)", entity="body", values=PLASMA),
         FeatureSpec("vacuum_boundary", "Vacuum boundary (particles leave)"),
         FeatureSpec("reflective_boundary", "Reflective boundary (mirror)"),
     ],
@@ -349,8 +376,13 @@ SPECTRA = {
     3: ("watt", "Watt fission spectrum (U-235, thermal)"),
     4: ("maxwell", "Maxwell spectrum at temperature kT"),
 }
+# A plasma source's confinement mode and fuel (ADR 0112 step 4), by stored number.
+PLASMA_MODES = {1: ("L", "L-mode"), 2: ("H", "H-mode"), 3: ("A", "Advanced (A-mode)")}
+PLASMA_FUELS = {1: ({"D": 0.5, "T": 0.5}, "D-T, 50:50"), 2: ({"D": 1.0}, "D-D")}
 # Feature values with a fixed set of numbers, shown by name (gui/choices.py)
 VALUE_CHOICES = {
+    ("plasma_source", "mode"): [(words, float(n)) for n, (_, words) in PLASMA_MODES.items()],
+    ("plasma_source", "fuel"): [(words, float(n)) for n, (_, words) in PLASMA_FUELS.items()],
     **{
         (f, "spectrum"): [(words, float(n)) for n, (_, words) in SPECTRA.items()]
         for f in ("point_source", "volume_source")

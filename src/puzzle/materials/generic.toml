@@ -302,6 +302,12 @@ electrical_conductivity = { value = 0, unit = "S/m" }
 relative_permittivity = { value = 1.0006 }
 relative_permeability = { value = 1.0 }
 
+[vacuum]
+name = "Vacuum (void)"
+type = "Void"
+group = "Void"
+description = "Empty space for radiation transport (ADR 0112): a plasma chamber, gaps, ports. Nothing in it; no properties, so heat and structure refuse it"
+
 [water]
 name = "Water"
 type = "Fluid"

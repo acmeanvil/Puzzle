@@ -31,7 +31,9 @@ def chosen(project, study) -> tuple[str, str]:
         for f in (physics.features if physics is not None else [])
         if f.type in ("point_source", "volume_source")
     ]
-    fusion = any(n in FUSION_SPECTRA for n in spectra)
+    fusion = any(n in FUSION_SPECTRA for n in spectra) or any(
+        f.type == "plasma_source" for f in (physics.features if physics is not None else [])
+    )
     return (DEFAULT_FUSION if fusion else DEFAULT_OTHER), ""
 
 

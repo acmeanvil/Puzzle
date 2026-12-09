@@ -258,3 +258,76 @@ def test_a_transfer_says_how_noisy_the_heating_is():
     assert f"{np.hypot(0.01, 0.02) / 2:.2%}" in words
     level, words = run([0.5, 0.02])
     assert level == "warning" and "50% of the elements" in words and "more particles" in words
+
+
+def _chamber(tmp_path, half: float, library):
+    """A vacuum box (half-width `half` m, 3 m high each way) holding a small D-T plasma
+    about z, inside a steel shell; written, not run."""
+    import gmsh
+
+    from puzzle.geometry import gmsh_session
+    from puzzle.materials import add_library_material
+    from puzzle.model import Component, MaterialAssignment, MeshRecipe, PartInstance, Project
+
+    path = tmp_path / "box.step"
+    with gmsh_session("chamber"):
+        inner = gmsh.model.occ.addBox(-half, -half, -3, 2 * half, 2 * half, 6)
+        outer = gmsh.model.occ.addBox(-half - 0.5, -half - 0.5, -3.5, 2 * half + 1, 2 * half + 1, 7)
+        gmsh.model.occ.fragment([(3, outer)], [(3, inner)])
+        gmsh.model.occ.synchronize()
+        gmsh.write(str(path))
+    model = import_step(path)
+    bodies = sorted(model.of_dim(3), key=lambda b: b.bbox[5] - b.bbox[2])
+    p = Project(name="chamber")
+    geo = p.add(Geometry(name="Box", source="box.step", selections=[
+        NamedSelection(name="Chamber", entity="body", members=[bodies[0].name]),
+        NamedSelection(name="Shell", entity="body", members=[bodies[1].name])]))  # fmt: skip
+    vacuum = add_library_material(p, "vacuum")
+    steel = add_library_material(p, "structural_steel")
+    mesh = p.add(MeshRecipe(name="Tets", element_order=1,
+                            global_size=Quantity(value=1000, unit="mm")))  # fmt: skip
+    units = {"major_radius": "m", "minor_radius": "m", "elongation": "dimensionless",
+             "pedestal_radius": "m", "ion_temperature_centre": "keV"}  # fmt: skip
+    plasma = Feature(type="plasma_source", selection="Box/Chamber", values={
+        k: Quantity(value=v, unit=units[k]) for k, v in {
+            "major_radius": 3.0, "minor_radius": 1.0, "elongation": 1.5,
+            "pedestal_radius": 0.8, "ion_temperature_centre": 20.0}.items()})  # fmt: skip
+    comp = p.add(Component(
+        name="Tokamak", parts=[PartInstance(name="Box", geometry=geo.id)], mesh=mesh.id,
+        materials=[MaterialAssignment(material=vacuum.id, selection="Box/Chamber"),
+                   MaterialAssignment(material=steel.id, selection="Box/Shell")],
+        physics=[Physics(type="radiation_transport", features=[plasma])]))  # fmt: skip
+    study = p.add(Study(name="T", component=comp.id, solver="openmc",
+                        steps=[SolveStep(type="stationary")],
+                        nuclear_data=NuclearDataChoice(library="fendl-3.2c")))  # fmt: skip
+    return p, comp, study
+
+
+def test_a_plasma_in_a_void_chamber_is_written(tmp_path, library):
+    """ADR 0112 step 4: a void body (the library's Vacuum) is DAGMC's mat:void, with no
+    material or coverage check; a plasma source's parameters go over in cm and eV."""
+    p, comp, study = _chamber(tmp_path, 5.0, library)
+    adapter, mesh, run = _write(tmp_path, p, comp, study)
+    spec = json.loads((run.parent / "spec.json").read_text(encoding="utf-8"))
+    assert sorted(spec["volumes"].values())[-1] == "void" and len(spec["materials"]) == 1
+    (plasma,) = spec["sources"]
+    params = plasma["params"]
+    assert plasma["kind"] == "plasma" and params["major_radius"] == pytest.approx(300.0)
+    assert params["ion_temperature_centre"] == pytest.approx(20e3)
+    assert params["pedestal_radius"] == pytest.approx(80.0) and params["mode"] == "H"
+    assert params["fuel"] == {"D": 0.5, "T": 0.5}
+    assert params["rotation_angle"] == pytest.approx(2 * np.pi)
+    from puzzle.nuclear_data.choice import chosen
+
+    study.nuclear_data = None
+    assert chosen(p, study) == ("fendl-3.2c", "")  # a plasma is a fusion source
+
+
+def test_a_plasma_reaching_outside_its_chamber_is_refused(tmp_path, library):
+    p, comp, study = _chamber(tmp_path, 3.5, library)  # R0 + a = 4 m: through the wall
+    with pytest.raises(InputError, match="plasma reaches outside Box/Chamber"):
+        _write(tmp_path, p, comp, study)
+    point = _source("volume_source", "Box/Chamber", spectrum=0, E=14.1, strength=1e14)
+    comp.physics[0].features = [point]
+    with pytest.raises(InputError, match="body is a void"):
+        _write(tmp_path, p, comp, study)

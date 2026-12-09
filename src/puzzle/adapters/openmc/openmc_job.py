@@ -103,7 +103,26 @@ def energy(s):
     raise SystemExit(f"ERROR: unknown spectrum {kind}")
 
 
-def sources(spec, mats, lo, hi):
+def plasmas(spec, info):
+    """Each plasma source built (openmc-plasma-source), its own neutron rate set as its
+    strength (n/s) in the spec; its fusion power and volume recorded."""
+    import openmc_plasma_source as ops
+
+    built = {}
+    for i, s in enumerate(spec["sources"]):
+        if s["kind"] != "plasma":
+            continue
+        made = ops.tokamak_source(**s["params"])
+        built[i] = made.source
+        s["strength"] = float(made.source.strength)
+        info.setdefault("plasma", []).append({
+            "neutrons_per_s": s["strength"], "fusion_power_MW": float(made.fusion_power),
+            "volume_m3": float(made.plasma_volume), "openmc_plasma_source": ops.__version__,
+        })  # fmt: skip
+    return built
+
+
+def sources(spec, mats, lo, hi, built=None):
     import openmc
     import openmc.stats as st
 
@@ -111,7 +130,12 @@ def sources(spec, mats, lo, hi):
     # Each source's share of the whole: OpenMC multiplies fixed-source tallies by the
     # strengths' sum (0.15.3), and the results here are per source particle.
     total = sum(s["strength"] for s in spec["sources"])
-    for s in spec["sources"]:
+    for i, s in enumerate(spec["sources"]):
+        if s["kind"] == "plasma":
+            plasma = built[i]
+            plasma.strength = s["strength"] / total
+            out.append(plasma)
+            continue
         if s["kind"] == "point":
             space, extra = st.Point(s["at"]), {}
         else:
@@ -157,6 +181,7 @@ def main(argv):
     xs = cross_sections(spec, work)
     openmc.config["cross_sections"] = str(xs)  # before elements expand: on this library
     mats = {name: material(name, m) for name, m in spec["materials"].items()}
+    built = plasmas(spec, info)
     dag = openmc.DAGMCUniverse(str(h5m), auto_geom_ids=True)
     lo, hi = (np.asarray(b) for b in dag.bounding_box)
     root = dag.bounded_universe(padding_distance=padding(spec, lo, hi))
@@ -170,7 +195,7 @@ def main(argv):
         settings.inactive = spec["inactive"]
     settings.seed = spec["seed"]
     settings.photon_transport = spec["photon_transport"]
-    settings.source = sources(spec, mats, lo, hi)
+    settings.source = sources(spec, mats, lo, hi, built)
     settings.output = {"tallies": False}
 
     umesh = openmc.UnstructuredMesh(

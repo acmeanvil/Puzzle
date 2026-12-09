@@ -23,7 +23,7 @@ from puzzle.adapters.openmc import output, spec
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Component, Project, Study
 
-FEATURES = frozenset({"point_source", "volume_source", "vacuum_boundary"})
+FEATURES = frozenset({"point_source", "volume_source", "plasma_source", "vacuum_boundary"})
 
 
 class OpenMCAdapter(SolverAdapter):

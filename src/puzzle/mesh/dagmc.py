@@ -20,7 +20,6 @@ The `.h5m` itself is written by MOAB in OpenMC's runtime (`adapters/openmc`), fr
 from __future__ import annotations
 
 import json
-import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -105,21 +104,24 @@ def facets(folder: Path, facet_angle: float = 1.0) -> Facets:
 
 
 def _match_volumes(saved: list[dict]) -> dict[int, list[str]]:
-    """Each re-read volume's groups, found by centre of mass and volume."""
+    """Each re-read volume's groups, found by centre of mass and volume together: nested
+    bodies (a torus's chamber and its wall, concentric shells) share a centre."""
     import gmsh
 
     centers = np.array([v["center"] for v in saved])
+    volumes = np.array([v["volume"] for v in saved])
     scale = max(float(np.ptp(centers, axis=0).max()) if len(saved) > 1 else 0.0,
-                max(v["volume"] for v in saved) ** (1 / 3))  # fmt: skip
+                float(volumes.max()) ** (1 / 3))  # fmt: skip
     out: dict[int, list[str]] = {}
     for _, tag in gmsh.model.getEntities(3):
         c = np.array(gmsh.model.occ.getCenterOfMass(3, tag))
         m = gmsh.model.occ.getMass(3, tag)
-        d = np.linalg.norm(centers - c, axis=1)
-        i = int(np.argmin(d))
-        if d[i] > 1e-6 * scale or not math.isclose(saved[i]["volume"], m, rel_tol=1e-6):
+        near = np.linalg.norm(centers - c, axis=1) <= 1e-6 * scale
+        same = np.isclose(volumes, m, rtol=1e-6, atol=0.0)
+        found = np.flatnonzero(near & same)
+        if len(found) == 0:
             raise FacetError(f"volume {tag} of the re-read assembly matches none the mesher saw")
-        out[tag] = saved[i]["groups"]
+        out[tag] = saved[int(found[0])]["groups"]
     if len(out) != len(saved):
         raise FacetError(f"{len(saved)} volumes assembled, {len(out)} re-read")
     return out
@@ -152,25 +154,35 @@ def _orient(out: Facets) -> None:
         mine = [s for s, sense in out.senses.items() if volume in sense]
         if not mine:
             raise FacetError(f"volume {volume} has no faces")
-        sign = {mine[0]: 1}
-        queue = [mine[0]]
         by_edge: dict[tuple[int, int], list[int]] = {}
         for s in mine:
             for e in edges[s]:
                 by_edge.setdefault(e, []).append(s)
-        while queue:
-            s = queue.pop()
-            for e, d in edges[s].items():
-                for t in by_edge[e]:
-                    if t != s and t not in sign:
-                        sign[t] = -d * edges[t][e] * sign[s]  # opposite ways once flipped
-                        queue.append(t)
-        if len(sign) != len(mine):
-            raise FacetError(f"volume {volume}'s faces don't join into one closed surface")
-        total = sum(sign[s] * _signed_volume(out.vertices, out.surfaces[s]) for s in mine)
-        whole = 1 if total > 0 else -1
-        for s in mine:
-            outward[(s, volume)] = sign[s] * whole
+        # Its boundary may be several closed surfaces (a body with a cavity: a torus's wall
+        # round its chamber, nested shells): each made consistent on its own, the largest
+        # (the outside) enclosing a positive volume, every other (a cavity) a negative one
+        sign: dict[int, int] = {}
+        shells: list[tuple[list[int], float]] = []
+        for first in mine:
+            if first in sign:
+                continue
+            sign[first], queue, shell = 1, [first], [first]
+            while queue:
+                s = queue.pop()
+                for e, d in edges[s].items():
+                    for t in by_edge[e]:
+                        if t != s and t not in sign:
+                            sign[t] = -d * edges[t][e] * sign[s]  # opposite ways once flipped
+                            queue.append(t)
+                            shell.append(t)
+            enclosed = sum(sign[s] * _signed_volume(out.vertices, out.surfaces[s]) for s in shell)
+            shells.append((shell, enclosed))
+        outside = max(range(len(shells)), key=lambda k: abs(shells[k][1]))
+        for k, (shell, enclosed) in enumerate(shells):
+            want = 1 if k == outside else -1
+            whole = want if enclosed > 0 else -want  # so that whole * enclosed has want's sign
+            for s in shell:
+                outward[(s, volume)] = sign[s] * whole
     for s, (forward, reverse) in out.senses.items():
         if reverse and outward[(s, reverse)] != -outward[(s, forward)]:
             raise FacetError(f"face {s} points out of both its volumes")

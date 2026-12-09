@@ -40,6 +40,7 @@ GENERIC = {
     "air",
     "water",
     "sea_water",
+    "vacuum",  # ADR 0112 step 4: empty space for radiation transport
 } | BOLTING
 GASES = {  # molar mass, kg/mol
     "helium": 4.0026e-3,

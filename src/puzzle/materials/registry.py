@@ -225,10 +225,21 @@ def completeness(material) -> list[dict]:
     return out
 
 
+VOID = "Void"  # a material's info type for empty space (ADR 0112: radiation transport)
+
+
+def is_void(material) -> bool:
+    """Empty space: the library's Vacuum (void), or any material whose type is Void."""
+    return (getattr(material, "info", None) or {}).get("type") == VOID
+
+
 def missing(material, wanted: set[str]) -> list[str]:
     """The wanted properties a material has neither as a value nor as a table. A
     hyperelastic material's constants are its elasticity (ADR 0111): it needs no
-    Young's modulus or Poisson's ratio."""
+    Young's modulus or Poisson's ratio. A void (ADR 0112) needs no density or
+    composition to transport particles through."""
+    if is_void(material):
+        wanted = set(wanted) - {"density", COMPOSITION}
     models = getattr(material, "models", None)
     if models is not None and models.hyperelasticity is not None:
         wanted = set(wanted) - {"youngs_modulus", "poissons_ratio"}
