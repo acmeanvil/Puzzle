@@ -1247,8 +1247,8 @@ MAPPINGS = [
 
 
 # ADR 0047: fields a transfer hands to one body of the target (as a heat generation, a
-# body force), so the form asks which.
-BODY_FIELDS = ("loss_density", "lorentz_force_density")
+# body force), so the form asks which; ADR 0112: nuclear heating, as a heat generation.
+BODY_FIELDS = ("loss_density", "lorentz_force_density", "nuclear_heating")
 
 
 def new_transfer(window, source: str | None = None, field: str | None = None,

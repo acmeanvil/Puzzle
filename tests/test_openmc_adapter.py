@@ -228,3 +228,33 @@ def test_registered_with_its_settings():
     keys = [s.key for s in OpenMCAdapter().settings_schema()]
     assert keys == ["particles", "batches", "inactive", "seed", "photon_transport", "facet_angle"]
     assert Path(output.__file__).with_name("openmc_job.py").is_file()
+
+
+def test_a_transfer_says_how_noisy_the_heating_is():
+    """ADR 0112 decision 7: the share of the body's elements above 10 % relative error,
+    and its total's error, the elements' combined as independent."""
+    from types import SimpleNamespace
+
+    from puzzle.mesh.mesh import CellBlock, Mesh
+    from puzzle.results.model import Field, Results, StepResult
+    from puzzle.transfer import nuclear_noise
+
+    coords = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1.0]])
+    tets = CellBlock("tet4", 3, (3, 1), np.array([1, 2]), np.array([[1, 2, 3, 4], [2, 3, 4, 5]]))
+    mesh = Mesh(node_ids=np.arange(1, 6), coords=coords, blocks=[tets])
+    ids = np.array([1, 2])
+
+    def run(rel):
+        q = Field("nuclear_heating", "element", [""], ids, np.array([[6.0], [3.0]]))
+        r = Field("nuclear_heating_rel_error", "element", [""], ids, np.array(rel)[:, None])
+        results = Results(
+            "openmc", [StepResult(1, "stationary", 0.0, fields={q.name: q, r.name: r})]
+        )
+        return nuclear_noise(SimpleNamespace(name="Heat", target_selection="Body"), q, results,
+                             mesh)  # fmt: skip
+
+    level, words = run([0.01, 0.02])  # volumes 1/6 and 1/3: 1 W and 1 W
+    assert level == "info" and "2 W" in words and "0% of the elements" in words
+    assert f"{np.hypot(0.01, 0.02) / 2:.2%}" in words
+    level, words = run([0.5, 0.02])
+    assert level == "warning" and "50% of the elements" in words and "more particles" in words

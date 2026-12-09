@@ -55,12 +55,30 @@ composition and a density, and the study a library.
 5. Too noisy? Report what fraction of the selection is above 10 % relative error; the
    error falls as 1/sqrt(histories): four times the particles halves it.
 
+## Into heat and structure
+
+The heating heats a thermal study through a transfer, as eddy-current losses do: a
+`Transfer` with `field: "nuclear_heating"`, `role: "load"` and `target_selection` the
+body it heats (a heat study's component: OpenMC refuses a component that also has
+heat transfer, so the heat and the transport are two components on one geometry). It
+becomes a `heat_generation` there, the body's power kept exactly; the temperature then
+goes on to a structural study through a temperature transfer, as from any thermal
+study. Any of the thermal solvers takes it. The run says how noisy the heat is: the
+body total's uncertainty and the share of its elements above 10 % relative error (a
+warning past 5 % on the total or half the elements). Conduction smooths element noise,
+so a temperature can be good while most elements are noisy; a temperature gradient
+or a peak in a small region is what needs more particles.
+
 ## Benchmarks
 
 `tests/integration/test_openmc_benchmarks.py`: the uncollided flux from a thermal point
 source in a B-10 absorber, track length per shell within 0.9 % of S e^(-Σr)/(4πr²);
 Godiva (ICSBEP HEU-MET-FAST-001) k_eff 0.99999 ± 0.00046 on ENDF/B-VII.1 and 0.99888 ±
 0.00049 on ENDF/B-VIII.0 against 1.0000 ± 0.0010.
+`tests/integration/test_nuclear_heating_transfer.py`: a 14.1 MeV point source heats a
+steel slab held cold on one face; its far face's mean temperature within 0.2 % of the
+exact T0 + ∫q x dV/(kA), Code_Aster within 7e-5 of the rise of CalculiX, and the thermal
+growth of the far face within 4e-8 of α∫ΔT dV/A.
 
 ## Mistakes
 

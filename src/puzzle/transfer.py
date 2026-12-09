@@ -278,10 +278,11 @@ def linear_in_elements(mesh: Mesh, field: Field) -> Field:
 
 
 def heat_from_losses(transfer, field: Field, source: Mesh, target: Mesh):
-    """A loss density (W/m³ per element) as a heat generation on the transfer's target
-    body: nodal (`losses_to_nodes`), mapped onto the target mesh, then scaled so the
-    target body takes the power lost in it at the source (the same body by name there;
-    else every conductor's). Returns the Input and the heat generation feature it drives."""
+    """A loss density (W/m³ per element), or nuclear heating (ADR 0112 decision 7), as a
+    heat generation on the transfer's target body: nodal (`losses_to_nodes`), mapped
+    onto the target mesh, then scaled so the target body takes the power deposited in it
+    at the source (the same body by name there; else every element's). Returns the
+    Input and the heat generation feature it drives."""
     from puzzle.adapters.common import InputError
     from puzzle.fields import feature_key
     from puzzle.model.schema import Feature, FieldUse, Quantity
@@ -310,6 +311,50 @@ def heat_from_losses(transfer, field: Field, source: Mesh, target: Mesh):
                       fields={"q": FieldUse(field=transfer.id, column=field.name)})  # fmt: skip
     key = feature_key(feature, "q")
     return Input(mapped, "feature", body, key, transfer.source), feature
+
+
+NOISY = 0.10  # an element's relative error above which its heating is called noisy
+
+
+def nuclear_noise(transfer, field: Field, results: Results, source: Mesh):
+    """How noisy the nuclear heating a transfer hands on is (ADR 0112 decision 7): the
+    share of the body's elements (at the source) whose relative error is above 10 %,
+    and the body total's own relative error (the elements' errors combined as
+    independent). (level, words): a warning when the total is uncertain past 5 % or
+    most of the body is noisy; None when the run gave no errors."""
+    from puzzle.adapters.eddy import tet_volumes
+
+    try:
+        rel = pick(results, f"{field.name}_rel_error")
+    except PuzzleError:
+        return None
+    body = transfer.target_selection
+    q = dict(zip(field.ids.tolist(), field.values[:, 0], strict=True))
+    r = dict(zip(rel.ids.tolist(), rel.values[:, 0], strict=True))
+    blocks = source.groups[body].blocks(source) if body in source.groups else source.blocks
+    index = {int(n): i for i, n in enumerate(source.node_ids)}
+    power, var, noisy, count = 0.0, 0.0, 0, 0
+    for b in (b for b in blocks if b.dim == 3):
+        local = np.vectorize(index.__getitem__, otypes=[np.int64])(b.connectivity[:, :4])
+        v = tet_volumes(source.coords, local)
+        qe = np.array([q.get(int(e), 0.0) for e in b.ids])
+        re = np.array([r.get(int(e), 1.0) for e in b.ids])
+        power += float((qe * v).sum())
+        var += float(((re * qe * v) ** 2).sum())
+        noisy += int((re > NOISY).sum())
+        count += len(b.ids)
+    if not count or power <= 0:
+        return None
+    share, total = noisy / count, var**0.5 / power
+    words = (
+        f"transfer '{transfer.name}': nuclear heating {power:.4g} W, its total uncertain "
+        f"by {total:.2%}; {share:.0%} of the elements above {NOISY:.0%} relative error"
+    )
+    if total > 0.05 or share > 0.5:
+        return "warning", words + (": the heat source's shape is noisy; more particles (four "
+                                   "times as many halve the error) before trusting a thermal "
+                                   "gradient")  # fmt: skip
+    return "info", words
 
 
 def _body_total(mesh: Mesh, selection: str | None, by_element: dict, width: int) -> np.ndarray:

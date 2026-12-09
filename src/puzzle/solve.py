@@ -324,12 +324,20 @@ def _study_run(
     inputs, heating = [], []
     for t in project.transfers_into(study.id):
         picked = pick(upstream[t.source].results, t.field, t.source_step)
-        if t.field == "loss_density":  # ADR 0047: losses heat the target body
+        # ADR 0047: losses heat the target body; ADR 0112 decision 7: so does nuclear heating
+        if t.field in ("loss_density", "nuclear_heating"):
             from puzzle.transfer import heat_from_losses
 
             given, feature = heat_from_losses(t, picked, upstream[t.source].mesh, meshed.mesh)
             inputs.append(given)
             heating.append(("heat_transfer", feature))
+            if t.field == "nuclear_heating":  # a Monte Carlo field: say how noisy it is
+                from puzzle.transfer import nuclear_noise
+
+                noise = nuclear_noise(t, picked, upstream[t.source].results,
+                                      upstream[t.source].mesh)  # fmt: skip
+                if noise is not None:
+                    record(progress.Message(level=noise[0], text=noise[1]))
             continue
         if t.field == "lorentz_force_density":  # ADR 0047: forces load the target body
             from puzzle.transfer import forces_from_lorentz

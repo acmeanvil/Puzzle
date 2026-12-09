@@ -180,6 +180,26 @@ heating energy balance and route A against step 0's Cardinal block (both need a 
 off the geometry or the leakage tallied), and the native route (MOAB's HDF5 written by
 Puzzle).
 
+## Step 3 results (2026-12-08)
+
+`transfer.heat_from_losses` takes `nuclear_heating` as it takes a loss density: nodal,
+mapped, scaled so the target body keeps the power OpenMC deposited in it (the same body
+by name at the source, else every element's), a `heat_generation` there. The transfer
+reports the heating's noise (`transfer.nuclear_noise`): the body total's relative error,
+the elements' combined as independent, and the share of its elements above 10 %; a
+warning past 5 % on the total or half the elements. The Advisor's own check (decision 6)
+is still to come. The transport and the heat are two components on one geometry: an
+adapter refuses a component carrying a physics it doesn't solve.
+
+| Check (`tests/integration/test_nuclear_heating_transfer.py`) | Reference | Measured |
+| --- | --- | --- |
+| Steel slab 50 x 200 x 200 mm, 14.1 MeV point source at a far corner (494 W): far face's mean temperature, cold face at T0, the rest insulated | T0 + ∫q x dV/(kA), exact for any q | +0.20 % on CalculiX |
+| Code_Aster against CalculiX, one mesh | | 5.1e-4 K, 7.3e-5 of the rise |
+| CalculiX's temperature into a structural study, the cold face held along x, two corners against rigid motion | far face's mean displacement α ∫ΔT dV / A (∫σxx dV = 0) | +3.5e-8 |
+
+The run's own report on the heating: its total uncertain by 0.11 %, 91 % of the elements
+above 10 %; the temperature still within 0.2 %, conduction smoothing the noise.
+
 ## Decision
 
 ### 1. Two routes, one physics

@@ -116,5 +116,13 @@ deposited where they stop; without, where they are made.
 **Settings** (Settings for the study's solver): particles per batch (100 000), batches
 (20), inactive batches for an eigenvalue run (5), seed, follow photons, facet angle.
 
+**Heat and stress.** A transfer of *Nuclear heating* into a thermal study heats the body
+it names (a heat generation, the body's power kept); the temperature goes on to a
+structural study as from any thermal study. Keep the transport and the heat as two
+components on the same geometry. The run reports how uncertain the heat is, in total
+and element by element: conduction smooths element noise, so a temperature can be good
+while most elements are noisy, but a steep gradient over a few elements needs more
+particles.
+
 OpenMC runs from Puzzle's image (Docker or Podman), the library read where it is
 installed. How the answers were checked: [Radiation transport](help:verification/radiation-transport).

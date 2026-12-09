@@ -16,6 +16,9 @@ statistical error, so each check allows for it as well as a fixed tolerance.
 | Thermal point source at a corner of a B-10 absorber | S e^(−Σr)/(4πr²), track length per shell | ENDF/B-VII.1 | 1 % + 3σ per shell | −0.02 %, −0.28 %, +0.87 %, +0.06 % (σ 0.2–0.4 %) |
 | Godiva, HEU-MET-FAST-001 | k_eff 1.0000 ± 0.0010 (ICSBEP) | ENDF/B-VII.1 | 3σ, the benchmark's and the run's | 0.99999 ± 0.00046 |
 | Godiva | the same | ENDF/B-VIII.0 | the same | 0.99888 ± 0.00049 |
+| Slab heated by a 14.1 MeV point source: far face's mean temperature | T0 + ∫q x dV/(kA) | FENDL-3.2c | 2 % | +0.20 % (CalculiX) |
+| The same, Code_Aster against CalculiX | one mesh | | 1e-3 of the rise | 7.3e-5 |
+| The same, thermal growth of the far face | α ∫(T − T0) dV / A | | 1e-3 | +3.5e-8 |
 
 **The absorber.** A 4 cm cube of boron-10 thinned to 2.16 kg/m³ (Σ about 0.5 /cm), a
 0.0253 eV point source of 10¹² n/s at a corner. B-10 absorbs some 3840 b at that energy
@@ -31,6 +34,16 @@ error estimates are too noisy at a few counts to weigh a fit, so the shells are 
 **Godiva.** A bare sphere of highly enriched uranium, radius 8.7407 cm, with the
 benchmark's atom densities, faceted at 1° (volume within 1e-4). 2.0 million active
 histories on each library; the two differ by 112 ± 67 pcm.
+
+**Heat and structure.** A steel slab 50 mm thick, 200 × 200 mm across, held at T0 on
+one face and insulated elsewhere, a 14.1 MeV point source of 10¹⁶ n/s at a corner of the
+far face (494 W deposited). The heat crossing a plane is the power deposited beyond it,
+so for any shape of heating the far face's mean temperature is T0 + ∫q x dV/(kA) exactly,
+q as OpenMC tallied it; mapping it to the nodes keeps the total and shifts that moment a
+little. On to the structure: the cold face held along x only and two corners stopping
+the rigid motions leave no force at the supports along the face, so ∫σxx dV = 0 and the
+far face moves out by α∫ΔT dV/A on average, exactly in the discrete solution too.
+`tests/integration/test_nuclear_heating_transfer.py`.
 
 `tests/integration/test_openmc_benchmarks.py`. `tests/integration/test_openmc.py` checks
 the plumbing: a steel block's heating summed over the mesh equals OpenMC's own total
