@@ -201,3 +201,33 @@ Field `tritium_production`.
 ### Tritium production: relative error
 
 Field `tritium_production_rel_error`.
+
+<!-- key: result:dpa_rate -->
+### Damage rate (dpa/s)
+
+Field `dpa_rate`.
+
+<!-- key: result:dpa_rate_rel_error -->
+### Damage rate: relative error
+
+Field `dpa_rate_rel_error`.
+
+<!-- key: result:helium_production -->
+### Helium production (appm/s)
+
+Field `helium_production`.
+
+<!-- key: result:helium_production_rel_error -->
+### Helium production: relative error
+
+Field `helium_production_rel_error`.
+
+<!-- key: result:hydrogen_production -->
+### Hydrogen production (appm/s)
+
+Field `hydrogen_production`.
+
+<!-- key: result:hydrogen_production_rel_error -->
+### Hydrogen production: relative error
+
+Field `hydrogen_production_rel_error`.

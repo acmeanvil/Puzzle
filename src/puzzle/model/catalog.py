@@ -414,9 +414,22 @@ OUTPUTS = {
     "electric_currents": ["electric_potential", "current_density", "terminal_current"],
     "fluid_flow": ["velocity", "pressure"],
     # ADR 0112: each field with its relative error (`<name>_rel_error`); k_eff global;
-    # step 4: tritium where it is made, per element and body, and the breeding ratio
-    "radiation_transport": ["nuclear_heating", "neutron_flux", "k_eff", "tritium_production",
-                            "body_tritium_production", "tritium_breeding_ratio"],
+    # step 4: tritium where it is made, per element and body, and the breeding ratio;
+    # damage (dpa) and helium and hydrogen per atom, per element and body average
+    "radiation_transport": [
+        "nuclear_heating",
+        "neutron_flux",
+        "k_eff",
+        "tritium_production",
+        "body_tritium_production",
+        "tritium_breeding_ratio",
+        "dpa_rate",
+        "helium_production",
+        "hydrogen_production",
+        "body_dpa_rate",
+        "body_helium_production",
+        "body_hydrogen_production",
+    ],
 }
 CONTACT_OUTPUTS = ["contact_pressure", "contact_shear", "contact_gap", "contact_status"]
 HARMONIC_OUTPUTS = ["displacement_amplitude", "displacement_phase"]

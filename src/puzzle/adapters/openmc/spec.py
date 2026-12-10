@@ -34,6 +34,14 @@ JOB = "openmc_job.py"
 SPEC = "spec.json"
 SOURCES = ("point_source", "volume_source", "plasma_source")
 DATA_MOUNT = "/nuclear-data"  # where a container run reads library <id> (`mounts`)
+# Displacement threshold energies E_d (eV) for NRT dpa, ASTM E521 (and E693 for iron),
+# by element; a material's own `displacement_threshold` wins. A material with under 95 %
+# of its atoms here (and none of its own) gets no dpa.
+DISPLACEMENT_EV = {
+    "Be": 31, "C": 31, "Mg": 25, "Al": 27, "Si": 25, "Ti": 30, "V": 40, "Cr": 40, "Mn": 40,
+    "Fe": 40, "Co": 40, "Ni": 40, "Cu": 30, "Zr": 40, "Nb": 40, "Mo": 60, "Ta": 90, "W": 90,
+    "Pb": 25,
+}  # fmt: skip
 
 
 def _sources(comp: Component) -> list:
@@ -88,8 +96,10 @@ def _composition(project: Project, material_id, where: str) -> dict:
     from puzzle.model.elements import is_element
 
     c = m.composition
+    threshold = m.properties.get("displacement_threshold")
     return {
         "label": m.name,
+        "Ed_eV": threshold.to_si() / EV if threshold is not None else None,
         "density_g_cm3": density.to_si() / 1000.0,
         "basis": c.basis,
         "components": [
@@ -356,6 +366,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         groups = facets.volumes[vid].groups
         own = [g for g in groups if g not in everywhere] or groups
         m["body"] = ", ".join(own) or f"volume {vid}"
+        m["volume_cm3"] = facets.volumes[vid].faceted_volume * 1e6  # what OpenMC tracks
     if not materials:
         raise InputError("every body is a void: radiation transport needs some material",
                          code="invalid")  # fmt: skip
@@ -370,6 +381,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     if eigen and power < 0:
         raise InputError("the eigenvalue step's power must be zero or above", code="invalid")
     tally, elements = _elements(mesh)
+    elements["material"] = _element_materials(comp, mesh, facets, materials, elements["ids"])
     write_exodus(tally, _NoSteps(), workdir / "tally_mesh.e", f"{study.name}: tally mesh")
     np.savez(workdir / "elements.npz", **elements)
     spec = {
@@ -384,6 +396,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         "materials": {f"v{vid}": m for vid, m in materials.items()},
         "volumes": {str(vid): ("void" if vid in void else f"v{vid}") for vid in given},
         "sources": sources,
+        "displacement_eV": DISPLACEMENT_EV,
         "libraries": [
             {
                 "id": e.id,
@@ -403,6 +416,21 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     # LF endings: the image's sh reads the file as written
     run.write_bytes(f"#!/bin/sh\nset -e\nexec python {JOB} {SPEC}\n".encode())
     return run
+
+
+def _element_materials(comp, mesh: Mesh, facets, materials: dict, ids) -> np.ndarray:
+    """Each element's OpenMC material (`v<id>`, of a volume its material's selection
+    holds), "" for a void: per-atom results (dpa, helium, hydrogen) divide by its atoms."""
+    of: dict[int, str] = {}
+    for a in comp.materials:
+        vids = [vid for vid in materials if a.selection in facets.volumes[vid].groups]
+        group = mesh.groups.get(a.selection)
+        if not vids or group is None:
+            continue
+        for b in group.blocks(mesh):
+            if b.dim == 3:
+                of.update(dict.fromkeys(b.ids.tolist(), f"v{vids[0]}"))
+    return np.array([of.get(int(i), "") for i in ids])
 
 
 def _si(value) -> float:

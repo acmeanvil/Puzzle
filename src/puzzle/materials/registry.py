@@ -102,6 +102,15 @@ PROPERTIES: list[PropertyDef] = [
         "Electromagnetic",
         help="tan δ: the dielectric's loss per cycle (ADR 0111, electromagnetic waves)",
     ),
+    PropertyDef(
+        "displacement_threshold",
+        "Displacement threshold energy",
+        "eV",
+        None,
+        "Radiation",
+        help="E_d for NRT dpa (ADR 0112 step 4): the energy to displace an atom for good. "
+        "Unset: its elements' (ASTM E521: Fe, Cr, Ni 40 eV, W 90 eV)",
+    ),
 ]
 BY_KEY = {p.key: p for p in PROPERTIES}
 GROUPS = list(dict.fromkeys(p.group for p in PROPERTIES))

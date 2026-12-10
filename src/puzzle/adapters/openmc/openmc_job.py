@@ -20,12 +20,18 @@ Prints "RESULT {json}" last.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
 import numpy as np
 
 EV = 1.602176634e-19  # J
+# Neutron scores on the mesh (collision) and per body (track length), read back by
+# position: the statepoint renames some ("H3-production" comes back "(n,Xt)").
+# Damage energy (MT 444, eV) makes NRT dpa; helium is He3 + He4, hydrogen H1 + H2 + H3.
+REACTIONS = ["H3-production", "damage-energy", "He3-production", "He4-production",
+             "H1-production", "H2-production"]  # fmt: skip
 
 
 def cross_sections(spec, work):
@@ -150,6 +156,28 @@ def sources(spec, mats, lo, hi, built=None):
     return out
 
 
+def atoms(mats, spec):
+    """Each material's atoms per cm³ and its displacement threshold (eV): the material's
+    own, else its elements' (spec["displacement_eV"]) averaged by atoms, NaN when under
+    95 % of its atoms have one (no dpa there)."""
+    table = spec.get("displacement_eV", {})
+    out = {}
+    for name, mat in mats.items():
+        dens = mat.get_nuclide_atom_densities()  # atoms per barn-cm
+        n = float(sum(dens.values()))
+        given = spec["materials"][name].get("Ed_eV")
+        if given:
+            ed = float(given)
+        else:
+            symbol = {k: re.match(r"[A-Z][a-z]?", k).group(0) for k in dens}  # Am242_m1: Am
+            known = {k: v for k, v in dens.items() if symbol[k] in table}
+            share = sum(known.values()) / n if n else 0.0
+            ed = (sum(v * table[symbol[k]] for k, v in known.items())
+                  / sum(known.values())) if share >= 0.95 else float("nan")  # fmt: skip
+        out[name] = (n * 1e24, ed)
+    return out
+
+
 def padding(spec, lo, hi):
     """The vacuum box's distance from the DAGMC model (cm): every point source inside."""
     pad = 1.0
@@ -213,16 +241,19 @@ def main(argv):
     t_heat.estimator = "collision"  # libMesh tallies: collision only
     t_flux = openmc.Tally(name="mesh flux")
     t_flux.filters = [openmc.MeshFilter(umesh), neutron]
-    t_flux.scores = ["flux", "H3-production"]
+    t_flux.scores = ["flux", *REACTIONS]
     t_flux.estimator = "collision"
     order = list(mats)
     t_body = openmc.Tally(name="volume heating")
     t_body.filters = [openmc.MaterialFilter([mats[n] for n in order])]
-    t_body.scores = [score, "H3-production"]
+    t_body.scores = [score]
+    t_react = openmc.Tally(name="volume reactions")  # neutrons' alone, as on the mesh
+    t_react.filters = [openmc.MaterialFilter([mats[n] for n in order]), neutron]
+    t_react.scores = list(REACTIONS)
     t_bred = openmc.Tally(name="tritium")  # the whole model's: its own error, not a sum's
     t_bred.scores = ["H3-production"]
     model = openmc.Model(geometry, openmc.Materials(mats.values()), settings,
-                         openmc.Tallies([t_heat, t_flux, t_body, t_bred]))  # fmt: skip
+                         openmc.Tallies([t_heat, t_flux, t_body, t_react, t_bred]))  # fmt: skip
     print(f"PROGRESS OpenMC {openmc.__version__}: {spec['mode']}, {spec['batches']} batches "
           f"of {spec['particles']} particles", flush=True)  # fmt: skip
     statepoint = model.run(cwd=str(work / "openmc"), output=True)
@@ -231,11 +262,11 @@ def main(argv):
         heat = sp.get_tally(name="mesh heating")
         flux = sp.get_tally(name="mesh flux")
         body = sp.get_tally(name="volume heating")
+        react = sp.get_tally(name="volume reactions")
         bred = sp.get_tally(name="tritium")
         mesh = heat.find_filter(openmc.MeshFilter).mesh
 
-        def of(tally, what, value="mean"):  # by position: the statepoint renames scores
-            k = {"flux": 0, score: 0, "H3-production": 1}[what]  # ("H3-production": "(n,Xt)")
+        def of(tally, k, value="mean"):  # the k-th score, by position
             return np.asarray(getattr(tally, value))[:, :, k].ravel()
 
         arrays = {
@@ -243,18 +274,21 @@ def main(argv):
             "volumes_cm3": np.asarray(mesh.volumes).ravel(),
             "heating_eV": heat.mean.ravel(),
             "heating_eV_sd": heat.std_dev.ravel(),
-            "flux_cm": of(flux, "flux"),
-            "flux_cm_sd": of(flux, "flux", "std_dev"),
-            "tritium": of(flux, "H3-production"),
-            "tritium_sd": of(flux, "H3-production", "std_dev"),
-            "body_heating_eV": of(body, score),
-            "body_heating_eV_sd": of(body, score, "std_dev"),
-            "body_tritium": of(body, "H3-production"),
-            "body_tritium_sd": of(body, "H3-production", "std_dev"),
+            "flux_cm": of(flux, 0),
+            "flux_cm_sd": of(flux, 0, "std_dev"),
+            "body_heating_eV": of(body, 0),
+            "body_heating_eV_sd": of(body, 0, "std_dev"),
             "tritium_total": np.array(
                 [float(bred.mean.ravel()[0]), float(bred.std_dev.ravel()[0])]
             ),
         }
+        # Each reaction on the mesh (after flux) and per body; helium and hydrogen summed,
+        # their deviations added (an upper bound: the parts are correlated)
+        groups = {"tritium": [0], "damage_eV": [1], "helium": [2, 3], "hydrogen": [0, 4, 5]}
+        for key, ks in groups.items():
+            for prefix, tally, shift in (("", flux, 1), ("body_", react, 0)):
+                arrays[prefix + key] = sum(of(tally, k + shift) for k in ks)
+                arrays[prefix + key + "_sd"] = sum(of(tally, k + shift, "std_dev") for k in ks)
         if spec["mode"] == "eigenvalue":
             k = sp.keff
             arrays["k_eff"] = np.array([k.nominal_value, k.std_dev])
@@ -277,6 +311,10 @@ def main(argv):
     info["mesh_heating_over_bodies"] = (
         float(arrays["heating_eV"].sum()) / total - 1.0 if total else 0.0
     )
+    per = atoms(mats, spec)
+    arrays["material_atoms_cm3"] = np.array([per[n][0] for n in order])
+    arrays["material_Ed_eV"] = np.array([per[n][1] for n in order])
+    info["displacement_eV"] = {n: (None if np.isnan(per[n][1]) else per[n][1]) for n in order}
     np.savez(work / "results.npz", rate=np.array([rate]), body_names=np.array(order), **arrays)
     (work / "openmc.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
     print("RESULT " + json.dumps(info), flush=True)

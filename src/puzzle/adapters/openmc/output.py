@@ -11,7 +11,13 @@ Puzzle's element ids by centroid.
   component per body, from track length: right in a thin or dilute body, where the
   mesh's collision estimate scores almost nothing) with its relative error, and with a
   fixed source `tritium_breeding_ratio` (tritons per source neutron) and its standard
-  deviation.
+  deviation;
+- in materials with atoms (step 4: damage and gas in a first wall): `dpa_rate` (NRT
+  displacements per atom per second, 0.8 T_dam / (2 E_d) from the damage energy, MT 444),
+  `helium_production` and `hydrogen_production` (appm/s: He3 + He4, H1 + H2 + H3, per
+  million atoms) per element with relative errors, and `body_dpa_rate`,
+  `body_helium_production`, `body_hydrogen_production` (each body's average, track
+  length, global) with theirs. No dpa where a material has no displacement threshold.
 """
 
 from __future__ import annotations
@@ -83,6 +89,8 @@ def read(folder: Path) -> Results:
                                      np.array([[sd]]))  # fmt: skip
     if "tritium" in r.files and float(r["tritium_total"][0]) > 0:
         out.update(_tritium(folder, r, ids, rate, eigen="k_eff" in r.files))
+    if "damage_eV" in r.files and "material" in mine.files:
+        out.update(_damage(folder, r, mine["material"][rows], ids, rate))
     kind = "eigenvalue" if "k_eff" in r.files else "stationary"
     return Results("openmc", [StepResult(1, kind, 0.0, fields=out)])
 
@@ -116,4 +124,55 @@ def _tritium(folder: Path, r, ids: np.ndarray, rate: float, eigen: bool) -> dict
         out["tritium_breeding_ratio"] = _global("tritium_breeding_ratio", [""], [tbr])
         out["tritium_breeding_ratio_std_dev"] = _global("tritium_breeding_ratio_std_dev", [""],
                                                         [sd])  # fmt: skip
+    return out
+
+
+NRT = 0.8  # the NRT model's displacement efficiency: N_d = 0.8 T_dam / (2 E_d)
+
+
+def _damage(folder: Path, r, material: np.ndarray, ids: np.ndarray, rate: float) -> dict:
+    """dpa, helium and hydrogen per element and per body, per atom of the material
+    there; nothing when no body has any."""
+    names = [str(n) for n in r["body_names"]]
+    atoms = dict(zip(names, r["material_atoms_cm3"], strict=True))  # per cm^3
+    ed = dict(zip(names, r["material_Ed_eV"], strict=True))
+    if not any(float(r[f"body_{k}"].sum()) > 0 for k in ("damage_eV", "helium", "hydrogen")):
+        return {}
+    n = np.array([atoms.get(str(m), 0.0) for m in material])  # 0 in a void
+    e_d = np.array([ed.get(str(m), np.nan) for m in material])
+    held = r["volumes_cm3"] * n  # atoms in each element
+    per_atom = np.divide(rate, held, out=np.zeros_like(held), where=held > 0)
+    dpa = NRT / (2 * np.where(np.isfinite(e_d), e_d, np.inf))  # dpa per eV of damage
+    fields = {
+        "dpa_rate": (r["damage_eV"] * dpa * per_atom, r["damage_eV_sd"], r["damage_eV"]),
+        "helium_production": (r["helium"] * 1e6 * per_atom, r["helium_sd"], r["helium"]),
+        "hydrogen_production": (r["hydrogen"] * 1e6 * per_atom, r["hydrogen_sd"], r["hydrogen"]),
+    }
+    out = {}
+    for key, (value, sd, mean) in fields.items():
+        out[key] = Field(key, "element", [""], ids, value.reshape(-1, 1))
+        out[f"{key}_rel_error"] = Field(f"{key}_rel_error", "element", [""], ids,
+                                        _relative(sd, mean).reshape(-1, 1))  # fmt: skip
+    # Each body's average: its total over its atoms (bodies of one name together)
+    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+    bodies = [(spec["materials"][m].get("body") or m).replace(",", " ") for m in names]
+    labels = list(dict.fromkeys(bodies))
+    at = np.array([labels.index(b) for b in bodies])
+    count = np.array([atoms[m] * spec["materials"][m].get("volume_cm3", 0.0) for m in names])
+    e_b = np.array([ed[m] for m in names])
+    per_ev = np.where(np.isfinite(e_b), NRT / (2 * np.where(np.isfinite(e_b), e_b, 1.0)), 0.0)
+    for key, total, sd, scale, among in (
+        ("body_dpa_rate", r["body_damage_eV"] * per_ev, r["body_damage_eV_sd"] * per_ev, 1.0,
+         count * np.isfinite(e_b)),
+        ("body_helium_production", r["body_helium"], r["body_helium_sd"], 1e6, count),
+        ("body_hydrogen_production", r["body_hydrogen"], r["body_hydrogen_sd"], 1e6, count),
+    ):  # fmt: skip
+        num, var, den = (np.zeros(len(labels)) for _ in range(3))
+        np.add.at(num, at, total)
+        np.add.at(var, at, sd**2)
+        np.add.at(den, at, among)
+        mean = np.divide(num * rate * scale, den, out=np.zeros_like(num), where=den > 0)
+        out[key] = _global(key, labels, mean)
+        out[f"{key}_rel_error"] = _global(f"{key}_rel_error", labels,
+                                          _relative(np.sqrt(var), num))  # fmt: skip
     return out

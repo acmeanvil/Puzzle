@@ -116,7 +116,11 @@ Before a run, Puzzle checks the library has every element and nuclide of every m
 with its *relative error*, and *k_eff* with its standard deviation. Where lithium (or
 anything) makes tritium: *Tritium production* (atoms/(m³·s)) on each element, each body's
 total (atoms/s), and with a fixed source the *tritium breeding ratio*, tritons per source
-neutron, with its standard deviation. A Monte Carlo result
+neutron, with its standard deviation. In materials with a displacement threshold
+(the material's *Displacement threshold energy*, else its elements': iron, chromium and
+nickel 40 eV, tungsten 90 eV): *Damage rate* in dpa per second (NRT), *Helium
+production* and *Hydrogen production* in appm per second, each also shown per
+full-power year, on each element and as each body's average. A Monte Carlo result
 is an estimate: on a fine mesh most elements may be 10 % or more uncertain while a body's
 total is good to a fraction of a percent. Quote totals and errors, and run four times the
 particles to halve an error. With photons followed (the default), the heat they carry is

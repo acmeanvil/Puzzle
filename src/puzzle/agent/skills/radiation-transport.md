@@ -49,8 +49,17 @@ composition and a density, and the study a library.
   `body_tritium_production` (atoms/s, global, a component per body, track length: right
   in a thin or dilute body where the element field scores almost nothing) with its
   relative error, and with a fixed source `tritium_breeding_ratio` (tritons per source
-  neutron; a plasma's: per fusion neutron) ± `tritium_breeding_ratio_std_dev`. Only
-  tetrahedra: a hexahedral mesh is refused.
+  neutron; a plasma's: per fusion neutron) ± `tritium_breeding_ratio_std_dev`. Radiation
+  damage, per atom of the material there: `dpa_rate` (NRT displacements per atom per
+  second, 0.8 T_dam/(2 E_d) from the damage energy), `helium_production` and
+  `hydrogen_production` (appm/s), each with its relative error, and each body's average
+  `body_dpa_rate`, `body_helium_production`, `body_hydrogen_production` (global, track
+  length). The view also shows each per full-power year (365.25 days at full power). E_d
+  is the material's `displacement_threshold` (eV), else its elements' (ASTM E521: Fe,
+  Cr, Ni 40, W 90, Cu 30, Be and C 31); a material under 95 % covered gets no dpa (0).
+  Per-atom element values divide by the straight-sided tet's volume: on a coarse curved
+  mesh they read a little high (1.8 % on a 10 mm sphere at 2.5 mm); body averages
+  don't. Only tetrahedra: a hexahedral mesh is refused.
 - **Library**: `Study.nuclear_data` (`{"library": "fendl-3.2c", "fill": "tendl-2025"}`);
   unset, FENDL-3.2c with a fusion source, ENDF/B-VII.1 otherwise. Every element and
   nuclide is checked against it before the run (`nuclear_data_missing` names what is
@@ -73,7 +82,9 @@ composition and a density, and the study a library.
    `nuclear_heating` over a body is its power (W). For k, `k_eff` ± `k_eff_std_dev`.
    For a breeding blanket, `tritium_breeding_ratio` ± its standard deviation (above 1
    to sustain a D-T plant, with margin for losses and decay), and the bodies' shares
-   from `body_tritium_production`.
+   from `body_tritium_production`. For a first wall, `body_dpa_rate` and the peak of
+   `dpa_rate` (with its error) per full-power year, and helium in appm per year: steels'
+   limits are counted in both.
 5. Too noisy? Report what fraction of the selection is above 10 % relative error; the
    error falls as 1/sqrt(histories): four times the particles halves it.
 
@@ -96,6 +107,11 @@ or a peak in a small region is what needs more particles.
 `tests/integration/test_openmc_fusion.py`: a D-T plasma in a torus of vacuum inside a
 steel wall: the run's source rate is the plasma's, times 17.59 MeV its fusion power;
 the wall's two halves take the same heat within statistics.
+
+`tests/integration/test_openmc_damage.py`: a dilute iron sphere about a 14.1 MeV
+source: body dpa, helium and hydrogen equal to FENDL-3.2c's own cross sections
+(2562 b NRT at E_d 40 eV, 45.9 mb, 187 mb) to 1e-7; in solid iron the elements' totals
+within 0.4 % of the body's.
 
 `tests/integration/test_openmc_tritium.py`: LA-7310's 6LiD sphere about a 14 MeV
 source (Los Alamos, 1978), tritons in dilute 6LiH and 7LiH samples at five radii

@@ -95,6 +95,21 @@ SCALARS = {
     "neutron_flux_rel_error": ("Neutron flux: relative error", None),
     "tritium_production": ("Tritium production", None),  # atoms/(m³·s)
     "tritium_production_rel_error": ("Tritium production: relative error", None),
+    # step 4: radiation damage and gas per atom of the material, each per second (SI)
+    "dpa_rate": ("Damage rate (dpa/s)", None),
+    "dpa_rate_rel_error": ("Damage rate: relative error", None),
+    "helium_production": ("Helium production (appm/s)", None),
+    "helium_production_rel_error": ("Helium production: relative error", None),
+    "hydrogen_production": ("Hydrogen production (appm/s)", None),
+    "hydrogen_production_rel_error": ("Hydrogen production: relative error", None),
+}
+# Rates also shown per full-power year (a year at full power, 365.25 days): what a
+# first wall's life is counted in (ADR 0112 step 4)
+FPY_S = 365.25 * 86400.0
+PER_FPY = {
+    "dpa_rate": "Damage (dpa per full-power year)",
+    "helium_production": "Helium production (appm per full-power year)",
+    "hydrogen_production": "Hydrogen production (appm per full-power year)",
 }
 AXES = {"x": "X", "y": "Y", "z": "Z"}
 SUFFIXES = {"range": "range", "mean": "mean"}  # fields a range combination makes
@@ -127,7 +142,14 @@ class Item:
 
     @property
     def components(self) -> bool:
-        return self.what not in ("total", "value", "von_mises", "equivalent", "max_shear")
+        return self.what not in (
+            "total",
+            "value",
+            "von_mises",
+            "equivalent",
+            "max_shear",
+            "per_fpy",
+        )
 
 
 def catalog(fields: list[tuple[str, str, list[str]]], axes: str | None = None) -> list[Item]:
@@ -187,6 +209,9 @@ def catalog(fields: list[tuple[str, str, list[str]]], axes: str | None = None) -
         else:
             group, unit = SCALARS.get(name, (words(name), None))
             items.append(Item(f"{name}:value", group, name, "value", group, unit))
+            if name in PER_FPY:
+                items.append(Item(f"{name}:per_fpy", PER_FPY[name], name, "per_fpy", group,
+                                  None))  # fmt: skip
     return items
 
 
@@ -227,6 +252,8 @@ def compute(item: Item, values: np.ndarray, components: list[str]) -> np.ndarray
         v = v[:, None]
     if item.what == "value":
         return v[:, 0]
+    if item.what == "per_fpy":
+        return v[:, 0] * FPY_S
     if item.what in components:
         return v[:, components.index(item.what)]
     if item.what == "total":

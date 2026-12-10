@@ -115,6 +115,15 @@ Secant (mean) coefficient from the reference temperature
 
 tan δ: the dielectric's loss per cycle (ADR 0111, electromagnetic waves)
 
+## Radiation
+
+<!-- key: property:displacement_threshold -->
+### Displacement threshold energy
+
+`displacement_threshold`, in eV; may vary with temperature.
+
+E_d for NRT dpa (ADR 0112 step 4): the energy to displace an atom for good. Unset: its elements' (ASTM E521: Fe, Cr, Ni 40 eV, W 90 eV)
+
 <!-- key: model -->
 ## Material models
 

@@ -3,7 +3,7 @@ title: Radiation transport
 section: verification
 order: 90
 keys: verification:radiation transport
-summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, and tritium production in LA-7310's lithium deuteride sphere against measurement.
+summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, tritium production in LA-7310's lithium deuteride sphere against measurement, and dpa, helium and hydrogen in iron against the library's cross sections.
 adrs: 0112
 ---
 
@@ -19,6 +19,8 @@ statistical error, so each check allows for it as well as a fixed tolerance.
 | D-T plasma (R0 3 m, a 1 m) in a vacuum torus inside a steel wall | its rate × 17.59 MeV = its fusion power; the wall's halves equal | FENDL-3.2c | 1 %; 4σ + 1 % | 67.49 MW; 19.00 / 18.92 MW |
 | LA-7310 6LiD sphere, 14.1 MeV source: tritons per Li atom in 7LiH samples | measured, Los Alamos 1978 | FENDL-3.2c | E/C 0.92–1.08 inside 127 mm; 0.95–1.30 at 200, 300 mm | 1.020, 1.041, 1.023; 1.119, 1.216 |
 | The same, 6LiH samples | the same | FENDL-3.2c | E/C 1.0–1.35 inside 201 mm; 1.2–1.8 at 300 mm | 1.161, 1.098, 1.250, 1.237; 1.529 |
+| Thin iron sphere, 14.1 MeV source at its centre: body dpa, helium, hydrogen | S σ R/V from FENDL-3.2c's MT 444, 206+207, 203–205 | FENDL-3.2c | 0.2 % + 4σ | −6.6e-8, each |
+| Solid iron sphere: elements' totals against the body's | its track-length total | FENDL-3.2c | 0.5 % + 4σ | −0.37 %, −0.42 %, −0.42 % |
 | Slab heated by a 14.1 MeV point source: far face's mean temperature | T0 + ∫q x dV/(kA) | FENDL-3.2c | 2 % | +0.20 % (CalculiX) |
 | The same, Code_Aster against CalculiX | one mesh | | 1e-3 of the rise | 7.3e-5 |
 | The same, thermal growth of the far face | α ∫(T − T0) dV / A | | 1e-3 | +3.5e-8 |
@@ -79,6 +81,20 @@ the low-energy captures it measured (²³⁸U(n,γ) 13 to 24 % inside 200 mm); a
 short, the room's thermal neutrons coming back in (the three samples there spread from
 24.7 to 33.6). The whole sphere makes 0.791 ± 0.001 tritons per source neutron, the
 bodies' totals summing to the model's own tally. `tests/integration/test_openmc_tritium.py`.
+
+**Damage and gas in iron.** A 10 mm sphere of natural iron diluted a millionfold, a
+14.1 MeV point source at its centre: each neutron crosses it once without colliding, a
+track length per source neutron of the radius, so the body's average per atom is
+S σ R / V exactly, for each reaction. σ comes from FENDL-3.2c's own files at 14.1 MeV,
+the iron isotopes weighted as OpenMC expands the element: damage energy (MT 444)
+257 000 eV b, which at E_d = 40 eV is an NRT displacement cross section of 2562 b;
+helium (MT 206 + 207) 45.9 mb; hydrogen (MT 203–205) 187 mb. All three come out within
+1e-7: the units, the per-atom division, the NRT factor and the threshold. The same
+sphere at full density, its threshold set on the material: each element's dpa, helium
+and hydrogen times its atoms, summed, is 0.4 % under the body's track-length total, the
+share of track in the sliver between the faceted sphere and its straight-sided tets
+(which hold 1.8 % less volume, so element values per atom on a coarse curved mesh read
+that much high). `tests/integration/test_openmc_damage.py`.
 
 `tests/integration/test_openmc_benchmarks.py`. `tests/integration/test_openmc.py` checks
 the plumbing: a steel block's heating summed over the mesh equals OpenMC's own total

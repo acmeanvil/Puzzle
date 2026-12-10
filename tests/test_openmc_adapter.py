@@ -257,6 +257,52 @@ def test_tritons_become_rates_per_element_and_body_and_a_breeding_ratio(tmp_path
     assert "tritium_production" not in output.read(tmp_path).steps[0].fields
 
 
+def test_damage_and_gas_become_dpa_and_appm_per_atom_of_each_material(tmp_path):
+    ids, centroids = np.array([4, 5, 6]), np.array([[0.0, 0, 0], [0.01, 0, 0], [0.02, 0, 0]])
+    np.savez(tmp_path / "elements.npz", ids=ids, centroids=centroids,
+             material=np.array(["v1", "v2", ""]))  # fmt: skip
+    (tmp_path / "spec.json").write_text(json.dumps({"materials": {
+        "v1": {"body": "Wall", "volume_cm3": 10.0},
+        "v2": {"body": "Breeder", "volume_cm3": 5.0}}}))  # fmt: skip
+    z3, z2 = np.zeros(3), np.zeros(2)
+    np.savez(
+        tmp_path / "results.npz", rate=np.array([1e18]), body_names=np.array(["v1", "v2"]),
+        centroids_cm=centroids * 100, volumes_cm3=np.array([2.0, 4.0, 1.0]),
+        heating_eV=z3, heating_eV_sd=z3, flux_cm=z3, flux_cm_sd=z3,
+        body_heating_eV=z2, body_heating_eV_sd=z2,
+        damage_eV=np.array([800.0, 50.0, 0.0]), damage_eV_sd=np.array([8.0, 5.0, 0.0]),
+        helium=np.array([2e-3, 0.0, 0.0]), helium_sd=np.array([1e-4, 0.0, 0.0]),
+        hydrogen=np.array([4e-3, 0.0, 0.0]), hydrogen_sd=np.array([2e-4, 0.0, 0.0]),
+        body_damage_eV=np.array([4000.0, 60.0]), body_damage_eV_sd=np.array([4.0, 6.0]),
+        body_helium=np.array([1e-2, 0.0]), body_helium_sd=np.array([1e-4, 0.0]),
+        body_hydrogen=np.array([3e-2, 0.0]), body_hydrogen_sd=np.array([3e-4, 0.0]),
+        material_atoms_cm3=np.array([8.5e22, 4e22]), material_Ed_eV=np.array([40.0, np.nan]),
+    )  # fmt: skip
+    f = output.read(tmp_path).steps[0].fields
+    atoms = 8.5e22 * 2.0  # in the first element
+    # NRT: 0.8 T / (2 Ed) displacements; per atom, at the rate
+    assert f["dpa_rate"].values[:, 0] == pytest.approx([0.8 * 800 / 80 / atoms * 1e18, 0, 0])
+    assert f["dpa_rate_rel_error"].values[:, 0] == pytest.approx([0.01, 0.1, 1.0])
+    assert f["helium_production"].values[0, 0] == pytest.approx(2e-3 / atoms * 1e18 * 1e6)
+    assert f["hydrogen_production"].values[0, 0] == pytest.approx(4e-3 / atoms * 1e18 * 1e6)
+    body = f["body_dpa_rate"]
+    assert body.components == ["Wall", "Breeder"]
+    # the wall's average over its 8.5e23 atoms; none for the breeder (no threshold)
+    assert body.values[0] == pytest.approx([0.8 * 4000 / 80 / 8.5e23 * 1e18, 0.0])
+    he = f["body_helium_production"].values[0]
+    assert he == pytest.approx([1e-2 / 8.5e23 * 1e18 * 1e6, 0.0])
+    assert f["body_helium_production_rel_error"].values[0] == pytest.approx([0.01, 1.0])
+
+
+def test_rates_are_also_shown_per_full_power_year():
+    from puzzle.post import quantities
+
+    items = quantities.catalog([("dpa_rate", "element", [""])])
+    fpy = next(i for i in items if i.what == "per_fpy")
+    assert "full-power year" in fpy.label and not fpy.components
+    assert quantities.compute(fpy, np.array([[1e-7]]), [""])[0] == pytest.approx(3.15576)
+
+
 def test_registered_with_its_settings():
     from puzzle.adapters import SOLVER_NAMES, available_adapters
 
@@ -353,6 +399,13 @@ def test_a_plasma_in_a_void_chamber_is_written(tmp_path, library):
     assert params["pedestal_radius"] == pytest.approx(80.0) and params["mode"] == "H"
     assert params["fuel"] == {"D": 0.5, "T": 0.5}
     assert params["rotation_angle"] == pytest.approx(2 * np.pi)
+    # per-atom results: each element's material ("" in the void), the wall's threshold
+    # (none of its own: its elements', in the job) and volume
+    (wall,) = spec["materials"].values()
+    assert wall["Ed_eV"] is None and wall["volume_cm3"] > 0
+    assert spec["displacement_eV"]["Fe"] == 40
+    made = np.load(run.parent / "elements.npz")["material"]
+    assert set(made.tolist()) == {"", next(iter(spec["materials"]))}
     from puzzle.nuclear_data.choice import chosen
 
     study.nuclear_data = None
