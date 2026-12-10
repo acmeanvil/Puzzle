@@ -221,6 +221,42 @@ def test_results_become_si_on_puzzles_elements(tmp_path):
         output.read(tmp_path)
 
 
+def test_tritons_become_rates_per_element_and_body_and_a_breeding_ratio(tmp_path):
+    ids, centroids = np.array([4, 5]), np.array([[0.0, 0, 0], [0.01, 0, 0]])
+    np.savez(tmp_path / "elements.npz", ids=ids, centroids=centroids)
+    (tmp_path / "spec.json").write_text(json.dumps({"materials": {
+        "v1": {"body": "Ball/Breeder"}, "v2": {"body": "Ball/Shell, Ball/All"},
+        "v3": {"body": "Ball/Breeder"}}}))  # fmt: skip
+    zero = np.zeros(2)
+    np.savez(
+        tmp_path / "results.npz", rate=np.array([1e18]),
+        body_names=np.array(["v1", "v2", "v3"]),
+        centroids_cm=centroids * 100, volumes_cm3=np.array([2.0, 4.0]),
+        heating_eV=zero, heating_eV_sd=zero, flux_cm=zero, flux_cm_sd=zero,
+        body_heating_eV=zero, body_heating_eV_sd=zero,
+        tritium=np.array([0.5, 0.0]), tritium_sd=np.array([0.05, 0.0]),
+        body_tritium=np.array([0.6, 0.2, 0.3]), body_tritium_sd=np.array([0.006, 0.01, 0.003]),
+        tritium_total=np.array([1.1, 0.011]),
+    )  # fmt: skip
+    f = output.read(tmp_path).steps[0].fields
+    # 0.5 tritons per source neutron in 2 cm^3, at 1e18 n/s: per m^3 per second
+    assert f["tritium_production"].values[:, 0] == pytest.approx([0.5 / 2e-6 * 1e18, 0.0])
+    assert f["tritium_production_rel_error"].values[:, 0] == pytest.approx([0.1, 1.0])
+    body = f["body_tritium_production"]
+    assert body.components == ["Ball/Breeder", "Ball/Shell  Ball/All"]
+    assert body.values[0] == pytest.approx([0.9e18, 0.2e18])
+    # two bodies named alike are one total (0.6 + 0.3), their errors as if independent
+    assert f["body_tritium_production_rel_error"].values[0] == pytest.approx(
+        [np.hypot(0.006, 0.003) / 0.9, 0.05]
+    )
+    assert f["tritium_breeding_ratio"].values[0, 0] == 1.1
+    assert f["tritium_breeding_ratio_std_dev"].values[0, 0] == 0.011
+    # None made: no tritium fields at all
+    np.savez(tmp_path / "results.npz", **{**dict(np.load(tmp_path / "results.npz")),
+                                           "tritium_total": np.array([0.0, 0.0])})  # fmt: skip
+    assert "tritium_production" not in output.read(tmp_path).steps[0].fields
+
+
 def test_registered_with_its_settings():
     from puzzle.adapters import SOLVER_NAMES, available_adapters
 

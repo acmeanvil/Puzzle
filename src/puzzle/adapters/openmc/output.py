@@ -5,11 +5,18 @@ Puzzle's element ids by centroid.
 
 - `nuclear_heating` (W/m³) and `neutron_flux` (1/(m²·s)) per element, each with
   `<name>_rel_error` (its standard deviation over its mean: 1 where nothing scored);
-- `k_eff` (global) and `k_eff_std_dev`, from an eigenvalue step.
+- `k_eff` (global) and `k_eff_std_dev`, from an eigenvalue step;
+- where tritons are made (step 4: lithium, mostly): `tritium_production` (atoms/(m³·s))
+  per element with its relative error, `body_tritium_production` (atoms/s, global, a
+  component per body, from track length: right in a thin or dilute body, where the
+  mesh's collision estimate scores almost nothing) with its relative error, and with a
+  fixed source `tritium_breeding_ratio` (tritons per source neutron) and its standard
+  deviation.
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -74,5 +81,39 @@ def read(folder: Path) -> Results:
         out["k_eff"] = Field("k_eff", "global", [""], np.array([0]), np.array([[k]]))
         out["k_eff_std_dev"] = Field("k_eff_std_dev", "global", [""], np.array([0]),
                                      np.array([[sd]]))  # fmt: skip
+    if "tritium" in r.files and float(r["tritium_total"][0]) > 0:
+        out.update(_tritium(folder, r, ids, rate, eigen="k_eff" in r.files))
     kind = "eigenvalue" if "k_eff" in r.files else "stationary"
     return Results("openmc", [StepResult(1, kind, 0.0, fields=out)])
+
+
+def _global(name: str, components: list[str], values) -> Field:
+    return Field(name, "global", components, np.array([0]), np.array([list(values)], float))
+
+
+def _tritium(folder: Path, r, ids: np.ndarray, rate: float, eigen: bool) -> dict:
+    """Tritium production per element and per body, and the breeding ratio."""
+    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+    bodies = [spec["materials"][str(n)].get("body") or str(n) for n in r["body_names"]]
+    t, t_sd = r["tritium"], r["tritium_sd"]
+    names = list(dict.fromkeys(b.replace(",", " ") for b in bodies))  # bodies of one name
+    at = np.array([names.index(b.replace(",", " ")) for b in bodies])  # summed (their errors
+    body, body_var = np.zeros(len(names)), np.zeros(len(names))  # as if independent)
+    np.add.at(body, at, r["body_tritium"])
+    np.add.at(body_var, at, r["body_tritium_sd"] ** 2)
+    body_sd = np.sqrt(body_var)
+    out = {
+        "tritium_production": t / (r["volumes_cm3"] * CM3) * rate,
+        "tritium_production_rel_error": _relative(t_sd, t),
+    }
+    out = {k: Field(k, "element", [""], ids, v.reshape(-1, 1)) for k, v in out.items()}
+    out["body_tritium_production"] = _global("body_tritium_production", names, body * rate)
+    out["body_tritium_production_rel_error"] = _global(
+        "body_tritium_production_rel_error", names, _relative(body_sd, body)
+    )
+    if not eigen:  # per source neutron: a fixed source's breeding ratio
+        tbr, sd = (float(x) for x in r["tritium_total"])
+        out["tritium_breeding_ratio"] = _global("tritium_breeding_ratio", [""], [tbr])
+        out["tritium_breeding_ratio_std_dev"] = _global("tritium_breeding_ratio_std_dev", [""],
+                                                        [sd])  # fmt: skip
+    return out

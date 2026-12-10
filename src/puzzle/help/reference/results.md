@@ -191,3 +191,13 @@ Field `neutron_flux`.
 ### Neutron flux: relative error
 
 Field `neutron_flux_rel_error`.
+
+<!-- key: result:tritium_production -->
+### Tritium production
+
+Field `tritium_production`.
+
+<!-- key: result:tritium_production_rel_error -->
+### Tritium production: relative error
+
+Field `tritium_production_rel_error`.

@@ -3,7 +3,7 @@ title: Radiation transport
 section: verification
 order: 90
 keys: verification:radiation transport
-summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, and Godiva's k_eff on two libraries against the ICSBEP benchmark.
+summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, and tritium production in LA-7310's lithium deuteride sphere against measurement.
 adrs: 0112
 ---
 
@@ -17,6 +17,8 @@ statistical error, so each check allows for it as well as a fixed tolerance.
 | Godiva, HEU-MET-FAST-001 | k_eff 1.0000 ± 0.0010 (ICSBEP) | ENDF/B-VII.1 | 3σ, the benchmark's and the run's | 0.99999 ± 0.00046 |
 | Godiva | the same | ENDF/B-VIII.0 | the same | 0.99888 ± 0.00049 |
 | D-T plasma (R0 3 m, a 1 m) in a vacuum torus inside a steel wall | its rate × 17.59 MeV = its fusion power; the wall's halves equal | FENDL-3.2c | 1 %; 4σ + 1 % | 67.49 MW; 19.00 / 18.92 MW |
+| LA-7310 6LiD sphere, 14.1 MeV source: tritons per Li atom in 7LiH samples | measured, Los Alamos 1978 | FENDL-3.2c | E/C 0.92–1.08 inside 127 mm; 0.95–1.30 at 200, 300 mm | 1.020, 1.041, 1.023; 1.119, 1.216 |
+| The same, 6LiH samples | the same | FENDL-3.2c | E/C 1.0–1.35 inside 201 mm; 1.2–1.8 at 300 mm | 1.161, 1.098, 1.250, 1.237; 1.529 |
 | Slab heated by a 14.1 MeV point source: far face's mean temperature | T0 + ∫q x dV/(kA) | FENDL-3.2c | 2 % | +0.20 % (CalculiX) |
 | The same, Code_Aster against CalculiX | one mesh | | 1e-3 of the rise | 7.3e-5 |
 | The same, thermal growth of the far face | α ∫(T − T0) dV / A | | 1e-3 | +3.5e-8 |
@@ -53,6 +55,30 @@ two halves of the wall either side of y = 0 take the same heat, so the plasma is
 its parameters put it, about the z axis. 0.15 % of the heat lands in chamber elements
 along the wall, where the mesh's straight-sided tets and the wall's facets differ.
 `tests/integration/test_openmc_fusion.py`.
+
+**Tritium breeding: LA-7310.** Los Alamos measured tritium made in lithium hydride
+samples through a sphere of ⁶LiD (95.6 % ⁶Li, 0.753 g/cm³) shells, radii 22.2 to 300 mm,
+around a 14 MeV T(d,n) source (Hemmendinger, Wallace et al., LA-7310, 1978): f(r) = 4πr²
+× tritons per Li atom per source neutron, at the 1 mm gaps between shells (50.5, 76.65,
+126.5, 200.5 mm) and at the outside, in ⁶LiH and ⁷LiH. Modelled: the shells as the
+report gives them, each gap filled by a sample shell (⁶LiH above the equator, ⁷LiH below)
+diluted a millionfold so it changes nothing around it, its tritons from its body's
+track length (`body_tritium_production`) over its lithium atoms; a 14.1 MeV point
+source in a vacuum cavity; no target assembly or room. 2 million histories, about a
+minute; each sample's rate to 0.1–0.4 %.
+
+⁷Li makes tritons only above 2.8 MeV, so it follows the source's neutrons: the inner
+three agree within 4 %, the measurement's own 6 % random and 3 % normalisation. Further
+out the calculation falls short (12 % at 200 mm, 22 % at 300 mm); the report's four
+calculations differed by up to 25 % there. The report's best calculation (Calc IV, 1978
+data) was 15 to 20 % above this one everywhere, and the report says a 15 % lower ⁷Li
+cross section near 14 MeV would fit the measurement, which is what today's evaluations
+have. ⁶Li makes most of its tritons below its 240 keV resonance, from neutrons slowed in
+the sphere: the calculation is 10 to 25 % short, as the report's own calculation was of
+the low-energy captures it measured (²³⁸U(n,γ) 13 to 24 % inside 200 mm); at 300 mm, 53 %
+short, the room's thermal neutrons coming back in (the three samples there spread from
+24.7 to 33.6). The whole sphere makes 0.791 ± 0.001 tritons per source neutron, the
+bodies' totals summing to the model's own tally. `tests/integration/test_openmc_tritium.py`.
 
 `tests/integration/test_openmc_benchmarks.py`. `tests/integration/test_openmc.py` checks
 the plumbing: a steel block's heating summed over the mesh equals OpenMC's own total

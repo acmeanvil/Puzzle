@@ -44,8 +44,13 @@ composition and a density, and the study a library.
 - **Results**, on the tetrahedral mesh's elements: `nuclear_heating` (W/m³, all
   particles: photons give theirs to electrons and positrons), `neutron_flux` (1/(m²·s)),
   each with `<name>_rel_error` (standard deviation over mean; 1 where nothing scored);
-  `k_eff` and `k_eff_std_dev` from an eigenvalue step. Only tetrahedra: a hexahedral
-  mesh is refused.
+  `k_eff` and `k_eff_std_dev` from an eigenvalue step. Where tritons are made (lithium):
+  `tritium_production` (atoms/(m³·s)) per element with its relative error,
+  `body_tritium_production` (atoms/s, global, a component per body, track length: right
+  in a thin or dilute body where the element field scores almost nothing) with its
+  relative error, and with a fixed source `tritium_breeding_ratio` (tritons per source
+  neutron; a plasma's: per fusion neutron) ± `tritium_breeding_ratio_std_dev`. Only
+  tetrahedra: a hexahedral mesh is refused.
 - **Library**: `Study.nuclear_data` (`{"library": "fendl-3.2c", "fill": "tendl-2025"}`);
   unset, FENDL-3.2c with a fusion source, ENDF/B-VII.1 otherwise. Every element and
   nuclide is checked against it before the run (`nuclear_data_missing` names what is
@@ -66,6 +71,9 @@ composition and a density, and the study a library.
 4. Read the result with its error: `result_stats` on `nuclear_heating` and
    `nuclear_heating_rel_error` over the selection you care about; `result_total` of
    `nuclear_heating` over a body is its power (W). For k, `k_eff` ± `k_eff_std_dev`.
+   For a breeding blanket, `tritium_breeding_ratio` ± its standard deviation (above 1
+   to sustain a D-T plant, with margin for losses and decay), and the bodies' shares
+   from `body_tritium_production`.
 5. Too noisy? Report what fraction of the selection is above 10 % relative error; the
    error falls as 1/sqrt(histories): four times the particles halves it.
 
@@ -88,6 +96,10 @@ or a peak in a small region is what needs more particles.
 `tests/integration/test_openmc_fusion.py`: a D-T plasma in a torus of vacuum inside a
 steel wall: the run's source rate is the plasma's, times 17.59 MeV its fusion power;
 the wall's two halves take the same heat within statistics.
+
+`tests/integration/test_openmc_tritium.py`: LA-7310's 6LiD sphere about a 14 MeV
+source (Los Alamos, 1978), tritons in dilute 6LiH and 7LiH samples at five radii
+against the measured 4πr² × tritons per Li atom; see the verification page.
 
 `tests/integration/test_openmc_benchmarks.py`: the uncollided flux from a thermal point
 source in a B-10 absorber, track length per shell within 0.9 % of S e^(-Σr)/(4πr²);

@@ -349,6 +349,13 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     given = _volume_materials(project, comp, facets)
     void = {vid for vid, m in given.items() if m is None}
     materials = {vid: m for vid, m in given.items() if m is not None}
+    # Each body's name for its totals: its selections but those holding every body (the
+    # part's own); bodies of one name are summed (`output._tritium`)
+    everywhere = set.intersection(*(set(v.groups) for v in facets.volumes.values()))
+    for vid, m in materials.items():
+        groups = facets.volumes[vid].groups
+        own = [g for g in groups if g not in everywhere] or groups
+        m["body"] = ", ".join(own) or f"volume {vid}"
     if not materials:
         raise InputError("every body is a void: radiation transport needs some material",
                          code="invalid")  # fmt: skip

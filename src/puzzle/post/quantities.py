@@ -93,6 +93,8 @@ SCALARS = {
     "nuclear_heating_rel_error": ("Nuclear heating: relative error", None),
     "neutron_flux": ("Neutron flux", None),
     "neutron_flux_rel_error": ("Neutron flux: relative error", None),
+    "tritium_production": ("Tritium production", None),  # atoms/(m³·s)
+    "tritium_production_rel_error": ("Tritium production: relative error", None),
 }
 AXES = {"x": "X", "y": "Y", "z": "Z"}
 SUFFIXES = {"range": "range", "mean": "mean"}  # fields a range combination makes

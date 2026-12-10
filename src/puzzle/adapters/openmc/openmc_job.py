@@ -8,13 +8,14 @@ Puzzle: `spec.py` copies this file into the run folder beside `spec.json`.
 2. The model: materials from compositions (elements expanded on the library actually
    read), the DAGMC universe in a vacuum box round it and the sources, the nuclear data
    from the library (and its fill: an index of both, the library first).
-3. Tallies: heating (all particles: photons pass theirs to electrons and positrons) and
-   neutron flux on Puzzle's own mesh (libMesh reading `tally_mesh.e`, collision
-   estimator), and the heating in each volume.
-4. `results.npz`: each mesh element's centroid (cm), volume (cm³), heating (eV) and flux
-   (cm) per source particle with their standard deviations, each volume's heating, and
-   k_eff; `openmc.json`: what ran (versions, libraries and their checksums, facets) and
-   the normalisation, which `output.py` applies.
+3. Tallies: heating (all particles: photons pass theirs to electrons and positrons),
+   neutron flux and tritium production (H3-production, step 4) on Puzzle's own mesh
+   (libMesh reading `tally_mesh.e`, collision estimator), and the heating and tritium
+   production in each volume (track length: right in a thin or dilute body too).
+4. `results.npz`: each mesh element's centroid (cm), volume (cm³), heating (eV), flux
+   (cm) and tritons per source particle with their standard deviations, each volume's
+   heating and tritons, and k_eff; `openmc.json`: what ran (versions, libraries and their
+   checksums, facets) and the normalisation, which `output.py` applies.
 Prints "RESULT {json}" last.
 """
 
@@ -212,14 +213,16 @@ def main(argv):
     t_heat.estimator = "collision"  # libMesh tallies: collision only
     t_flux = openmc.Tally(name="mesh flux")
     t_flux.filters = [openmc.MeshFilter(umesh), neutron]
-    t_flux.scores = ["flux"]
+    t_flux.scores = ["flux", "H3-production"]
     t_flux.estimator = "collision"
     order = list(mats)
     t_body = openmc.Tally(name="volume heating")
     t_body.filters = [openmc.MaterialFilter([mats[n] for n in order])]
-    t_body.scores = [score]
+    t_body.scores = [score, "H3-production"]
+    t_bred = openmc.Tally(name="tritium")  # the whole model's: its own error, not a sum's
+    t_bred.scores = ["H3-production"]
     model = openmc.Model(geometry, openmc.Materials(mats.values()), settings,
-                         openmc.Tallies([t_heat, t_flux, t_body]))  # fmt: skip
+                         openmc.Tallies([t_heat, t_flux, t_body, t_bred]))  # fmt: skip
     print(f"PROGRESS OpenMC {openmc.__version__}: {spec['mode']}, {spec['batches']} batches "
           f"of {spec['particles']} particles", flush=True)  # fmt: skip
     statepoint = model.run(cwd=str(work / "openmc"), output=True)
@@ -228,16 +231,29 @@ def main(argv):
         heat = sp.get_tally(name="mesh heating")
         flux = sp.get_tally(name="mesh flux")
         body = sp.get_tally(name="volume heating")
+        bred = sp.get_tally(name="tritium")
         mesh = heat.find_filter(openmc.MeshFilter).mesh
+
+        def of(tally, what, value="mean"):  # by position: the statepoint renames scores
+            k = {"flux": 0, score: 0, "H3-production": 1}[what]  # ("H3-production": "(n,Xt)")
+            return np.asarray(getattr(tally, value))[:, :, k].ravel()
+
         arrays = {
             "centroids_cm": np.asarray(mesh.centroids).reshape(-1, 3),
             "volumes_cm3": np.asarray(mesh.volumes).ravel(),
             "heating_eV": heat.mean.ravel(),
             "heating_eV_sd": heat.std_dev.ravel(),
-            "flux_cm": flux.mean.ravel(),
-            "flux_cm_sd": flux.std_dev.ravel(),
-            "body_heating_eV": body.mean.ravel(),
-            "body_heating_eV_sd": body.std_dev.ravel(),
+            "flux_cm": of(flux, "flux"),
+            "flux_cm_sd": of(flux, "flux", "std_dev"),
+            "tritium": of(flux, "H3-production"),
+            "tritium_sd": of(flux, "H3-production", "std_dev"),
+            "body_heating_eV": of(body, score),
+            "body_heating_eV_sd": of(body, score, "std_dev"),
+            "body_tritium": of(body, "H3-production"),
+            "body_tritium_sd": of(body, "H3-production", "std_dev"),
+            "tritium_total": np.array(
+                [float(bred.mean.ravel()[0]), float(bred.std_dev.ravel()[0])]
+            ),
         }
         if spec["mode"] == "eigenvalue":
             k = sp.keff
@@ -256,6 +272,8 @@ def main(argv):
         for n, m, s in zip(order, arrays["body_heating_eV"], arrays["body_heating_eV_sd"],
                            strict=True)
     }  # fmt: skip
+    # Tritons per source particle (a fixed source's: the tritium breeding ratio)
+    info["tritium_per_source"] = arrays["tritium_total"].tolist()
     info["mesh_heating_over_bodies"] = (
         float(arrays["heating_eV"].sum()) / total - 1.0 if total else 0.0
     )

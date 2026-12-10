@@ -113,7 +113,10 @@ ENDF/B-VII.1 otherwise, unless you choose (and a fill for what the library lacks
 Before a run, Puzzle checks the library has every element and nuclide of every material.
 
 **Results**: *Nuclear heating* (W/m³) and *Neutron flux* (1/(m²·s)) on each element, each
-with its *relative error*, and *k_eff* with its standard deviation. A Monte Carlo result
+with its *relative error*, and *k_eff* with its standard deviation. Where lithium (or
+anything) makes tritium: *Tritium production* (atoms/(m³·s)) on each element, each body's
+total (atoms/s), and with a fixed source the *tritium breeding ratio*, tritons per source
+neutron, with its standard deviation. A Monte Carlo result
 is an estimate: on a fine mesh most elements may be 10 % or more uncertain while a body's
 total is good to a fraction of a percent. Quote totals and errors, and run four times the
 particles to halve an error. With photons followed (the default), the heat they carry is
