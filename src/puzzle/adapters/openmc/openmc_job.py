@@ -210,6 +210,104 @@ def dosimetry_results(spec, sp):
     return {k: np.array(v, float) for k, v in rows.items()} if rows["dosimetry_rr"] else {}
 
 
+def irradiate(spec, work, geometry, mats, settings, lo, hi, info):
+    """An irradiation (step 5) through OpenMC's R2S manager: a regular voxel mesh over
+    the model, a neutron transport for each voxel's flux spectrum and microscopic cross
+    sections (CCFE-709 groups), the activation of each (voxel, material) under the
+    history then its cooling, and with the shutdown dose a decay-photon transport at
+    each cooling time, the photon fluence on the voxels weighted by ICRP-116's effective
+    dose (AP). Returns arrays for results.npz, prefixed "irr_"."""
+    import openmc
+    import openmc.data
+    import openmc.deplete
+
+    irr = spec["irradiation"]
+    irr["chain"] = next(
+        p for p in (irr["chain_host"], irr["chain_container"]) if Path(p).is_file()
+    )  # this machine's path, else the mount
+    irr.setdefault("photon_particles", spec["particles"])
+    openmc.config["chain_file"] = irr["chain"]  # decay photons read their data there
+    size = hi - lo
+    voxel = irr["voxel_cm"] or float(size.max()) / 20.0
+    dims = [max(1, int(np.ceil(x / voxel))) for x in size]
+    mesh = openmc.RegularMesh()
+    mesh.lower_left, mesh.upper_right, mesh.dimension = lo.tolist(), hi.tolist(), dims
+    total = float(sum(s["strength"] for s in spec["sources"]))  # n/s at full strength
+    neutron = openmc.Model(geometry, openmc.Materials(mats.values()), copy_settings(settings))
+    neutron.settings.photon_transport = False
+    photon_settings = copy_settings(settings)
+    photon_settings.photon_transport = True
+    photon_settings.particles = irr["photon_particles"]
+    # A voxel's decay photons are sampled across it and kept where its material is: a thin
+    # wall fills a small share of a voxel, below OpenMC's default 5 % acceptance
+    photon_settings.source_rejection_fraction = 1e-6
+    dose = openmc.Tally(name="dose")
+    energies, coefficients = openmc.data.dose_coefficients("photon", "AP")  # eV, pSv cm2
+    dose.filters = [openmc.MeshFilter(mesh), openmc.ParticleFilter(["photon"]),
+                    openmc.EnergyFunctionFilter(energies, coefficients)]  # fmt: skip
+    dose.scores, dose.estimator = ["flux"], "tracklength"  # voids too
+    photon = openmc.Model(geometry, openmc.Materials(mats.values()), photon_settings,
+                          openmc.Tallies([dose]))  # fmt: skip
+    r2s = openmc.deplete.R2SManager(neutron, mesh, photon)
+    steps, shares = irr["timesteps_s"], irr["shares"]
+    print(f"PROGRESS irradiation: {dims[0]}x{dims[1]}x{dims[2]} voxels of {voxel:.3g} cm, "
+          f"{len(steps)} steps, chain {Path(irr['chain']).name}", flush=True)  # fmt: skip
+    out = r2s.run(
+        steps, [share * total for share in shares], timestep_units="s",
+        photon_time_indices=irr["cooling_indices"] if irr["shutdown_dose"] else [],
+        output_dir=work / "r2s", chain_file=irr["chain"],
+        micro_kwargs={"energies": "CCFE-709"},
+        # each (voxel, material)'s volume by ray tracing: some 20 rays across a voxel each
+        # way, so a thin wall's share of a voxel (what its activity is divided by) is good
+        mat_vol_kwargs={"n_samples": irr["ray_samples"] or 3 * (20 * max(dims)) ** 2},
+    )  # fmt: skip
+    mmv = r2s.results["mesh_material_volumes"]
+    act_mats = r2s.results["activation_materials"]
+    results = r2s.results["depletion_results"]
+    names = {m.id: n for n, m in mats.items()}
+    elem, mat_name, volume = [], [], []
+    for m in act_mats:  # "Element <voxel>, Material <id>"
+        voxel_index, mat_id = (int(x.split()[-1]) for x in m.name.split(","))
+        elem.append(voxel_index)
+        mat_name.append(names.get(mat_id, ""))
+        volume.append(float(m.volume))
+    times = np.asarray(results.get_times(time_units="s"), float)
+    activity = np.zeros((len(times), len(act_mats)))
+    heat = np.zeros_like(activity)
+    for t in range(len(times)):
+        for k, m in enumerate(act_mats):
+            now = results[t].get_material(str(m.id))
+            now.volume = m.volume
+            activity[t, k] = now.get_activity(units="Bq")
+            heat[t, k] = now.get_decay_heat(units="W")
+    arrays = {
+        "irr_times_s": times, "irr_voxel_centroids_cm": np.asarray(mesh.centroids).reshape(
+            -1, 3, order="F"),  # OpenMC's bin order: x fastest
+        "irr_voxel_cm3": np.full(int(np.prod(dims)), float(np.prod(size / np.array(dims)))),
+        "irr_mesh": np.array([*lo, *hi, *dims], float),
+        "irr_elem": np.array(elem, int), "irr_material": np.array(mat_name),
+        "irr_volume_cm3": np.array(volume), "irr_activity_Bq": activity, "irr_heat_W": heat,
+    }  # fmt: skip
+    if irr["shutdown_dose"]:
+        rows, sds = [], []
+        for t in irr["cooling_indices"]:
+            (tally,) = r2s.results["photon_tallies"][t]
+            rows.append(np.asarray(tally.mean).ravel())
+            sds.append(np.asarray(tally.std_dev).ravel())
+        arrays["irr_dose"] = np.array(rows)  # pSv cm3 per s (strengths are photons/s)
+        arrays["irr_dose_sd"] = np.array(sds)
+    info["irradiation"] = {"voxels": dims, "voxel_cm": voxel, "activation_regions":
+                           len(act_mats), "output": str(out), "mesh_material_volumes":
+                           int(mmv.num_elements)}  # fmt: skip
+    return arrays
+
+
+def copy_settings(settings):
+    import copy
+
+    return copy.deepcopy(settings)
+
+
 def padding(spec, lo, hi):
     """The vacuum box's distance from the DAGMC model (cm): every point source inside."""
     pad = 1.0
@@ -349,6 +447,8 @@ def main(argv):
     arrays["material_atoms_cm3"] = np.array([per[n][0] for n in order])
     arrays["material_Ed_eV"] = np.array([per[n][1] for n in order])
     info["displacement_eV"] = {n: (None if np.isnan(per[n][1]) else per[n][1]) for n in order}
+    if spec.get("irradiation"):
+        arrays.update(irradiate(spec, work, geometry, mats, settings, lo, hi, info))
     np.savez(work / "results.npz", rate=np.array([rate]), body_names=np.array(order), **arrays)
     (work / "openmc.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
     print("RESULT " + json.dumps(info), flush=True)

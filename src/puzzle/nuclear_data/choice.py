@@ -5,6 +5,8 @@ reinstalled or changed library makes the run stale."""
 from __future__ import annotations
 
 DEFAULT_FUSION, DEFAULT_OTHER = "fendl-3.2c", "endf-b-vii.1"
+# Depletion chains by use (step 5): fusion activation's isomer branching, or fission's
+CHAIN_FUSION, CHAIN_OTHER = "chain-tendl-2025-fns", "chain-endf-b7.1-pwr"
 FUSION_SPECTRA = (1, 2)  # catalog.SPECTRA: D-T and D-D
 
 
@@ -37,6 +39,18 @@ def chosen(project, study) -> tuple[str, str]:
     return (DEFAULT_FUSION if fusion else DEFAULT_OTHER), ""
 
 
+def chain(project, study) -> str:
+    """The depletion chain a study's irradiation reads: its own choice, else by use (the
+    fusion chain beside FENDL-3.2c, ENDF/B-VII.1's otherwise); "" for a study without an
+    irradiation step."""
+    if not any(s.type == "irradiation" for s in study.solve_steps()):
+        return ""
+    if study.nuclear_data is not None and study.nuclear_data.chain:
+        return study.nuclear_data.chain
+    library, _ = chosen(project, study)
+    return CHAIN_FUSION if library in (DEFAULT_FUSION, "tendl-2025") else CHAIN_OTHER
+
+
 def run_key(project, study) -> list[str] | None:
     """Each library's id and installed checksum ("not installed" when absent) for a study
     with radiation transport; None for any other, whose key stays as it was."""
@@ -50,6 +64,8 @@ def run_key(project, study) -> list[str] | None:
         from puzzle.nuclear_data.dosimetry import LIBRARY
 
         libs.append(LIBRARY)  # its responses are part of the answer too
+    if chain(project, study):
+        libs.append(chain(project, study))  # an irradiation's chain is too
     for lib in libs:
         entry = get(lib)
         out.append(f"{lib}:{entry.checksum if entry else 'not installed'}")

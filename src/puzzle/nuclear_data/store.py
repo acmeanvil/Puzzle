@@ -232,6 +232,11 @@ def register_dir(lib_id: str, folder: Path, say=None) -> Installed:
         if not endf:
             raise NuclearDataError(f"no .endf file in {folder}")
         cs, counts = None, {"dosimetry": len(endf)}
+    elif lib.role == "chain":
+        chains = sorted(folder.glob("*.xml"))
+        if not chains:
+            raise NuclearDataError(f"no depletion chain (.xml) in {folder}")
+        cs, counts = None, {"chain": len(chains)}
     else:
         cs = find_cross_sections(folder)
         if cs is None:

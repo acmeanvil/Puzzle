@@ -109,6 +109,15 @@ SCALARS = {
     "helium_production_rel_error": ("Helium production: relative error", None),
     "hydrogen_production": ("Hydrogen production (appm/s)", None),
     "hydrogen_production_rel_error": ("Hydrogen production: relative error", None),
+    # step 5: what an irradiation leaves, a step per time point
+    "neutron_fluence": ("Neutron fluence", None),
+    "dpa": ("Damage (dpa)", None),
+    "helium": ("Helium (appm)", None),
+    "hydrogen": ("Hydrogen (appm)", None),
+    "activity": ("Activity (Bq/m³)", None),
+    "decay_heat": ("Decay heat (W/m³)", None),
+    "dose_rate": ("Dose rate (Sv/h, effective)", None),
+    "dose_rate_rel_error": ("Dose rate: relative error", None),
 }
 # Rates also shown per full-power year (a year at full power, 365.25 days): what a
 # first wall's life is counted in (ADR 0112 step 4)

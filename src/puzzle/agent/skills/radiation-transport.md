@@ -104,6 +104,30 @@ composition and a density, and the study a library.
 5. Too noisy? Report what fraction of the selection is above 10 % relative error; the
    error falls as 1/sqrt(histories): four times the particles halves it.
 
+## Irradiation, activation and shutdown dose
+
+An `irradiation` step (fixed source only) runs OpenMC's R2S: the neutron transport, the
+activation of every material on a regular voxel mesh under a history, then at each
+cooling time the decay photons transported to a dose rate. Its settings, as text:
+`history` (segments "<time> at <share of the sources' strength>", `;` between:
+`"2 fpy at 1; 30 d at 0; 1 fpy at 0.8"`; units s, min, h, d, w, y/a/fpy), `cooling`
+(times after shutdown, ascending: `"1 h, 1 d, 7 d, 1 y"`; 0 is shutdown itself),
+`shutdown_dose` (true), `voxel` (the activation mesh's spacing, 0 for 20 across the
+model: the activity is resolved per voxel and material, the dose per voxel).
+The depletion chain is the study's `nuclear_data.chain`, else by use: the TENDL-2025 FNS
+chain beside FENDL (`puzzle nuclear-data install chain-tendl-2025-fns`), ENDF/B-VII.1's
+otherwise (`chain-endf-b7.1-pwr`); its checksum is in the run key.
+
+Results are a step per time point (value: seconds from the start): step 1 the usual
+fields at full strength; then at each history segment's end and each cooling time the
+accumulated `neutron_fluence` (1/m²), `dpa`, `helium` and `hydrogen` (appm), each
+element's `activity` (Bq/m³) and `decay_heat` (W/m³) from its own material in its voxel,
+`total_activity` (Bq) and `total_decay_heat` (W), and after shutdown `dose_rate` (Sv/h,
+ICRP-116 effective, AP geometry) with `dose_rate_rel_error`, in voids too (track
+length). Activation reads cross sections from the transport library only: chain
+nuclides it lacks decay but aren't transmuted further. The neutron transport runs twice
+(once for the fields, once inside R2S).
+
 ## Into heat and structure
 
 The heating heats a thermal study through a transfer, as eddy-current losses do: a
@@ -128,6 +152,12 @@ the wall's two halves take the same heat within statistics.
 source: body dpa, helium and hydrogen equal to FENDL-3.2c's own cross sections
 (2562 b NRT at E_d 40 eV, 45.9 mb, 187 mb) to 1e-7; in solid iron the elements' totals
 within 0.4 % of the body's.
+
+`tests/integration/test_openmc_activation.py`: a dilute Fe-56 sphere irradiated an
+hour by 14.1 MeV neutrons: Mn-56's activity +0.04 % at shutdown and +0.06 % an hour on
+from n σ S R (1 − e^(−λT)) e^(−λt), 2.5215 MeV per decay against Mn-56's 2.5226; the
+dose rate in 6,337 room elements +0.05 % on average (spread 1.8 %) from
+A Σ y h / (4πr²).
 
 `tests/integration/test_openmc_libraries.py`: FENDL-3.2c against TENDL-2025 on a
 blanket (TBR 0.937 against 0.018: TENDL's Li-6 gap) and on a Fe-Cr wall (heating

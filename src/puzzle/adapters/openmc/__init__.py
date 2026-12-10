@@ -32,7 +32,7 @@ class OpenMCAdapter(SolverAdapter):
     max_solve_steps = 1
     tracks_geometry = True
     capabilities: ClassVar[Capabilities] = Capabilities(
-        physics={"radiation_transport": frozenset({"stationary", "eigenvalue"})},
+        physics={"radiation_transport": frozenset({"stationary", "eigenvalue", "irradiation"})},
         features=FEATURES,
         contacts=frozenset({"bonded_conformal", "bonded_nonconformal"}),  # bodies touch
         field_features=frozenset(),  # refuse_inputs: no transferred or imported fields
@@ -103,9 +103,13 @@ class OpenMCAdapter(SolverAdapter):
         """The library (and fill) read-only at /nuclear-data/<id> (ADR 0112 decision 9)."""
         try:
             entries = spec.libraries(project, study)
+            chain = spec.chain_entry(project, study)
         except InputError:
             return []  # write_input says what's missing
-        return [(e.cross_sections.parent, f"{spec.DATA_MOUNT}/{e.id}") for e in entries]
+        out = [(e.cross_sections.parent, f"{spec.DATA_MOUNT}/{e.id}") for e in entries]
+        if chain is not None:  # an irradiation's depletion chain (step 5)
+            out.append((Path(chain.path), f"{spec.DATA_MOUNT}/{chain.id}"))
+        return out
 
     def write_input(self, project: Project, study: Study, mesh: Mesh, workdir: Path,
                     inputs=()) -> Path:  # fmt: skip

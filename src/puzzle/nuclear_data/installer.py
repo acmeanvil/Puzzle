@@ -193,6 +193,8 @@ def install(
 
 def _install_download(lib: Library, say) -> Installed:
     folder = store.library_dir(lib.id)
+    if lib.process == "keep":
+        return _install_kept(lib, folder, say)
     staging = folder / "_staging"
     sources = []
     for d in lib.downloads:
@@ -208,6 +210,29 @@ def _install_download(lib: Library, say) -> Installed:
     if cs is None:
         raise NuclearDataError(f"no cross_sections.xml in what {lib.id}'s download held")
     return _finish(lib, cs.parent, cs, sources, say, staging)
+
+
+def _install_kept(lib: Library, folder: Path, say) -> Installed:
+    """Files used as downloaded (a depletion chain's XML), each checked for what it is."""
+    import xml.etree.ElementTree as ET
+
+    sources = []
+    for d in lib.downloads:
+        dest = folder / d.name
+        say(f"downloading {d.name} from {d.url}")
+        digest = fetch(d.url, dest, d.size, say)
+        try:
+            root = ET.parse(dest).getroot()
+        except ET.ParseError as exc:
+            dest.unlink(missing_ok=True)
+            raise NuclearDataError(f"{d.name} isn't XML ({exc}): the download went wrong") from None
+        if lib.role == "chain" and root.tag != "depletion_chain":
+            dest.unlink(missing_ok=True)
+            raise NuclearDataError(f"{d.name} isn't a depletion chain (its root is <{root.tag}>)")
+        say(f"{d.name}: {len(root.findall('nuclide'))} nuclides")
+        sources.append({"name": d.name, "url": d.url, "bytes": dest.stat().st_size,
+                        "sha256": digest})  # fmt: skip
+    return _finish(lib, folder, None, sources, say, None)
 
 
 def _extract(archive: Path, dest: Path) -> None:
@@ -418,9 +443,12 @@ def _install_nuclides(lib, nuclides, workers, say, runner) -> Installed:
 def _finish(
     lib, folder: Path, cs: Path | None, sources, say, staging: Path | None, nuclides=None
 ) -> Installed:
-    counts = (
-        store.read_cross_sections(cs) if cs else {"dosimetry": len(list(folder.glob("*.endf")))}
-    )
+    if cs:
+        counts = store.read_cross_sections(cs)
+    elif lib.role == "chain":
+        counts = {"chain": len(list(folder.glob("*.xml")))}
+    else:
+        counts = {"dosimetry": len(list(folder.glob("*.endf")))}
     if staging is not None and staging.exists():
         shutil.rmtree(staging, ignore_errors=True)
     say(f"checksumming {folder}")

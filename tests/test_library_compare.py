@@ -18,13 +18,20 @@ def _run(tbr, tbr_sd, heat, heat_rel, element, element_rel):
         "tritium_breeding_ratio": _g("tritium_breeding_ratio", [""], [tbr]),
         "tritium_breeding_ratio_std_dev": _g("tritium_breeding_ratio_std_dev", [""], [tbr_sd]),
         "body_nuclear_heating": _g("body_nuclear_heating", ["Wall", "Breeder"], heat),
-        "body_nuclear_heating_rel_error": _g("body_nuclear_heating_rel_error",
-                                             ["Wall", "Breeder"], heat_rel),  # fmt: skip
+        "body_nuclear_heating_rel_error": _g(
+            "body_nuclear_heating_rel_error", ["Wall", "Breeder"], heat_rel
+        ),  # fmt: skip
         "k_eff": _g("k_eff", [""], [1.0]),  # no error beside it: not compared
-        "nuclear_heating": Field("nuclear_heating", "element", [""], ids,
-                                 np.array(element, float).reshape(-1, 1)),  # fmt: skip
-        "nuclear_heating_rel_error": Field("nuclear_heating_rel_error", "element", [""],
-                                           ids, np.array(element_rel, float).reshape(-1, 1)),
+        "nuclear_heating": Field(
+            "nuclear_heating", "element", [""], ids, np.array(element, float).reshape(-1, 1)
+        ),  # fmt: skip
+        "nuclear_heating_rel_error": Field(
+            "nuclear_heating_rel_error",
+            "element",
+            [""],
+            ids,
+            np.array(element_rel, float).reshape(-1, 1),
+        ),
     }
 
 

@@ -223,7 +223,7 @@ Solve steps per job: 1.
 
 | Physics | Analyses |
 | --- | --- |
-| Radiation transport | eigenvalue, stationary |
+| Radiation transport | eigenvalue, irradiation, stationary |
 
 | Capability | Written |
 | --- | --- |

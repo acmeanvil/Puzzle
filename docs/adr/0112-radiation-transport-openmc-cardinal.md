@@ -250,6 +250,52 @@ breeds nothing (TBR 0.018 against FENDL's 0.937). It is the data, not the proces
 (this record's fusion default) TENDL never supplies Li-6, which FENDL-3.2c has from
 ENDF/B. Its Be-9 differs from FENDL's too (the multiplier's heating doubled).
 
+## Step 5 results (2026-12-10)
+
+Irradiation histories, activation and shutdown dose on route A, through OpenMC 0.15.3's
+own `R2SManager` (no newer OpenMC needed).
+
+- **One step, not two** (amends decision 5, the maintainer's choice of 2026-12-09): an
+  **`irradiation`** step carries the history, the cooling times and a `shutdown_dose`
+  switch, as R2S runs them in one go; there is no separate `shutdown_dose` step. Step
+  settings hold scalars, so the history and cooling are text (`puzzle.irradiation`):
+  "2 fpy at 1; 30 d at 0" (segments, a time at a share of the sources' strength) and
+  "1 h, 1 d, 7 d" (after shutdown).
+- **Depletion chains are installed like libraries** (`role="chain"`): openmc_data's
+  `chain_tendl_2025_endf80_fns.xml` (fusion activation: TENDL-2025 reactions, isomer
+  branching collapsed with the IAEA CoNDERC FNS spectrum; 3,820 nuclides, 33 MB) and
+  ENDF/B-VII.1 and VIII.0 PWR chains, by script from openmc_data's repository (MIT)
+  pinned to one commit, checked for a `<depletion_chain>` root. A study's chain is its
+  own (`NuclearDataChoice.chain`) or by use; its checksum joins the run key.
+- **Activation on a regular voxel mesh** over the model (a `voxel` setting, 20 across by
+  default; each (voxel, material)'s volume by ray tracing, some 20 rays across a voxel),
+  since OpenMC's material-volume ray tracing and track-length tallies don't run on
+  Puzzle's unstructured tets; the results go back to the elements by centroid, each
+  element's activity and decay heat from its own material in its voxel. Building it
+  found that a selection of several bodies is several OpenMC materials (one per DAGMC
+  volume): each mesh block is now placed in its volume by winding number.
+- **Shutdown dose** in Sv/h: the decay photons' track length on the voxels weighted by
+  ICRP-116's effective dose (AP) through an energy-function filter, so voids get their
+  dose. A voxel's decay photons are kept only where its material is, so a thin wall in a
+  coarse voxel needs OpenMC's source rejection limit lowered (to 1e-6).
+- **Results** are a step per time point (decision 6's storage): accumulated
+  `neutron_fluence`, `dpa`, `helium`, `hydrogen`, then `activity`, `decay_heat`,
+  `dose_rate` with its error, `total_activity` and `total_decay_heat`.
+- Activation reads cross sections from the transport library alone (FENDL-3.2c): chain
+  nuclides it lacks decay but aren't transmuted further. The neutron transport runs
+  twice, for the fields and inside R2S.
+
+| Benchmark (`tests/integration/test_openmc_activation.py`) | Reference | Measured |
+| --- | --- | --- |
+| Dilute Fe-56 sphere, 1 h at 1e12 n/s of 14.1 MeV: activity at shutdown, 1 h on | Mn-56 alone, n σ S R (1 − e^(−λT)) e^(−λt), σ from FENDL-3.2c | +0.042 %, +0.056 % |
+| Decay heat per decay | Mn-56's decay energy (chain) | 2.5215 against 2.5226 MeV |
+| Dose rate an hour on, 6,337 room elements ≥ 100 mm out | A Σ y h(E) / (4πr²), ICRP-116 AP, each voxel's average | mean +0.047 %, spread 1.8 % |
+
+The measured benchmark named for this step, the FNG-ITER shutdown dose experiment
+(SINBAD NEA-1553/55), waits for its package: the published analyses (FLUKA 2026, OpenMC
+R2S 2024) give its results as plots and build their models from SINBAD's MCNP input,
+irradiation history and source tables, which are not in them.
+
 ## Decision
 
 ### 1. Two routes, one physics

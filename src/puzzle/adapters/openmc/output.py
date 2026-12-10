@@ -23,7 +23,13 @@ Puzzle's element ids by centroid.
 - each dosimetry reaction (IRDFF-II, global, a component per reaction and body):
   `dosimetry_rate` (reactions per target atom per second: the body's sigma-weighted
   track length over its volume, at the rate) and `dosimetry_cross_section` (m²: the
-  flux-averaged sigma, in barns ×1e-28), with `dosimetry_rate_rel_error`.
+  flux-averaged sigma, in barns ×1e-28), with `dosimetry_rate_rel_error`;
+- an irradiation (step 5): the fields above at full strength as step 1 (time 0), then a
+  step per time point of the history and its cooling (value: seconds from the start)
+  with what has accumulated, `neutron_fluence` (1/m²), `dpa`, `helium` and `hydrogen`
+  (appm), each element's `activity` (Bq/m³) and `decay_heat` (W/m³) from its own
+  material in its voxel, and after shutdown `dose_rate` (Sv/h, ICRP-116 effective, AP)
+  with its relative error; `total_activity` (Bq) and `total_decay_heat` (W) global.
 """
 
 from __future__ import annotations
@@ -102,6 +108,10 @@ def read(folder: Path) -> Results:
     if "damage_eV" in r.files and "material" in mine.files:
         out.update(_damage(folder, r, mine["material"][rows], ids, rate))
     kind = "eigenvalue" if "k_eff" in r.files else "stationary"
+    if "irr_times_s" in r.files:
+        steps = [StepResult(1, "irradiation", 0.0, fields=out)]
+        steps += _irradiation(folder, r, mine, rows, ids, out)
+        return Results("openmc", steps)
     return Results("openmc", [StepResult(1, kind, 0.0, fields=out)])
 
 
@@ -231,3 +241,66 @@ def _body_heating(folder: Path, r, rate: float) -> dict:
         "body_nuclear_heating_rel_error": _global("body_nuclear_heating_rel_error", labels,
                                                   _relative(np.sqrt(var), power)),
     }  # fmt: skip
+
+
+PSV_CM3_S_TO_SV_H = 1e-12 * 3600.0  # pSv cm^3 per s over cm^3 -> Sv/h
+
+
+def _voxels(r, centroids_m: np.ndarray) -> np.ndarray:
+    """Each element's voxel in OpenMC's bin order (x fastest), by its centroid."""
+    lo, hi, dims = r["irr_mesh"][:3], r["irr_mesh"][3:6], r["irr_mesh"][6:].astype(int)
+    width = (hi - lo) / dims
+    ijk = np.clip(np.floor((centroids_m * 100.0 - lo) / width).astype(int), 0, dims - 1)
+    flat = ijk[:, 0] + dims[0] * (ijk[:, 1] + dims[1] * ijk[:, 2])
+    near = r["irr_voxel_centroids_cm"][flat]
+    if np.abs(near - centroids_m * 100.0).max() > 0.5 * width.max() * (1 + 1e-9):
+        raise InputError("an irradiation's voxels don't line up with the elements",
+                         code="solver_failed")  # fmt: skip
+    return flat
+
+
+def _irradiation(folder: Path, r, mine, rows, ids, base: dict) -> list:
+    """A step per time point after the start: accumulated damage, activation and dose."""
+    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+    irr = spec["irradiation"]
+    times = r["irr_times_s"]
+    steps, shares = np.array(irr["timesteps_s"]), np.array(irr["shares"])
+    full = np.concatenate([[0.0], np.cumsum(steps * shares)])  # s at full strength so far
+    voxel = _voxels(r, mine["centroids"][rows])
+    none = np.array([""] * len(ids))
+    material = mine["material"][rows] if "material" in mine.files else none
+    pairs = zip(r["irr_elem"], r["irr_material"], strict=True)
+    where = {(int(v), str(m)): k for k, (v, m) in enumerate(pairs)}  # (voxel, material)
+    mine_pairs = zip(voxel, material, strict=True)
+    region = np.array([where.get((int(v), str(m)), -1) for v, m in mine_pairs])
+    has = region >= 0
+    per_m3 = np.where(has, 1e6 / r["irr_volume_cm3"][np.maximum(region, 0)], 0.0)
+    dose_at = {}
+    if "irr_dose" in r.files:
+        dose_at = {int(t): i for i, t in enumerate(irr["cooling_indices"])}
+    accumulate = {"neutron_flux": "neutron_fluence", "dpa_rate": "dpa",
+                  "helium_production": "helium", "hydrogen_production": "hydrogen"}  # fmt: skip
+    out = []
+    for t in range(1, len(times)):
+        fields = {}
+        for rate_name, name in accumulate.items():
+            if rate_name in base:
+                fields[name] = Field(name, "element", [""], ids,
+                                     base[rate_name].values * full[t])  # fmt: skip
+        act = np.where(has, r["irr_activity_Bq"][t][np.maximum(region, 0)], 0.0) * per_m3
+        heat = np.where(has, r["irr_heat_W"][t][np.maximum(region, 0)], 0.0) * per_m3
+        fields["activity"] = Field("activity", "element", [""], ids, act.reshape(-1, 1))
+        fields["decay_heat"] = Field("decay_heat", "element", [""], ids, heat.reshape(-1, 1))
+        fields["total_activity"] = _global("total_activity", [""],
+                                           [float(r["irr_activity_Bq"][t].sum())])  # fmt: skip
+        fields["total_decay_heat"] = _global("total_decay_heat", [""],
+                                             [float(r["irr_heat_W"][t].sum())])  # fmt: skip
+        if t in dose_at:
+            i = dose_at[t]
+            dose, sd = r["irr_dose"][i][voxel], r["irr_dose_sd"][i][voxel]
+            rate = dose / r["irr_voxel_cm3"][voxel] * PSV_CM3_S_TO_SV_H
+            fields["dose_rate"] = Field("dose_rate", "element", [""], ids, rate.reshape(-1, 1))
+            fields["dose_rate_rel_error"] = Field("dose_rate_rel_error", "element", [""], ids,
+                                                  _relative(sd, dose).reshape(-1, 1))  # fmt: skip
+        out.append(StepResult(t + 1, "irradiation", float(times[t]), fields=fields))
+    return out

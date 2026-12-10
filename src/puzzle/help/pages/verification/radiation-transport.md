@@ -3,7 +3,7 @@ title: Radiation transport
 section: verification
 order: 90
 keys: verification:radiation transport
-summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, tritium production in LA-7310's lithium deuteride sphere against measurement, dpa, helium and hydrogen in iron against the library's cross sections, IRDFF-II dosimetry reactions against quadrature, and FENDL-3.2c against TENDL-2025 on one blanket.
+summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, tritium production in LA-7310's lithium deuteride sphere against measurement, dpa, helium and hydrogen in iron against the library's cross sections, IRDFF-II dosimetry reactions against quadrature, FENDL-3.2c against TENDL-2025 on one blanket, and activation and shutdown dose against closed forms.
 adrs: 0112
 ---
 
@@ -25,6 +25,9 @@ statistical error, so each check allows for it as well as a fixed tolerance.
 | The same, Watt fission spectrum: Ni-58(n,p), Al-27(n,α), In-115(n,n′)In-115m | the spectrum folded with each table (quadrature) | the same | 0.5 % + 4σ | −0.10 %, −0.21 %, −0.04 % |
 | Blanket (Fe-Cr wall, Be, Li2O 60 % Li-6), 14.1 MeV source: FENDL-3.2c against TENDL-2025 | each other | both | TENDL's breeder under 1 % of FENDL's (its Li-6 has no (n,t)) | TBR 0.937 → 0.018 |
 | 100 mm Fe-Cr shell alone, the same: heating, dpa, He, H | each other | both | 25 % each | +0.3 %, −12.5 %, −4.3 %, +9.2 % |
+| Dilute Fe-56 sphere, an hour at 1e12 n/s of 14.1 MeV: activity at shutdown and an hour on | Mn-56 alone, n σ S R (1 − e^(−λT)) e^(−λt) | FENDL-3.2c, TENDL-2025 FNS chain | 1 % | +0.042 %, +0.056 % |
+| The same: decay heat per decay | Mn-56's decay energy | the chain | (printed) | 2.5215 against 2.5226 MeV |
+| The same: dose rate in the room an hour on, 6,337 elements | A Σ y h(E) / (4πr²), ICRP-116 AP | the same | 5 % + 4σ each; mean 1 % | mean +0.047 %, spread 1.8 % |
 | Slab heated by a 14.1 MeV point source: far face's mean temperature | T0 + ∫q x dV/(kA) | FENDL-3.2c | 2 % | +0.20 % (CalculiX) |
 | The same, Code_Aster against CalculiX | one mesh | | 1e-3 of the rise | 7.3e-5 |
 | The same, thermal growth of the far face | α ∫(T − T0) dV / A | | 1e-3 | +3.5e-8 |
@@ -130,6 +133,25 @@ multiplier's heating doubles and its tritons are 2.2 times FENDL's. On the first
 alone, 100 mm of Fe-Cr: heating +0.3 %, dpa −12.5 %, helium −4.3 %, hydrogen +9.2 %,
 all significant at statistics of 0.1 %: dpa differs most, the damage energies of the
 two evaluations. `tests/integration/test_openmc_libraries.py`.
+
+**Activation and shutdown dose.** An *irradiation* step runs OpenMC's rigorous two-step
+(R2S) method: a neutron transport for each voxel and material's flux and reaction rates,
+the activation under the history and cooling (CRAM, the depletion chain), and decay
+photons from the activated materials transported at each cooling time. A 10 mm sphere
+of Fe-56 diluted a thousandfold sits in a vacuum room 400 mm across, a 14.1 MeV point
+source of 10¹² n/s at its centre, for an hour, then cools an hour. Fe-56(n,p) makes
+Mn-56 (2.58 h), all but about 10⁻³ of the activity; every neutron crosses the dilute
+sphere once, so Mn-56 is made at n σ S R, σ from FENDL-3.2c's own file, and its activity
+is n σ S R (1 − e^(−λT)) e^(−λt): +0.042 % at shutdown, +0.056 % an hour on (the rest
+the other products). The decay heat per decay is 2.5215 MeV against Mn-56's 2.5226. The
+decay photons leave the sphere unscattered, so the effective dose rate in the room is
+A Σ y h(E) / (4πr²), averaged over each voxel, with Mn-56's lines and ICRP-116's
+coefficients read from OpenMC's data by a script of the test's own: over 6,337 elements
+at least 100 mm out, +0.047 % on average with a spread of 1.8 %. Each element's activity
+is its own material's in its voxel; summed with the elements' volumes it falls 11.6 %
+short of the total, of which 10.9 % is the coarse tets holding less than the sphere.
+The FNG-ITER shutdown dose experiment (SINBAD) is the measured benchmark to add when its
+geometry and irradiation history are at hand. `tests/integration/test_openmc_activation.py`.
 
 `tests/integration/test_openmc_benchmarks.py`. `tests/integration/test_openmc.py` checks
 the plumbing: a steel block's heating summed over the mesh equals OpenMC's own total

@@ -347,6 +347,54 @@ def _dosimetry(f, facets, void: set[int]) -> dict:
     }  # fmt: skip
 
 
+def chain_entry(project: Project, study: Study):
+    """The installed depletion chain an irradiation reads (`nuclear_data.choice.chain`),
+    None for a study without one; an InputError naming the install when it's missing."""
+    from puzzle import nuclear_data
+    from puzzle.nuclear_data.choice import chain
+
+    name = chain(project, study)
+    if not name:
+        return None
+    entry = nuclear_data.get(name)
+    if entry is None or not sorted(Path(entry.path).glob("*.xml")):
+        raise InputError(f"the depletion chain {name} isn't installed here: `puzzle "
+                         f"nuclear-data install {name}`", code="nuclear_data_missing")  # fmt: skip
+    return entry
+
+
+def _irradiation(project: Project, study: Study, step) -> dict:
+    """The step's history, cooling times and schedule (`puzzle.irradiation`), and the
+    chain's file here and in the container."""
+    from puzzle import irradiation as irr
+
+    def text(key):
+        from puzzle.model.catalog import STEP_DEFAULTS
+
+        value = step.settings.get(key, STEP_DEFAULTS["irradiation"][key])
+        return value if isinstance(value, str) else str(value)
+
+    try:
+        history = irr.history(text("history"))
+        after = irr.cooling(text("cooling"))
+    except irr.HistoryError as exc:
+        raise InputError(f"the irradiation step: {exc}", code="invalid") from None
+    steps, shares, at = irr.schedule(history, after)
+    entry = chain_entry(project, study)
+    xml = sorted(Path(entry.path).glob("*.xml"))[0]
+    voxel = step.settings.get("voxel", 0.0)
+    dose = step.settings.get("shutdown_dose", True)
+    return {
+        "segments_s": [s.seconds for s in history], "segment_shares": [s.share for s in history],
+        "cooling_s": after, "timesteps_s": steps, "shares": shares, "cooling_indices": at,
+        "shutdown_dose": bool(dose) and bool(after),
+        "voxel_cm": _si(voxel) * M_TO_CM if voxel else 0.0,
+        "chain_id": entry.id, "chain_host": str(xml),
+        "chain_container": f"{DATA_MOUNT}/{entry.id}/{xml.name}",
+        "ray_samples": 0,  # 0: by the voxels (openmc_job.irradiate)
+    }  # fmt: skip
+
+
 def _elements(mesh: Mesh) -> tuple[Mesh, dict]:
     """The tally mesh and its elements' ids and centroids (m). OpenMC's unstructured
     tallies take linear tetrahedra only (0.15.3 scored nothing on tet10), so each
@@ -420,6 +468,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     if not sources and not eigen:
         raise InputError("a fixed-source transport needs a source: add a point or volume "
                          "source", code="invalid")  # fmt: skip
+    if step.type == "irradiation" and not sources:
+        raise InputError("an irradiation needs a source: its history scales the sources' "
+                         "strength", code="invalid")  # fmt: skip
     power = _si(step.settings.get("power", 0.0))  # W; 0: per source neutron
     if eigen and power < 0:
         raise InputError("the eigenvalue step's power must be zero or above", code="invalid")
@@ -441,6 +492,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         "sources": sources,
         "displacement_eV": DISPLACEMENT_EV,
         "dosimetry": dosimetry,
+        "irradiation": _irradiation(project, study, step) if step.type == "irradiation" else None,
         "libraries": [
             {
                 "id": e.id,
@@ -463,17 +515,36 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
 
 
 def _element_materials(comp, mesh: Mesh, facets, materials: dict, ids) -> np.ndarray:
-    """Each element's OpenMC material (`v<id>`, of a volume its material's selection
-    holds), "" for a void: per-atom results (dpa, helium, hydrogen) divide by its atoms."""
+    """Each element's OpenMC material: the `v<id>` of the DAGMC volume its body is ("" for
+    a void). Every body is its own volume and its own material, so a selection of several
+    bodies (eight octants of a sphere) is not one material: each mesh block is placed by
+    a few of its elements' centroids, voted, each in the faceted volume whose winding
+    number holds it (a box test first). Per-atom results (dpa, gas) and activation (each
+    voxel's activity per material) read it."""
+    del comp  # the blocks' own geometry decides
+    boxes = {vid: _bounds(facets, [vid]) for vid in facets.volumes}
     of: dict[int, str] = {}
-    for a in comp.materials:
-        vids = [vid for vid in materials if a.selection in facets.volumes[vid].groups]
-        group = mesh.groups.get(a.selection)
-        if not vids or group is None:
+    rng = np.random.default_rng(0)
+    for b in (b for b in mesh.blocks if b.dim == 3):
+        corners = mesh.node_coords(b.connectivity[:, :4].ravel()).reshape(-1, 4, 3)
+        centroids = corners.mean(axis=1) * M_TO_CM
+        picks = centroids[rng.choice(len(centroids), size=min(5, len(centroids)),
+                                     replace=False)]  # fmt: skip
+        votes: dict[int, int] = {}
+        for p in picks:
+            for vid, (lo, hi) in boxes.items():
+                if (
+                    np.all(p >= np.array(lo) - 1e-9)
+                    and np.all(p <= np.array(hi) + 1e-9)
+                    and (winding(p, facets, vid) > 0.5)
+                ):
+                    votes[vid] = votes.get(vid, 0) + 1
+                    break
+        if not votes:
             continue
-        for b in group.blocks(mesh):
-            if b.dim == 3:
-                of.update(dict.fromkeys(b.ids.tolist(), f"v{vids[0]}"))
+        vid = max(votes, key=votes.get)
+        name = f"v{vid}" if vid in materials else ""
+        of.update(dict.fromkeys(b.ids.tolist(), name))
     return np.array([of.get(int(i), "") for i in ids])
 
 

@@ -241,3 +241,43 @@ Field `hydrogen_production`.
 ### Hydrogen production: relative error
 
 Field `hydrogen_production_rel_error`.
+
+<!-- key: result:neutron_fluence -->
+### Neutron fluence
+
+Field `neutron_fluence`.
+
+<!-- key: result:dpa -->
+### Damage (dpa)
+
+Field `dpa`.
+
+<!-- key: result:helium -->
+### Helium (appm)
+
+Field `helium`.
+
+<!-- key: result:hydrogen -->
+### Hydrogen (appm)
+
+Field `hydrogen`.
+
+<!-- key: result:activity -->
+### Activity (Bq/m³)
+
+Field `activity`.
+
+<!-- key: result:decay_heat -->
+### Decay heat (W/m³)
+
+Field `decay_heat`.
+
+<!-- key: result:dose_rate -->
+### Dose rate (Sv/h, effective)
+
+Field `dose_rate`.
+
+<!-- key: result:dose_rate_rel_error -->
+### Dose rate: relative error
+
+Field `dose_rate_rel_error`.

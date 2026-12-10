@@ -138,6 +138,16 @@ deposited where they stop; without, where they are made.
 **Settings** (Settings for the study's solver): particles per batch (100 000), batches
 (20), inactive batches for an eigenvalue run (5), seed, follow photons, facet angle.
 
+**Irradiation and shutdown dose.** An *irradiation* step runs the sources through a
+history, written as text: segments like "2 fpy at 1; 30 d at 0" (a time at a share of
+the sources' strength), then *cooling* times after shutdown ("1 h, 1 d, 7 d"). Each time
+point is a result step: the accumulated fluence, dpa, helium and hydrogen, each
+material's activity and decay heat, and after shutdown the dose rate (Sv/h, effective
+dose), in empty space too. Activation is resolved on a regular mesh of voxels (the
+*voxel* setting; 20 across the model by default). It needs a depletion chain installed:
+`puzzle nuclear-data install chain-tendl-2025-fns` for fusion (Settings > Solvers >
+Nuclear data).
+
 **Heat and stress.** A transfer of *Nuclear heating* into a thermal study heats the body
 it names (a heat generation, the body's power kept); the temperature goes on to a
 structural study as from any thermal study. Keep the transport and the heat as two

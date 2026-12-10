@@ -89,6 +89,9 @@ def test_every_library_says_where_it_comes_from_and_under_what_terms():
         "fendl-3.2c",
         "tendl-2025",
         "irdff-ii",
+        "chain-tendl-2025-fns",
+        "chain-endf-b7.1-pwr",
+        "chain-endf-b8.0-pwr",
     }
     for lib in nd.LIBRARIES.values():
         assert lib.terms and lib.acknowledge and lib.cite, lib.id
@@ -99,6 +102,25 @@ def test_every_library_says_where_it_comes_from_and_under_what_terms():
     # FENDL's photons need relaxation data, which it doesn't ship (step 0)
     assert catalog.LIBRARIES["fendl-3.2c"].needs == ("endf-b-viii.0-atomic-relax",)
     assert catalog.LIBRARIES["tendl-2025"].licence == "CC-BY-4.0"
+    # chains are pinned to one commit of openmc_data, never its moving main branch
+    chains = [lib for lib in nd.LIBRARIES.values() if lib.role == "chain"]
+    assert len(chains) == 3 and all("/raw/77d381e7" in c.downloads[0].url for c in chains)
+
+
+def test_a_chain_is_kept_as_downloaded_and_checked(server, monkeypatch):
+    url, files = server
+    chain = b'<depletion_chain><nuclide name="Co60"/><nuclide name="Ni60"/></depletion_chain>'
+    files.files["/chain.xml"] = chain
+    files.files["/not.xml"] = b"<cross_sections/>"
+    for name, path in (("chain-endf-b7.1-pwr", "/chain.xml"), ("chain-endf-b8.0-pwr", "/not.xml")):
+        lib = dataclasses.replace(catalog.LIBRARIES[name], downloads=(catalog.Download(
+            url=f"{url}{path}", size=len(files.files[path]), name="chain.xml"),))  # fmt: skip
+        monkeypatch.setitem(catalog.LIBRARIES, name, lib)
+    e = nd.install("chain-endf-b7.1-pwr")
+    assert e.counts == {"chain": 1} and e.cross_sections is None
+    assert (e.path / "chain.xml").read_bytes() == chain and len(e.sources[0]["sha256"]) == 64
+    with pytest.raises(nd.NuclearDataError, match="isn't a depletion chain"):
+        nd.install("chain-endf-b8.0-pwr")
 
 
 def test_an_unknown_library_lists_the_known_ones():

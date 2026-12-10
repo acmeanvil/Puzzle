@@ -386,6 +386,74 @@ def test_a_known_gap_in_the_library_read_is_warned(tmp_path, library):
     assert warnings(p, study) == []
 
 
+def test_an_irradiation_is_written_with_its_schedule_and_chain(tmp_path, library):
+    p, comp, study = _chamber(tmp_path, 5.0, library)
+    study.steps = [SolveStep(type="irradiation", settings={
+        "history": "2 d at 1; 1 d at 0.5", "cooling": "1 h, 1 d",
+        "voxel": Quantity(value=500, unit="mm")})]  # fmt: skip
+    with pytest.raises(InputError, match="chain-tendl-2025-fns isn't installed"):
+        _write(tmp_path, p, comp, study)
+    folder = library.path.parent / "chain-tendl-2025-fns"
+    folder.mkdir()
+    (folder / "chain.xml").write_text("<depletion_chain/>", encoding="utf-8")
+    store.write_manifest(store.Installed(id="chain-tendl-2025-fns", path=folder,
+                                         cross_sections=None, checksum="ch", bytes=1,
+                                         files=1, temperatures=[], installed="now"))  # fmt: skip
+    adapter, _, run = _write(tmp_path, p, comp, study)
+    irr = json.loads((run.parent / "spec.json").read_text(encoding="utf-8"))["irradiation"]
+    day = 86400.0
+    assert irr["timesteps_s"] == [2 * day, day, 3600.0, day - 3600.0]
+    assert irr["shares"] == [1.0, 0.5, 0.0, 0.0] and irr["cooling_indices"] == [3, 4]
+    assert irr["voxel_cm"] == pytest.approx(50.0) and irr["shutdown_dose"]
+    assert irr["chain_container"] == "/nuclear-data/chain-tendl-2025-fns/chain.xml"
+    assert (folder, "/nuclear-data/chain-tendl-2025-fns") in adapter.mounts(p, study)
+    study.steps[0].settings["history"] = "2 d"
+    with pytest.raises(InputError, match="<time> at <share>"):
+        _write(tmp_path, p, comp, study)
+
+
+def test_an_irradiation_becomes_a_step_per_time(tmp_path):
+    """Two elements in one voxel: one of steel (activated), one of void; the history's
+    end and one cooling time; the dose on the voxel."""
+    ids, centroids = np.array([1, 2]), np.array([[0.1, 0.1, 0.1], [0.3, 0.1, 0.1]])  # m
+    np.savez(tmp_path / "elements.npz", ids=ids, centroids=centroids,
+             material=np.array(["v1", ""]))  # fmt: skip
+    (tmp_path / "spec.json").write_text(json.dumps({"materials": {"v1": {"body": "Wall"}},
+        "irradiation": {"timesteps_s": [100.0, 50.0], "shares": [1.0, 0.0],
+                        "cooling_indices": [2]}}))  # fmt: skip
+    one, two = np.zeros(1), np.zeros(2)
+    np.savez(
+        tmp_path / "results.npz", rate=np.array([1e12]), body_names=np.array(["v1"]),
+        centroids_cm=centroids * 100, volumes_cm3=np.array([2.0, 2.0]),
+        heating_eV=two, heating_eV_sd=two, flux_cm=np.array([4.0, 2.0]), flux_cm_sd=two,
+        body_heating_eV=one, body_heating_eV_sd=one,
+        irr_times_s=np.array([0.0, 100.0, 150.0]),
+        irr_voxel_centroids_cm=np.array([[20.0, 20.0, 20.0]]),
+        irr_voxel_cm3=np.array([64000.0]), irr_mesh=np.array([0, 0, 0, 40, 40, 40, 1, 1, 1.0]),
+        irr_elem=np.array([0]), irr_material=np.array(["v1"]),
+        irr_volume_cm3=np.array([1000.0]),
+        irr_activity_Bq=np.array([[0.0], [5e6], [2e6]]), irr_heat_W=np.array([[0], [1e-6],
+                                                                              [4e-7]]),
+        irr_dose=np.array([[6.4e10]]), irr_dose_sd=np.array([[6.4e8]]),
+    )  # fmt: skip
+    steps = output.read(tmp_path).steps
+    assert [s.value for s in steps] == [0.0, 100.0, 150.0]
+    assert [s.kind for s in steps] == ["irradiation"] * 3
+    end, cooled = steps[1].fields, steps[2].fields
+    # fluence: the flux at full strength times 100 s at it, then no more
+    flux = steps[0].fields["neutron_flux"].values[:, 0]
+    assert end["neutron_fluence"].values[:, 0] == pytest.approx(flux * 100)
+    assert cooled["neutron_fluence"].values[:, 0] == pytest.approx(flux * 100)
+    # each element's own material in its voxel: 5e6 Bq over 1000 cm^3; none in the void
+    assert end["activity"].values[:, 0] == pytest.approx([5e6 / 1000 * 1e6, 0.0])
+    assert cooled["decay_heat"].values[:, 0] == pytest.approx([4e-7 / 1000 * 1e6, 0.0])
+    assert cooled["total_activity"].values[0, 0] == 2e6
+    # dose: pSv cm^3/s over the voxel's 64000 cm^3, as Sv/h; on both (the void's too)
+    assert "dose_rate" not in end
+    assert cooled["dose_rate"].values[:, 0] == pytest.approx([6.4e10 / 64000 * 3.6e-9] * 2)
+    assert cooled["dose_rate_rel_error"].values[:, 0] == pytest.approx([0.01, 0.01])
+
+
 def test_registered_with_its_settings():
     from puzzle.adapters import SOLVER_NAMES, available_adapters
 

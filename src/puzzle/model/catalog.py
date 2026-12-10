@@ -470,6 +470,16 @@ OUTPUTS = {
         "dosimetry_rate",
         "dosimetry_cross_section",
         "body_nuclear_heating",
+        # step 5: an irradiation's accumulated damage, activation and shutdown dose
+        "neutron_fluence",
+        "dpa",
+        "helium",
+        "hydrogen",
+        "activity",
+        "decay_heat",
+        "dose_rate",
+        "total_activity",
+        "total_decay_heat",
     ],
 }
 CONTACT_OUTPUTS = ["contact_pressure", "contact_shear", "contact_gap", "contact_status"]
@@ -480,7 +490,8 @@ EDDY_OUTPUTS = [
                 "coil_inductance"]  # fmt: skip
 
 STEP_TYPES = [
-    "stationary", "transient", "modal", "buckling", "frequency_domain", "explicit", "eigenvalue"
+    "stationary", "transient", "modal", "buckling", "frequency_domain", "explicit", "eigenvalue",
+    "irradiation",
 ]  # fmt: skip
 # What a new step of a type starts with, so its settings show in Properties. An explicit
 # step (ADR 0085): its end time (s), the animation frames written, the Courant scale.
@@ -491,6 +502,16 @@ STEP_DEFAULTS = {
     # ADR 0112: a k-eigenvalue transport; `power` (W) scales its heating, 0 leaves results
     # per source neutron (particles and batches are the solver's settings)
     "eigenvalue": {"power": 0.0},
+    # ADR 0112 step 5: a fixed source's history (each segment a time "at" a share of the
+    # sources' strength), the times after it results are wanted at, and whether the dose
+    # rate is found (photons from the activated materials); `voxel` (m) the activation
+    # mesh's spacing, 0 for 20 across the model (`puzzle.irradiation`)
+    "irradiation": {
+        "history": "1 fpy at 1",
+        "cooling": "1 h, 1 d, 7 d, 30 d, 1 y",
+        "shutdown_dose": True,
+        "voxel": 0.0,
+    },
 }
 # A structural harmonic step (ADR 0041): a frequency sweep, its method and damping.
 HARMONIC_DEFAULTS = {

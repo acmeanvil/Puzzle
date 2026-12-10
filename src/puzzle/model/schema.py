@@ -2193,7 +2193,14 @@ class SolveStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal[
-        "stationary", "transient", "frequency_domain", "modal", "buckling", "explicit", "eigenvalue"
+        "stationary",
+        "transient",
+        "frequency_domain",
+        "modal",
+        "buckling",
+        "explicit",
+        "eigenvalue",
+        "irradiation",
     ]
     physics: list[str] = Field(
         default_factory=list, description="Physics solved in this step; empty means all"
@@ -2461,6 +2468,9 @@ class NuclearDataChoice(BaseModel):
     library: str = Field(description="fendl-3.2c, endf-b-vii.1, endf-b-viii.0, tendl-2025")
     fill: str = Field(default="", description="a library for nuclides the first lacks "
                       "(tendl-2025); empty: none")  # fmt: skip
+    chain: str = Field(default="", description="the depletion chain an irradiation step "
+                       "reads (chain-tendl-2025-fns, chain-endf-b7.1-pwr); empty: by "
+                       "use")  # fmt: skip
 
 
 class Study(ProjectObject):

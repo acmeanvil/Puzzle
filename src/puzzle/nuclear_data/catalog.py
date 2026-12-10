@@ -33,7 +33,7 @@ class Download:
 class Library:
     id: str  # "fendl-3.2c": what a study names, and the folder's name
     title: str
-    role: str  # "transport", "fill" or "dosimetry"
+    role: str  # "transport", "fill", "dosimetry" or "chain" (depletion, ADR 0112 step 5)
     # How it is got:
     #   "download"   ready HDF5 by script (`downloads`), extracted, used as is
     #   "files"      ENDF files the user fetched in a browser (`files` names them), then
@@ -44,7 +44,8 @@ class Library:
     files: tuple[str, ...] = ()  # what the user downloads, in words, in order
     page: str = ""  # where the user downloads them
     per_nuclide_url: str = ""  # {El} {AAA}: "Fe", "056"
-    process: str = ""  # "", "njoy" (neutron + photon to HDF5) or "ascii" (dosimetry ENDF)
+    process: str = ""  # "", "njoy" (neutron + photon to HDF5), "ascii" (dosimetry ENDF)
+    #                    or "keep" (a file used as downloaded: a depletion chain's XML)
     needs: tuple[str, ...] = ()  # shared data processing needs (`SHARED`)
     temperatures: tuple[float, ...] = TEMPERATURES
     terms: str = ""
@@ -63,6 +64,27 @@ SHARED = {
         name="ENDF-B-VIII.0_atomic_relax.zip",
     ),
 }
+
+# Depletion chains (ADR 0112 step 5): openmc_data's, by script from its repository (MIT),
+# pinned to one commit (2026-11-22) so a chain never changes under a run key; each pairs a
+# library's reactions with ENDF/B decay data and fission yields.
+CHAINS_URL = ("https://github.com/openmc-data-storage/openmc_data/raw/"
+              "77d381e768ffd8d62064e6902f8dfa507b52495e/src/openmc_data/depletion/")  # fmt: skip
+CHAIN_TERMS = (
+    "openmc_data's depletion chains (MIT); built from the library named and ENDF/B-VIII.0 "
+    "decay and fission yield data (US DOE, freely available). Puzzle never redistributes them."
+)
+
+
+def _chain(id_: str, name: str, size: int, title: str, cite: str,
+           notes: tuple[str, ...]) -> Library:  # fmt: skip
+    return Library(
+        id=id_, title=title, role="chain", source="download", process="keep",
+        downloads=(Download(url=CHAINS_URL + name, size=size, name=name),), temperatures=(),
+        terms=CHAIN_TERMS, licence="MIT", acknowledge="openmc_data (openmc-data-storage)",
+        cite=cite, notes=notes,
+    )  # fmt: skip
+
 
 LIBRARIES: dict[str, Library] = {
     lib.id: lib
@@ -158,6 +180,33 @@ LIBRARIES: dict[str, Library] = {
             cite="A. Trkov et al., IRDFF-II: A New Neutron Metrology Library, "
             "Nucl. Data Sheets 163 (2020) 1-108",
             notes=("response functions for dosimetry tallies, not transported",),
+        ),
+        _chain(
+            "chain-tendl-2025-fns",
+            "chain_tendl_2025_endf80_fns.xml",
+            33_504_859,
+            "Depletion chain: TENDL-2025, fusion branching (FNS)",
+            "openmc_data; branching to isomers collapsed with the IAEA CoNDERC FNS spectrum",
+            (
+                "fusion activation: reactions from TENDL-2025, isomer branching for a 14 MeV "
+                "spectrum; the default for a study with a fusion source",
+            ),
+        ),
+        _chain(
+            "chain-endf-b7.1-pwr",
+            "chain_endf_b7.1_pwr.xml",
+            27_748_800,
+            "Depletion chain: ENDF/B-VII.1, PWR branching",
+            "openmc_data; ENDF/B-VII.1 reactions, decay and fission yields",
+            ("fission depletion and activation; the default for other studies",),
+        ),
+        _chain(
+            "chain-endf-b8.0-pwr",
+            "chain_endf_b8.0_pwr.xml",
+            27_672_235,
+            "Depletion chain: ENDF/B-VIII.0, PWR branching",
+            "openmc_data; ENDF/B-VIII.0 reactions, decay and fission yields",
+            ("beside ENDF/B-VIII.0 transport",),
         ),
     )
 }
