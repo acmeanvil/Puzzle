@@ -304,7 +304,8 @@ The maintainer accepted the record as written and answered its three open points
      incompressible rubber, on FEniCSx" below), more forms (Yeoh, Ogden, Arruda–Boyce where
      the solvers have them: "More strain energies" below), fitting constants to test data
      in the material builder ("Constants fitted to test data" below),
-     and hyperelasticity on MOOSE as its shoot-out partner;
+     and hyperelasticity on MOOSE as its shoot-out partner (Neo-Hookean only: "Other
+     rubbers on MOOSE, not written" below);
    - **MOOSE's other modules** join this record's plan after its step 4, each claimed
      on its benchmark: Navier–Stokes (a third CFD solver beside OpenFOAM and
      Code_Saturne, laminar first, on the channel benchmarks), fluid–structure
@@ -830,7 +831,8 @@ get a zero plastic strain. Hyperelasticity: Neo-Hookean only, on MOOSE's Lagrang
 system (`new_system`, `formulation = TOTAL`, its stress `cauchy_stress`, elastic bodies
 beside it St Venant-Kirchhoff), `ComputeNeoHookeanStress` with μ = 2 C10 and
 λ = 2/D1 − 2μ/3 (`inputfile.neo_hookean`): the same shear and bulk moduli, the
-volumetric parts differing away from J = 1. Mooney-Rivlin (no material in MOOSE), D1 = 0,
+volumetric parts differing away from J = 1. Mooney-Rivlin and the other forms (no
+material in MOOSE: "Other rubbers on MOOSE, not written" below), D1 = 0,
 thermal expansion of a rubber and rubber beside plasticity are refused.
 
 Benchmarks, against the closed forms and CalculiX as before:
@@ -1214,3 +1216,27 @@ tests):
 - Ogden's three pairs for Treloar's rubber, as usually quoted (0.63, 0.0012, −0.01 MPa;
   1.3, 5, −2), come back in 0.8 s, the stresses to 1.4e-15. Those constants are
   Drucker-unstable in equibiaxial tension past a stretch of 3.98, which the fit reports.
+
+### Other rubbers on MOOSE, not written (2026-12-09)
+
+MOOSE stays Neo-Hookean only (the maintainer's choice, 2026-12-09). Looked at in the
+image pinned in `containers/moose` (MOOSE of 2026-08-15):
+
+- **Its materials.** The Lagrangian system's only hyperelastic material is
+  `ComputeNeoHookeanStress`. Every other form would go through
+  `ComputeLagrangianStressCustomPK2`, which reads a PK2 stress and its derivative with
+  respect to F from other material properties.
+- **A material of Puzzle's own.** The image ships MOOSE's libraries and programs but not
+  its headers or a C++ compiler on the path. A Mooney–Rivlin material would mean building
+  MOOSE from source in Puzzle's image: an hour or more and several GB per build, redone on
+  every MOOSE upgrade, where CI now adds a thin layer each run.
+- **NEML2** (in the image, reachable through MOOSE's NEML2 bridge) has no hyperelastic
+  model. Its building blocks (determinant, invariants, products, linear combinations)
+  have no power, so they can't form the J^(−2/3) and J^(−4/3) of Puzzle's isochoric
+  invariants. Its TorchScript input needs PyTorch to write the model, which Puzzle
+  doesn't carry.
+
+So Mooney–Rivlin, Yeoh, Ogden and Arruda–Boyce are refused on MOOSE with the solvers that
+write them named. Their shoot-out is CalculiX against Code_Aster (equal to six digits on
+the stretched and squashed bars) and FEniCSx, each within 0.07 % of the closed form. Revisit if MOOSE gains a Mooney–Rivlin
+material, or NEML2 a power.

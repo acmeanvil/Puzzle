@@ -96,5 +96,7 @@ def test_fenicsx_refuses_ogden_and_passes_the_others():
 def test_moose_refuses_the_other_forms():
     from puzzle.adapters.moose.inputfile import neo_hookean
 
-    with pytest.raises(InputError, match="not Yeoh"):
+    with pytest.raises(InputError, match="not Yeoh .written by CalculiX and FEniCSx"):
         neo_hookean(rubber(model="yeoh", c10=4e5, d1=1e-9), 1.0)
+    with pytest.raises(InputError, match="CalculiX, Code_Aster and FEniCSx"):
+        neo_hookean(rubber(model="mooney_rivlin", c10=4e5, c01=1e5, d1=1e-9), 1.0)

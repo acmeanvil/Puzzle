@@ -89,7 +89,7 @@ temperature-dependent materials setting off.
 | Failure | Johnson–Cook strain to failure; failed elements are deleted | OpenCourant |
 | Orthotropic elasticity | nine constants in the material axes | CalculiX, Code_Aster |
 | Anisotropic conductivity | three conductivities in the material axes | CalculiX, Code_Aster |
-| Hyperelasticity | Neo-Hookean, Mooney-Rivlin (C10, C01), Yeoh (C10, C20, C30), Ogden (up to three pairs μ, α), Arruda-Boyce (μ, locking stretch λm); D1 (D1 = 0 fully incompressible) | CalculiX every model and Code_Aster Neo-Hookean, Mooney-Rivlin and Yeoh without C30, with D1 > 0, static and transient steps, always with large deflection (ADR 0111); FEniCSx every model but Ogden in static 3D steps, and D1 = 0 in displacement and pressure (quadratic tetrahedra, every body hyperelastic); MOOSE Neo-Hookean only, static steps; refused elsewhere |
+| Hyperelasticity | Neo-Hookean, Mooney-Rivlin (C10, C01), Yeoh (C10, C20, C30), Ogden (up to three pairs μ, α), Arruda-Boyce (μ, locking stretch λm); D1 (D1 = 0 fully incompressible) | CalculiX every model and Code_Aster Neo-Hookean, Mooney-Rivlin and Yeoh without C30, with D1 > 0, static and transient steps, always with large deflection (ADR 0111); FEniCSx every model but Ogden in static 3D steps, and D1 = 0 in displacement and pressure (quadratic tetrahedra, every body hyperelastic); MOOSE Neo-Hookean only, static steps (it has no material for the other forms); refused elsewhere |
 
 - Plasticity's Hardening curve… starts at the yield stress at zero plastic strain, with
   strains increasing. Curve builder… makes one from Ramberg-Osgood, the ASME Annex 3-D

@@ -58,6 +58,10 @@ PAIRS = {frozenset({"solid_mechanics", "heat_transfer"}):
 # Young's modulus and Poisson's ratio from the material's temperature tables
 SOFTENING = "temperature_dependent_elasticity"
 ELASTIC_TABLES = ("youngs_modulus", "poissons_ratio")
+# The solvers that write the rubbers MOOSE can't (`neo_hookean`'s refusal)
+OTHER_RUBBERS = {"mooney_rivlin": "CalculiX, Code_Aster and FEniCSx",
+                 "yeoh": "CalculiX and FEniCSx (Code_Aster with C30 = 0)",
+                 "ogden": "CalculiX", "arruda_boyce": "CalculiX and FEniCSx"}  # fmt: skip
 OWN = {"solid_mechanics": SOLID, "heat_transfer": HEAT, "electric_currents": ELECTRIC}
 SECOND = {"tet10", "hex20", "hex27", "wedge15", "pyramid13", "tri6", "quad8", "quad9"}
 SCHEMES = {"backward_euler": "implicit-euler", "bdf2": "bdf2", "crank_nicolson": "crank-nicolson"}
@@ -526,12 +530,15 @@ def neo_hookean(m: Material, stress: float = 1.0) -> dict[str, float]:
     from Puzzle's C10 and D1 (W = C10 (I1bar - 3) + (J - 1)^2 / D1, CalculiX's and
     Code_Aster's): the same small-strain shear modulus mu = 2 C10 and bulk modulus
     K = 2 / D1, lambda = K - 2 mu / 3. The volumetric parts differ away from J = 1, which
-    a nearly incompressible rubber never goes far from. Mooney-Rivlin has no material in
-    MOOSE, and D1 = 0 (incompressible) no compressible form."""
+    a nearly incompressible rubber never goes far from. The other forms have no material
+    in MOOSE (ADR 0111, "Other rubbers on MOOSE, not written"), and D1 = 0
+    (incompressible) no compressible form."""
     h = m.models.hyperelasticity
     if h.model != "neo_hookean" or h.c01:
         raise InputError(f"material '{m.name}': MOOSE writes Neo-Hookean hyperelasticity, "
-                         f"not {h.label()}; CalculiX solves it", code="unsupported")  # fmt: skip
+                         f"not {h.label()} (written by "
+                         f"{OTHER_RUBBERS.get(h.model, 'CalculiX')})",
+                         code="unsupported")  # fmt: skip
     if h.d1 <= 0:
         raise InputError(f"material '{m.name}': MOOSE's Neo-Hookean needs D1 above zero "
                          "(a compressible material)", code="invalid")  # fmt: skip
