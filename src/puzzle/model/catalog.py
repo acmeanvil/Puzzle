@@ -451,6 +451,7 @@ OUTPUTS = {
         "body_hydrogen_production",
         "dosimetry_rate",
         "dosimetry_cross_section",
+        "body_nuclear_heating",
     ],
 }
 CONTACT_OUTPUTS = ["contact_pressure", "contact_shear", "contact_gap", "contact_status"]

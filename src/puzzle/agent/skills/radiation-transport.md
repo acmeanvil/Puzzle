@@ -69,6 +69,13 @@ composition and a density, and the study a library.
   foil's material, but the body needs one (not a void): dilute it a millionfold to leave
   the field as it is. IRDFF-II must be installed (`puzzle nuclear-data install irdff-ii
   --from IRDFF-II_ENDF.zip`, a browser download); its checksum is in the run key.
+- **Libraries compared**: run the study on each library (its `nuclear_data`), then
+  `puzzle.post.library_compare.compare(fields_a, fields_b)` sets every global result with
+  an error side by side; a difference counts only beyond 3x the combined uncertainty.
+  `body_nuclear_heating` (W per body) is one of them.
+- **TENDL-2025's Li-6 breeds nothing** (no Li-6(n,t) in its file): a run reading Li-6
+  from TENDL is warned (`nuclear_data_gap`). Use FENDL-3.2c for breeders; TENDL only as
+  a fill (the fusion default), which never replaces FENDL's Li-6.
 - **Library**: `Study.nuclear_data` (`{"library": "fendl-3.2c", "fill": "tendl-2025"}`);
   unset, FENDL-3.2c with a fusion source, ENDF/B-VII.1 otherwise. Every element and
   nuclide is checked against it before the run (`nuclear_data_missing` names what is
@@ -122,6 +129,10 @@ source: body dpa, helium and hydrogen equal to FENDL-3.2c's own cross sections
 (2562 b NRT at E_d 40 eV, 45.9 mb, 187 mb) to 1e-7; in solid iron the elements' totals
 within 0.4 % of the body's.
 
+`tests/integration/test_openmc_libraries.py`: FENDL-3.2c against TENDL-2025 on a
+blanket (TBR 0.937 against 0.018: TENDL's Li-6 gap) and on a Fe-Cr wall (heating
++0.3 %, dpa −12.5 %, helium −4.3 %, hydrogen +9.2 %).
+
 `tests/integration/test_openmc_dosimetry.py`: a dilute nickel sphere about a point
 source: Ni-58(n,p) at 14.1 MeV equal to IRDFF-II's 353.1 mb (rate to 3e-8); in a Watt
 fission spectrum Ni-58(n,p) 108.3 mb, Al-27(n,α) 0.705 mb, In-115(n,n')In-115m 186.1 mb,
@@ -146,6 +157,7 @@ growth of the far face within 4e-8 of α∫ΔT dV/A.
   body's total is good to a fraction of a percent; quote totals and errors.
 - A fusion study on ENDF/B or a fission one on FENDL: the defaults are right unless
   the user asks.
+- A breeding blanket on TENDL-2025 alone: its Li-6 has no (n,t); TBR reads near zero.
 - Photon transport off for heating in steel or anything thin: the photons carry much
   of the heat away from where they are born.
 - Too few inactive batches in an eigenvalue run: the fission source must settle first.

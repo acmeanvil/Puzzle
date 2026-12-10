@@ -241,6 +241,11 @@ A 2D model's faces must lie in the XY plane at z = 0.
 
 The command cannot be undone.
 
+<!-- key: problem:nuclear_data_gap, error:nuclear_data_gap -->
+### nuclear_data_gap
+
+The nuclear data a study reads lacks a reaction it needs: TENDL-2025's Li-6 breeds no tritium (ADR 0112 step 4).
+
 <!-- key: problem:nuclear_data_missing, error:nuclear_data_missing -->
 ### nuclear_data_missing
 

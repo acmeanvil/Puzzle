@@ -6,6 +6,8 @@ Puzzle's element ids by centroid.
 - `nuclear_heating` (W/m³) and `neutron_flux` (1/(m²·s)) per element, each with
   `<name>_rel_error` (its standard deviation over its mean: 1 where nothing scored);
 - `k_eff` (global) and `k_eff_std_dev`, from an eigenvalue step;
+- `body_nuclear_heating` (W, global, a component per body: track length) with its
+  relative error;
 - where tritons are made (step 4: lithium, mostly): `tritium_production` (atoms/(m³·s))
   per element with its relative error, `body_tritium_production` (atoms/s, global, a
   component per body, from track length: right in a thin or dilute body, where the
@@ -91,6 +93,8 @@ def read(folder: Path) -> Results:
         out["k_eff"] = Field("k_eff", "global", [""], np.array([0]), np.array([[k]]))
         out["k_eff_std_dev"] = Field("k_eff_std_dev", "global", [""], np.array([0]),
                                      np.array([[sd]]))  # fmt: skip
+    if (folder / "spec.json").is_file():
+        out.update(_body_heating(folder, r, rate))
     if "tritium" in r.files and float(r["tritium_total"][0]) > 0:
         out.update(_tritium(folder, r, ids, rate, eigen="k_eff" in r.files))
     if "dosimetry_rr" in r.files:
@@ -202,4 +206,28 @@ def _dosimetry(folder: Path, r, rate: float) -> dict:
         "dosimetry_rate_rel_error": _global("dosimetry_rate_rel_error", labels,
                                             _relative(r["dosimetry_rr_sd"], rr)),
         "dosimetry_cross_section": _global("dosimetry_cross_section", labels, sigma),
+    }  # fmt: skip
+
+
+def _bodies(folder: Path, r) -> tuple[list[str], np.ndarray]:
+    """Each body's name (its selections but the part's own, `spec.write`) and, for each
+    of OpenMC's materials, which of them it is in: bodies of one name are one."""
+    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+    bodies = [(spec["materials"].get(str(n), {}).get("body") or str(n)).replace(",", " ")
+              for n in r["body_names"]]  # fmt: skip
+    labels = list(dict.fromkeys(bodies))
+    return labels, np.array([labels.index(b) for b in bodies], dtype=int)
+
+
+def _body_heating(folder: Path, r, rate: float) -> dict:
+    """Each body's nuclear heating (W): the track-length tally per material, summed by
+    body (errors as if independent)."""
+    labels, at = _bodies(folder, r)
+    power, var = np.zeros(len(labels)), np.zeros(len(labels))
+    np.add.at(power, at, r["body_heating_eV"])
+    np.add.at(var, at, r["body_heating_eV_sd"] ** 2)
+    return {
+        "body_nuclear_heating": _global("body_nuclear_heating", labels, power * EV * rate),
+        "body_nuclear_heating_rel_error": _global("body_nuclear_heating_rel_error", labels,
+                                                  _relative(np.sqrt(var), power)),
     }  # fmt: skip

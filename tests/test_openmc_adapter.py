@@ -233,7 +233,7 @@ def test_tritons_become_rates_per_element_and_body_and_a_breeding_ratio(tmp_path
         body_names=np.array(["v1", "v2", "v3"]),
         centroids_cm=centroids * 100, volumes_cm3=np.array([2.0, 4.0]),
         heating_eV=zero, heating_eV_sd=zero, flux_cm=zero, flux_cm_sd=zero,
-        body_heating_eV=zero, body_heating_eV_sd=zero,
+        body_heating_eV=np.zeros(3), body_heating_eV_sd=np.zeros(3),
         tritium=np.array([0.5, 0.0]), tritium_sd=np.array([0.05, 0.0]),
         body_tritium=np.array([0.6, 0.2, 0.3]), body_tritium_sd=np.array([0.006, 0.01, 0.003]),
         tritium_total=np.array([1.1, 0.011]),
@@ -251,6 +251,8 @@ def test_tritons_become_rates_per_element_and_body_and_a_breeding_ratio(tmp_path
     )
     assert f["tritium_breeding_ratio"].values[0, 0] == 1.1
     assert f["tritium_breeding_ratio_std_dev"].values[0, 0] == 0.011
+    heat = f["body_nuclear_heating"]  # each body's power, named alike (zero here)
+    assert heat.components == ["Ball/Breeder", "Ball/Shell  Ball/All"]
     # None made: no tritium fields at all
     np.savez(tmp_path / "results.npz", **{**dict(np.load(tmp_path / "results.npz")),
                                            "tritium_total": np.array([0.0, 0.0])})  # fmt: skip
@@ -361,6 +363,27 @@ def test_dosimetry_tallies_become_rates_per_target_atom(tmp_path):
     assert rate.values[0] == pytest.approx([0.364e-24 / 4 * 1e12, 0.0])
     assert f["dosimetry_rate_rel_error"].values[0] == pytest.approx([0.01, 1.0])
     assert f["dosimetry_cross_section"].values[0] == pytest.approx([0.364e-28, 0.0])
+
+
+def test_a_known_gap_in_the_library_read_is_warned(tmp_path, library):
+    """TENDL-2025's Li-6 breeds nothing (no MT 105): a study reading Li-6 from it is
+    warned; FENDL's Li-6 isn't; a fill supplies Li-6 only where the library lacks it."""
+    from puzzle.model.schema import Composition
+    from puzzle.nuclear_data.choice import warnings
+
+    p, comp, study = _bar(tmp_path, [])
+    mat = p.get(comp.materials[0].material, Material)
+    mat.composition = Composition(basis="atom", fractions={"Li": 2.0, "O16": 1.0})
+    study.nuclear_data = NuclearDataChoice(library="tendl-2025")
+    (said,) = warnings(p, study)
+    assert "no Li-6(n,t)" in said
+    study.nuclear_data = NuclearDataChoice(library="fendl-3.2c")
+    assert warnings(p, study) == []
+    # the stand-in FENDL holds the steel's nuclides only: TENDL fills Li-6
+    study.nuclear_data = NuclearDataChoice(library="fendl-3.2c", fill="tendl-2025")
+    assert len(warnings(p, study)) == 1
+    mat.composition = Composition(basis="atom", fractions={"Li7": 2.0, "O16": 1.0})
+    assert warnings(p, study) == []
 
 
 def test_registered_with_its_settings():

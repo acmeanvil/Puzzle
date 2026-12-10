@@ -397,6 +397,7 @@ def _study_run(
     _magnetic_warnings(project, study, written, record)
     _wave_warnings(project, study, written, record)
     _explicit_warnings(project, study, written, record)
+    _nuclear_data_warnings(project, study, record)
     # An adapter that writes one solve step per input runs a multi-step study one step
     # at a time on the same mesh; the steps are independent analyses.
     steps = study.solve_steps()
@@ -855,6 +856,21 @@ def _explicit_warnings(project, study, mesh, record) -> None:
         f"{est.cycles:.3g} cycles to {end:g} s at a scale of {scale:g}")))  # fmt: skip
     for text in explicit.warnings(est):
         record(progress.Message(level="warning", text=text, code="explicit_cost"))
+
+
+def _nuclear_data_warnings(project, study, record) -> None:
+    """ADR 0112 step 4: a known gap in the nuclear data a study reads (TENDL-2025's Li-6
+    breeds nothing), logged before the solve; a warning, never a refusal."""
+    from puzzle import progress
+    from puzzle.nuclear_data import choice
+
+    try:
+        found = choice.warnings(project, study)
+    except Exception as exc:  # noqa: BLE001 - a check, not the solve
+        record(progress.Message(level="info", text=f"Nuclear data check not made: {exc}"))
+        return
+    for text in found:
+        record(progress.Message(level="warning", text=text, code="nuclear_data_gap"))
 
 
 def _magnetic_warnings(project, study, mesh, record) -> None:

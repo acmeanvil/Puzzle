@@ -54,3 +54,56 @@ def run_key(project, study) -> list[str] | None:
         entry = get(lib)
         out.append(f"{lib}:{entry.checksum if entry else 'not installed'}")
     return out
+
+
+# Gaps found in a library's evaluations (ADR 0112 step 4), (library, nuclide) -> words.
+# A study reading that nuclide from that library is warned at the start of its run.
+KNOWN_GAPS = {
+    ("tendl-2025", "Li6"): (
+        "TENDL-2025's Li-6 has no Li-6(n,t) reaction (its resonances are elastic and "
+        "capture only, no MT 105): tritium breeding and the breeder's heating read near "
+        "zero. FENDL-3.2c (ENDF/B's Li-6) breeds; TENDL as a fill leaves FENDL's Li-6"
+    ),
+}
+
+
+def _reads(project, study) -> set[str]:
+    """The nuclides a study's materials hold, elements expanded by symbol (Li -> Li6,
+    Li7: only the symbols KNOWN_GAPS names need expanding)."""
+    from puzzle.model.elements import is_element
+    from puzzle.model.schema import Component, Material
+
+    comp = project.objects.get(study.component)
+    out: set[str] = set()
+    if not isinstance(comp, Component):
+        return out
+    gaps = {n for _, n in KNOWN_GAPS}
+    for a in comp.materials:
+        m = project.objects.get(a.material)
+        if not isinstance(m, Material) or m.composition is None:
+            continue
+        for name in m.composition.fractions:
+            name = name.strip()
+            if is_element(name):
+                out |= {n for n in gaps if n.rstrip("0123456789") == name}
+            else:
+                out.add(name)
+    return out
+
+
+def warnings(project, study) -> list[str]:
+    """A known gap in the library a study reads each nuclide from (the library if it
+    holds the nuclide, else the fill), in words; [] for any other study."""
+    if _radiation(project, study) is None:
+        return []
+    from puzzle.nuclear_data.store import coverage, get
+
+    library, fill = chosen(project, study)
+    out = []
+    for nuclide in sorted(_reads(project, study)):
+        source = library
+        if fill and get(library) is not None and nuclide in coverage(library, [nuclide])["missing"]:
+            source = fill
+        if (source, nuclide) in KNOWN_GAPS:
+            out.append(KNOWN_GAPS[(source, nuclide)])
+    return out

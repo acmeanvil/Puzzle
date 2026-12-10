@@ -3,7 +3,7 @@ title: Radiation transport
 section: verification
 order: 90
 keys: verification:radiation transport
-summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, tritium production in LA-7310's lithium deuteride sphere against measurement, dpa, helium and hydrogen in iron against the library's cross sections, and IRDFF-II dosimetry reactions against quadrature.
+summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, tritium production in LA-7310's lithium deuteride sphere against measurement, dpa, helium and hydrogen in iron against the library's cross sections, IRDFF-II dosimetry reactions against quadrature, and FENDL-3.2c against TENDL-2025 on one blanket.
 adrs: 0112
 ---
 
@@ -23,6 +23,8 @@ statistical error, so each check allows for it as well as a fixed tolerance.
 | Solid iron sphere: elements' totals against the body's | its track-length total | FENDL-3.2c | 0.5 % + 4σ | −0.37 %, −0.42 %, −0.42 % |
 | Dilute nickel sphere, 14.1 MeV source: Ni-58(n,p) | IRDFF-II's σ(14.1 MeV), 353.1 mb; S σ R/V | IRDFF-II on FENDL-3.2c | 1e-6; 0.2 % + 4σ | 0; −2.7e-8 |
 | The same, Watt fission spectrum: Ni-58(n,p), Al-27(n,α), In-115(n,n′)In-115m | the spectrum folded with each table (quadrature) | the same | 0.5 % + 4σ | −0.10 %, −0.21 %, −0.04 % |
+| Blanket (Fe-Cr wall, Be, Li2O 60 % Li-6), 14.1 MeV source: FENDL-3.2c against TENDL-2025 | each other | both | TENDL's breeder under 1 % of FENDL's (its Li-6 has no (n,t)) | TBR 0.937 → 0.018 |
+| 100 mm Fe-Cr shell alone, the same: heating, dpa, He, H | each other | both | 25 % each | +0.3 %, −12.5 %, −4.3 %, +9.2 % |
 | Slab heated by a 14.1 MeV point source: far face's mean temperature | T0 + ∫q x dV/(kA) | FENDL-3.2c | 2 % | +0.20 % (CalculiX) |
 | The same, Code_Aster against CalculiX | one mesh | | 1e-3 of the rise | 7.3e-5 |
 | The same, thermal growth of the far face | α ∫(T − T0) dV / A | | 1e-3 | +3.5e-8 |
@@ -111,6 +113,23 @@ parameters) three reactions with steps in their tables, one to a product state (
 agree with a quadrature of the same spectrum and table within their statistics: 108.3,
 0.705 and 186.1 mb (for scale, IRDFF-II's own U-235 values are about 108, 0.70 and 190
 mb). `tests/integration/test_openmc_dosimetry.py`.
+
+**FENDL-3.2c against TENDL-2025.** One model run on each library, every result with an
+error set side by side (`post.library_compare`), a difference called significant only
+beyond three times the two runs' combined uncertainty. Every composition is written in
+nuclides (Fe-54 to 58, Cr-52, Be-9, Li-6, Li-7, O-16) so both read the same ones; TENDL
+installed per nuclide (eight through NJOY in 4 minutes). On a blanket about a 14.1 MeV
+source (a 10 mm Fe-Cr wall, 50 mm of beryllium, 300 mm of Li₂O at 60 % Li-6) FENDL
+breeds 0.937 tritons per source neutron and TENDL 0.018: **TENDL-2025's Li-6 has no
+Li-6(n,t) reaction** (its resonances are elastic and capture only, no MT 105 anywhere in
+the file; TALYS, which makes TENDL, isn't meant for so light a nucleus), so its breeder
+makes nothing, and its heating falls 61 %. FENDL-3.2c takes Li-6 from ENDF/B. A study
+reading Li-6 from TENDL-2025 is warned when its run starts; TENDL as a fill (the default
+for fusion) never supplies Li-6, which FENDL has. Beryllium differs too: on TENDL the
+multiplier's heating doubles and its tritons are 2.2 times FENDL's. On the first wall
+alone, 100 mm of Fe-Cr: heating +0.3 %, dpa −12.5 %, helium −4.3 %, hydrogen +9.2 %,
+all significant at statistics of 0.1 %: dpa differs most, the damage energies of the
+two evaluations. `tests/integration/test_openmc_libraries.py`.
 
 `tests/integration/test_openmc_benchmarks.py`. `tests/integration/test_openmc.py` checks
 the plumbing: a steel block's heating summed over the mesh equals OpenMC's own total

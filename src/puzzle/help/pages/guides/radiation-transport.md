@@ -111,6 +111,10 @@ the body.
 The study's **nuclear data** is a library by name: FENDL-3.2c for a fusion source,
 ENDF/B-VII.1 otherwise, unless you choose (and a fill for what the library lacks).
 Before a run, Puzzle checks the library has every element and nuclide of every material.
+Each library's own evaluations differ: run the study on two and compare. TENDL-2025's
+lithium-6 has no tritium-producing reaction, so a breeder on TENDL alone breeds nothing;
+Puzzle warns when a run would read it. Use FENDL-3.2c for blankets (TENDL as a fill never
+replaces FENDL's lithium).
 
 **Results**: *Nuclear heating* (W/m³) and *Neutron flux* (1/(m²·s)) on each element, each
 with its *relative error*, and *k_eff* with its standard deviation. Where lithium (or

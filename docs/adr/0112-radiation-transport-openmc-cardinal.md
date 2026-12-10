@@ -200,6 +200,56 @@ adapter refuses a component carrying a physics it doesn't solve.
 The run's own report on the heating: its total uncertain by 0.11 %, 91 % of the elements
 above 10 %; the temperature still within 0.2 %, conduction smoothing the noise.
 
+## Step 4 results (2026-12-09)
+
+Fusion on route A, in five parts.
+
+- **The plasma and empty space.** A `plasma_source` feature on a body
+  (openmc-plasma-source's tokamak, its parameters in SI, about the global z axis; refused
+  when its last closed surface leaves the body) in the library's **Vacuum (void)**
+  material, DAGMC's `mat:void`. Building it found two faceting faults, both fixed: nested
+  bodies (a torus's chamber and wall share a centre) are matched back by centre and
+  volume together, and a body with a cavity is oriented shell by shell.
+- **Tritium.** `H3-production` on the mesh, per body (track length) and over the whole
+  model: `tritium_production`, `body_tritium_production` and `tritium_breeding_ratio`
+  with its standard deviation. The statepoint renames the score `(n,Xt)`, so scores are
+  read by position.
+- **Damage and gas.** Damage energy (MT 444) and helium and hydrogen production per atom
+  of each element's material: `dpa_rate` (NRT, 0.8 T/(2 E_d)), `helium_production`,
+  `hydrogen_production` (appm/s; shown per full-power year too) and body averages. E_d is
+  a new material property, `displacement_threshold`, else ASTM E521's by element.
+- **Dosimetry.** A `dosimetry_reaction` feature, its reaction a number in the IRDFF-II
+  list Puzzle ships (132 reactions, MF3 and MF10). Puzzle reads the ENDF file itself and
+  moves the second energy of each step up by 1e-9 for OpenMC's energy-function filter
+  (decision 2's workaround); `dosimetry_rate` per target atom and the flux-averaged
+  cross section; IRDFF-II's checksum joins the run key.
+- **Libraries side by side.** `post.library_compare` sets two runs' results with errors
+  side by side, significant beyond 3σ combined; `body_nuclear_heating` per body. The
+  full feature (a study's library as a list, run as choices, difference fields in the
+  view) is not built yet: two studies and the comparison stand in.
+
+| Benchmark | Reference | Measured |
+| --- | --- | --- |
+| D-T plasma in a vacuum torus, steel wall (`test_openmc_fusion.py`) | rate × 17.59 MeV = fusion power; the wall's halves equal | 67.49 MW; 19.00 / 18.92 MW; 0.15 % stray in the chamber's elements |
+| LA-7310 ⁶LiD sphere, 14.1 MeV, tritons per Li atom (`test_openmc_tritium.py`) | measured, Los Alamos 1978 | ⁷Li E/C 1.02–1.04 inside 127 mm, 1.12 and 1.22 outside; ⁶Li 1.10–1.25, 1.53 at 300 mm |
+| Dilute iron sphere, 14.1 MeV: dpa, He, H (`test_openmc_damage.py`) | S σ R/V from FENDL-3.2c's own files | −6.6e-8 each; solid iron's elements −0.4 % of the body's total |
+| Dilute nickel sphere: Ni-58(n,p) at 14.1 MeV; three reactions in a Watt spectrum (`test_openmc_dosimetry.py`) | IRDFF-II's table; quadrature of the same | 353.1 mb to 1e-7; −0.10 %, −0.21 %, −0.04 % |
+| Blanket and Fe-Cr wall, FENDL-3.2c against TENDL-2025 (`test_openmc_libraries.py`) | each other | TBR 0.937 against 0.018; wall heating +0.3 %, dpa −12.5 %, He −4.3 %, H +9.2 % |
+
+LA-7310's ⁷Li agrees inside the measurement's 6 % random and 3 % normalisation where its
+source neutrons dominate; outside, and for ⁶Li (whose tritons come from neutrons below
+its 240 keV resonance), the calculation falls short as the report's own did on the
+low-energy captures it measured (its ²³⁸U(n,γ) E/C 1.13 to 1.24), the room's thermal
+neutrons adding at 300 mm. The report's best 1978 calculation sat 15 to 20 % above this
+one for ⁷Li, as it said a 15 % lower cross section near 14 MeV would fix.
+
+**TENDL-2025's Li-6 has no Li-6(n,t) reaction**: its resolved resonances (MF2, LRF 2)
+carry neutron and capture widths only and MF3 has no MT 105, so a breeder on TENDL alone
+breeds nothing (TBR 0.018 against FENDL's 0.937). It is the data, not the processing.
+`nuclear_data.choice.KNOWN_GAPS` warns any run reading Li-6 from TENDL-2025; as a fill
+(this record's fusion default) TENDL never supplies Li-6, which FENDL-3.2c has from
+ENDF/B. Its Be-9 differs from FENDL's too (the multiplier's heating doubled).
+
 ## Decision
 
 ### 1. Two routes, one physics

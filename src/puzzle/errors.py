@@ -47,6 +47,8 @@ CODES = {
     "weak_springs": "weak springs were added to a body held only by sliding contact (ADR 0080)",
     "large_strain": "large-deflection strains past 5 % on an elastic material (ADR 0082)",
     "explicit_cost": "a long explicit run, or one element setting its time step (ADR 0085)",
+    "nuclear_data_gap": "the nuclear data a study reads lacks a reaction it needs: TENDL-2025's "
+    "Li-6 breeds no tritium (ADR 0112 step 4)",
     "energy_error": "an explicit run's energy balance off by more than 5 % (ADR 0085)",
     "hourglass": "hourglass energy over 10 % of the internal energy (ADR 0085)",
     "added_mass": "mass scaling added over 5 % of the mass (ADR 0085)",
