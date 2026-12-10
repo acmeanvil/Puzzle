@@ -630,3 +630,24 @@ Type `vacuum_boundary`, on a face selection. Written by OpenMC.
 ### Reflective boundary (mirror)
 
 Type `reflective_boundary`, on a face selection. No solver writes it yet.
+
+<!-- key: physics:porous_flow -->
+## Porous flow
+
+<!-- key: feature:pore_pressure, feature:porous_flow:pore_pressure -->
+### Pore pressure
+
+Type `pore_pressure`, on a face selection. Written by MOOSE.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `p` | 0.0 | Pa |
+
+<!-- key: feature:fluid_flux, feature:porous_flow:fluid_flux -->
+### Fluid flux into the body
+
+Type `fluid_flux`, on a face selection. Written by MOOSE.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `q` | 0.0 | m/s |

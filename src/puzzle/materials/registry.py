@@ -111,6 +111,37 @@ PROPERTIES: list[PropertyDef] = [
         help="E_d for NRT dpa (ADR 0112 step 4): the energy to displace an atom for good. "
         "Unset: its elements' (ASTM E521: Fe, Cr, Ni 40 eV, W 90 eV)",
     ),
+    # ADR 0111, porous flow (MOOSE): the porous medium's, the fluid's on the physics
+    PropertyDef(
+        "permeability",
+        "Permeability (intrinsic)",
+        "m^2",
+        None,
+        "Porous media",
+        table=False,
+        help="k in Darcy's law q = -(k/mu) grad p: the rock's or soil's, whatever the fluid "
+        "(1 darcy = 9.869e-13 m²)",
+    ),
+    PropertyDef(
+        "porosity",
+        "Porosity",
+        "dimensionless",
+        None,
+        "Porous media",
+        table=False,
+        help="The pore volume's share of the whole; with the fluid's bulk modulus, how much "
+        "fluid a rise in pressure stores",
+    ),
+    PropertyDef(
+        "biot_coefficient",
+        "Biot coefficient",
+        "dimensionless",
+        None,
+        "Porous media",
+        table=False,
+        help="α, between the porosity and 1: how much of the pore pressure the skeleton "
+        "carries. Unset: 1 (incompressible grains)",
+    ),
 ]
 BY_KEY = {p.key: p for p in PROPERTIES}
 GROUPS = list(dict.fromkeys(p.group for p in PROPERTIES))
@@ -169,6 +200,10 @@ def needs_for(
         need.add("electrical_conductivity")
     elif physics == "radiation_transport":  # ADR 0112: what it is made of, and how dense
         need |= {"density", COMPOSITION}
+    elif physics == "porous_flow":  # ADR 0111: Darcy; stored fluid as pressure changes
+        need.add("permeability")
+        if "transient" in steps:
+            need.add("porosity")
     return need
 
 
@@ -208,6 +243,8 @@ ANALYSES = {  # (physics, step type) -> how the builder names the analysis
     ("magnetic_fields", "stationary"): "Magnetostatics",
     ("electromagnetic_waves", "modal"): "Electromagnetic eigenmodes",
     ("electric_currents", "stationary"): "Electric currents (DC)",
+    ("porous_flow", "stationary"): "Steady porous flow",
+    ("porous_flow", "transient"): "Transient porous flow",
 }
 
 

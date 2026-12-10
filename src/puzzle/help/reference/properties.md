@@ -124,6 +124,29 @@ tan δ: the dielectric's loss per cycle (ADR 0111, electromagnetic waves)
 
 E_d for NRT dpa (ADR 0112 step 4): the energy to displace an atom for good. Unset: its elements' (ASTM E521: Fe, Cr, Ni 40 eV, W 90 eV)
 
+## Porous media
+
+<!-- key: property:permeability -->
+### Permeability (intrinsic)
+
+`permeability`, in m^2.
+
+k in Darcy's law q = -(k/mu) grad p: the rock's or soil's, whatever the fluid (1 darcy = 9.869e-13 m²)
+
+<!-- key: property:porosity -->
+### Porosity
+
+`porosity`, in dimensionless.
+
+The pore volume's share of the whole; with the fluid's bulk modulus, how much fluid a rise in pressure stores
+
+<!-- key: property:biot_coefficient -->
+### Biot coefficient
+
+`biot_coefficient`, in dimensionless.
+
+α, between the porosity and 1: how much of the pore pressure the skeleton carries. Unset: 1 (incompressible grains)
+
 <!-- key: model -->
 ## Material models
 

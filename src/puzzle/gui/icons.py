@@ -142,7 +142,10 @@ FEATURES = {
     "floquet_port": "inlet",  # ADR 0111: a plane wave onto a periodic array
     # radiation transport (ADR 0112): sources as sources, vacuum where particles leave
     "point_source": "heat", "volume_source": "heat", "vacuum_boundary": "outlet",
-    "reflective_boundary": "mirror",
+    "reflective_boundary": "mirror", "plasma_source": "heat",
+    "dosimetry_reaction": "probe",
+    # porous flow (ADR 0111): a held pressure where water leaves, a flux where it comes in
+    "pore_pressure": "outlet", "fluid_flux": "inlet",
 }  # fmt: skip
 # Model tree sections (gui/tree.py SECTIONS) -> icon.
 SECTIONS = {

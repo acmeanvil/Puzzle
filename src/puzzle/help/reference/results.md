@@ -33,6 +33,11 @@ Field `displacement_phase`: Phase (vector of angles), and Phase, ° along X, Y a
 
 Field `velocity`: Velocity magnitude, and Velocity along X, Y and Z; a velocity.
 
+<!-- key: result:darcy_velocity -->
+### Darcy velocity
+
+Field `darcy_velocity`: Darcy velocity magnitude, and Darcy velocity along X, Y and Z; a velocity.
+
 <!-- key: result:heat_flux -->
 ### Heat flux
 
@@ -121,6 +126,11 @@ Field `temperature`, a temperature.
 ### Pressure
 
 Field `pressure`, a pressure.
+
+<!-- key: result:pore_pressure -->
+### Pore pressure
+
+Field `pore_pressure`, a pressure.
 
 <!-- key: result:electric_potential -->
 ### Electric potential

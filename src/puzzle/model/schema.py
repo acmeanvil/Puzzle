@@ -1431,6 +1431,7 @@ class Physics(BaseModel):
         "fluid_flow",
         "custom_pde",
         "radiation_transport",
+        "porous_flow",
     ]
     features: list[Feature] = Field(default_factory=list)
     settings: dict[str, Quantity | bool | int | float | str] = Field(

@@ -3,7 +3,7 @@ title: Flow
 section: verification
 order: 70
 keys: verification:cfd
-summary: Laminar, heated and turbulent channel flow, their 2D and axisymmetric forms, and the shoot-outs of Code_Saturne, OpenFOAM and MOOSE, against Poiseuille, the energy balance, Nu = 8.235 and Dean's correlations.
+summary: Laminar, heated and turbulent channel flow, their 2D and axisymmetric forms, the shoot-outs of Code_Saturne, OpenFOAM and MOOSE, and Darcy flow in a porous column, against Poiseuille, the energy balance, Nu = 8.235, Dean's correlations and diffusion series.
 adrs: 0011, 0012, 0016, 0048, 0090, 0111
 ---
 
@@ -30,6 +30,9 @@ and a shoot-out against OpenFOAM, and the turbulent channel with k-ε. All are s
 | 2D axisymmetric pipe | Hagen–Poiseuille | OpenFOAM, Code_Saturne | peak 1 %, profile 1 %, dp/dy 2 % | peak −0.25 %, −0.18 % |
 | 2D heated plates | energy balance; Nu = 8.235 | OpenFOAM, Code_Saturne | 1 %; 2 % | +0.23 %, +0.22 %; 0.19 %, 0.09 % |
 | Temperature front, transient | Ogata and Banks (1961) | Code_Saturne | 1 % of the rise | 0.53 %, 0.50 % |
+| Porous column, steady | p linear, Darcy's law | MOOSE | 1e-6 of p0; velocity 1e-6 | 7.4e-10 Pa; nine digits |
+| Porous column, inflow | p(0) = q μ L / k | MOOSE | 1e-6 | exact |
+| Porous column, drained | the diffusion series | MOOSE | 0.3 % of p0 | 0.272 % at 5 ms to 0.053 % at 20 ms |
 
 The methods are described in [Flow](help:theory/cfd); setting up a flow study is in
 [Analyses](help:guides/analyses). A test whose solver isn't installed is skipped, not
@@ -237,6 +240,23 @@ temperature everywhere within 1 % of the rise.
 
 Measured (Code_Saturne 9.2, 2026-11-15): the largest error 0.53 % of the rise at 10 s
 and 0.50 % at 20 s.
+
+## Porous flow in a column
+
+`tests/integration/test_porous_flow.py` (MOOSE's PorousFlow, ADR 0111): a column 1 m
+long and 0.1 m square, its sides impermeable, water (μ 1.002e-3 Pa·s, K_f 2.2 GPa) in a
+medium of permeability 1e-12 m² and porosity 0.2, 20 mm hexahedra.
+
+- `test_a_steady_column_is_linear`: p0 = 100 kPa at one end and 0 at the other, so p is
+  linear and the Darcy velocity k p0 / (μ L) along the column, both exact for linear
+  elements. Measured: the worst node 7.4e-10 Pa, the velocity to nine digits.
+- `test_a_flux_into_the_column_raises_its_pressure`: a Darcy flux q = 1e-5 m/s in at
+  one end, 0 at the other: p(0) = q μ L / k = 10020 Pa. Measured: exact.
+- `test_a_drained_column_follows_the_series`: the column at p0 drained at one end from
+  t = 0, the pressure diffusing at c = k K_f / (φ μ):
+  $p = p_0 \frac{4}{\pi} \sum_n \frac{1}{2n+1} \sin\frac{(2n+1)\pi x}{2L} e^{-(2n+1)^2 \pi^2 c t / 4L^2}$.
+  Backward Euler at 0.1 ms. Measured (2026-12-09): 0.272 %, 0.130 %, 0.075 % and
+  0.053 % of p0 at 5, 10, 15 and 20 ms; the test holds 0.3 %.
 
 ## Sources
 

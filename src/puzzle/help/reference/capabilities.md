@@ -163,11 +163,12 @@ Solve steps per job: 1.
 | Electric currents | stationary |
 | Fluid flow | stationary |
 | Heat transfer | stationary, transient |
+| Porous flow | stationary, transient |
 | Solid mechanics | modal, stationary, transient |
 
 | Capability | Written |
 | --- | --- |
-| features | acceleration, convection, displacement, electric_potential, fixed, force, gravity, ground, heat_flux, pressure, pressure_outlet, rotation, symmetry, temperature, velocity_inlet, wall |
+| features | acceleration, convection, displacement, electric_potential, fixed, fluid_flux, force, gravity, ground, heat_flux, pore_pressure, pressure, pressure_outlet, rotation, symmetry, temperature, velocity_inlet, wall |
 | contacts | bonded_conformal, frictional, frictionless |
 | couplings | joule_heating, temperature_dependent_elasticity, thermal_expansion |
 | dimensions | 3d |

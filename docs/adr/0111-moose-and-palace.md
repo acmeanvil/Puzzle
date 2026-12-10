@@ -1332,3 +1332,34 @@ hexahedra, 1500 iterations, 16 minutes): dp/dx −1.66 % of Dean, Uc/U −1.82 %
 turbulent viscosity +15.7 % of the log law's; at 3000 iterations −1.35 %, −1.37 % and
 +5.0 %. Held to 2 %, 3 % and 30 % (the last two the others' too). The friction is the
 nearest to Dean's of the three codes' k-ε (Code_Saturne −7.0 %, OpenFOAM −6.5 %).
+
+### Porous flow on MOOSE (2026-12-09)
+
+The first of MOOSE's other modules: one fluid filling a porous body, Darcy's law,
+through PorousFlow. The physics `porous_flow` (catalog: features `pore_pressure`, p in
+Pa, and `fluid_flux`, q in m/s, the Darcy flux into the body; a face with neither is
+impermeable), stationary or transient, on MOOSE alone (`adapters/moose/porous.py`).
+
+- **The action.** `PorousFlowBasicTHM` with `coupling_type = Hydro` and
+  `multiply_by_density = false` solves (1/M) ∂p/∂t − ∇·(k/μ ∇p) = 0 with 1/M =
+  φ/K_f + (α − φ)(1 − α)/K, the form MOOSE's own Terzaghi test uses, and adds the Darcy
+  velocity as auxiliaries (`add_darcy_aux`). Gravity is left out: p is the pressure
+  above hydrostatic. A Neumann condition's value there is the Darcy flux in, checked
+  against q μ L / k.
+- **Where the data live.** The porous medium's on the material (`permeability` m²,
+  `porosity`, `biot_coefficient`; the group Porous media; `needs_for` asks permeability,
+  porosity too in a transient), the fluid's on the physics (`fluid_viscosity`,
+  `fluid_bulk_modulus`, `initial_pressure`; `catalog.PHYSICS_DEFAULTS`, water, seeded
+  by the GUI's Add physics), since one material may hold different fluids. α < 1 needs
+  the skeleton's K from E and ν (`PorousFlowConstantBiotModulus`'s
+  `solid_bulk_compliance` 3(1 − 2ν)/E).
+- **Results.** `pore_pressure` at the nodes, `darcy_velocity` per element (BasicTHM's
+  constant monomials), matched by cell centre.
+- **Refused:** porous flow beside other physics in a component (consolidation is the
+  next step, a coupling with solid mechanics through `coupling_type =
+  HydroMechanical`), every other solver.
+
+**Measured** (2026-12-09, `test_porous_flow.py`: a 1 m column, k 1e-12 m², φ 0.2,
+water, 20 mm hexahedra): steady and linear to 7.4e-10 Pa of 100 kPa, the Darcy velocity
+to nine digits; an inflow's pressure q μ L / k exact; a drained column within 0.272 %
+of the series at 5 ms, 0.053 % at 20 ms (backward Euler, dt 0.1 ms), held to 0.3 %.

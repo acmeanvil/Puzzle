@@ -28,6 +28,12 @@ VECTORS = {
     ),
     "displacement_phase": ("Deformation phase", ("Phase (vector of angles)", "Phase, °"), None),
     "velocity": ("Velocity", ("Velocity magnitude", "Velocity"), "velocity"),
+    # ADR 0111: porous flow's Darcy flux (volume per area per time), per element
+    "darcy_velocity": (
+        "Darcy velocity",
+        ("Darcy velocity magnitude", "Darcy velocity"),
+        "velocity",
+    ),  # fmt: skip
     "heat_flux": ("Heat flux", ("Total heat flux", "Heat flux"), "heat_flux"),
     "reaction_force": ("Reaction force", ("Reaction force magnitude", "Reaction force"), "force"),
     "electric_field": ("Electric field", ("Electric field magnitude", "Electric field"), None),
@@ -75,6 +81,7 @@ SCALARS = {
     "plastic_strain_equivalent": ("Equivalent plastic strain", None),
     "temperature": ("Temperature", "temperature"),
     "pressure": ("Pressure", "pressure"),
+    "pore_pressure": ("Pore pressure", "pressure"),  # ADR 0111: porous flow
     "electric_potential": ("Electric potential", None),
     # ADR 0056: on contacts' source (slave) faces only.
     "contact_pressure": ("Contact pressure", "pressure"),

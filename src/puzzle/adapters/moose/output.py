@@ -170,10 +170,11 @@ def _modes(workdir: Path, info: dict, known) -> Results:
                              for mode, (hz, shape) in enumerate(found, start=1)])  # fmt: skip
 
 
-def _cells(path: Path, known) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+def _cells(path: Path, known, every: bool = False) -> tuple[np.ndarray, dict[str, np.ndarray]]:
     """A finite-volume solve's cell values (Exodus element variables, block by block):
     Puzzle's element ids, matched by node-average centre (`flow.centres`, the same
-    average over the same corners), and each variable's last output."""
+    average over the same nodes), and each variable's last output (`every`: each output
+    time's, a row per time)."""
     from scipy.io import netcdf_file
 
     from puzzle.mesh import layer
@@ -184,6 +185,7 @@ def _cells(path: Path, known) -> tuple[np.ndarray, dict[str, np.ndarray]]:
         v = f.variables
         points = np.column_stack([np.asarray(v[f"coord{a}"][:], float) for a in "xyz"])
         names = _names(v, "name_elem_var")
+        times = len(v["time_whole"][:])
         centres, values = [], {n: [] for n in names}
         k = 1
         while f"connect{k}" in v:
@@ -192,12 +194,14 @@ def _cells(path: Path, known) -> tuple[np.ndarray, dict[str, np.ndarray]]:
                 centres.append(points[connect].mean(axis=1))
                 for i, n in enumerate(names, start=1):
                     key = f"vals_elem_var{i}eb{k}"
-                    values[n].append(np.asarray(v[key][-1], float) if key in v
-                                     else np.full(len(connect), np.nan))  # fmt: skip
+                    values[n].append(np.asarray(v[key][:], float).reshape(times, -1) if key in v
+                                     else np.full((times, len(connect)), np.nan))  # fmt: skip
             k += 1
     ids = layer.match(np.vstack(centres), known["cell_centres"], known["cell_ids"])
     order = np.argsort(ids)
-    return ids[order], {n: np.concatenate(x)[order] for n, x in values.items()}
+    rows = slice(None) if every else -1
+    return ids[order], {n: np.concatenate(x, axis=1)[rows][..., order]
+                        for n, x in values.items()}  # fmt: skip
 
 
 def _flow(workdir: Path, known) -> Results:
@@ -235,6 +239,13 @@ def read(workdir: Path) -> Results:
 
     averaged = _averaged(workdir / f"{STRESS_FILE}.e", known, length, len(times))
     element_ids, element_data = averaged if averaged else (ids, {})
+    darcy = None
+    if info.get("porous"):  # the Darcy velocity per element, each output time
+        from puzzle.adapters.moose.porous import DARCY
+
+        cell_ids, cells = _cells(workdir / "job_out.e", known, every=True)
+        if all(n in cells for n in DARCY):
+            darcy = cell_ids, [cells[n] for n in DARCY]
     steady = info["step"] == "stationary"
     kind = "stationary" if steady else "transient"
     steps = []
@@ -276,6 +287,13 @@ def read(workdir: Path) -> Results:
         if "temperature" in data:
             fields["temperature"] = Field("temperature", "node", [""], ids,
                                           data["temperature"][k][:, None])  # fmt: skip
+        if "porepressure" in data:  # porous flow (`porous.py`)
+            fields["pore_pressure"] = Field("pore_pressure", "node", [""], ids,
+                                            data["porepressure"][k][:, None])  # fmt: skip
+        if darcy is not None:
+            q = np.column_stack([c[k] for c in darcy[1]])
+            fields["darcy_velocity"] = Field("darcy_velocity", "element", ["x", "y", "z"],
+                                             darcy[0], q)  # fmt: skip
         _contacts(fields, info.get("contacts", []), data, k, ids, known, stress)
         # a stepped static step (ADR 0111 step 6): a step per increment, its value the
         # pseudo-time, as CalculiX's increments

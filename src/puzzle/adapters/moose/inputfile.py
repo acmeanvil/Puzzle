@@ -39,7 +39,7 @@ from puzzle.adapters.common import (
     thermal_tables,
     time_settings,
 )
-from puzzle.adapters.moose import flow
+from puzzle.adapters.moose import flow, porous
 from puzzle.mesh.med import safe_names, write_med
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Amplitude, Component, Material, Project, Study
@@ -50,7 +50,8 @@ SOLID = frozenset({"fixed", "displacement", "force", "pressure"}) | BODY
 HEAT = frozenset({"temperature", "heat_flux", "convection"})
 ELECTRIC = frozenset({"electric_potential", "ground"})
 FLOW = flow.FEATURES  # Navier-Stokes (flow.py)
-FEATURES = SOLID | HEAT | ELECTRIC | FLOW
+POROUS = porous.FEATURES  # Darcy flow in a porous medium (porous.py)
+FEATURES = SOLID | HEAT | ELECTRIC | FLOW | POROUS
 AMPLITUDES = frozenset({"force", "pressure"})  # in structural transients: test_dynamics.py
 # Physics MOOSE solves together, and the couplings joining each pair, one of which it needs
 # (ADR 0111 step 4)
@@ -65,7 +66,7 @@ OTHER_RUBBERS = {"mooney_rivlin": "CalculiX, Code_Aster and FEniCSx",
                  "yeoh": "CalculiX and FEniCSx (Code_Aster with C30 = 0)",
                  "ogden": "CalculiX", "arruda_boyce": "CalculiX and FEniCSx"}  # fmt: skip
 OWN = {"solid_mechanics": SOLID, "heat_transfer": HEAT, "electric_currents": ELECTRIC,
-       "fluid_flow": FLOW}  # fmt: skip
+       "fluid_flow": FLOW, "porous_flow": POROUS}  # fmt: skip
 SECOND = {"tet10", "hex20", "hex27", "wedge15", "pyramid13", "tri6", "quad8", "quad9"}
 SCHEMES = {"backward_euler": "implicit-euler", "bdf2": "bdf2", "crank_nicolson": "crank-nicolson"}
 STRESS = ("xx", "yy", "zz", "xy", "yz", "xz")
@@ -220,6 +221,8 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     if "fluid_flow" in solved and not solved <= {"fluid_flow", "heat_transfer"}:
         raise InputError("MOOSE solves flow alone or with heat carried in it so far",
                          code="unsupported")  # fmt: skip
+    if "porous_flow" in solved and solved != {"porous_flow"}:
+        raise InputError("MOOSE solves porous flow alone so far", code="unsupported")
     if len(solved) > 1 and "fluid_flow" not in solved:  # joined to the heat by a coupling
         for other in solved - {"heat_transfer"}:
             joins = PAIRS.get(frozenset({other, "heat_transfer"}), ())
@@ -280,7 +283,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         body[[row[int(n)] for n in mesh.groups[sel].node_ids]] = b
     fluid = "fluid_flow" in solved
     cells = {}
-    if fluid:
+    if fluid or "porous_flow" in solved:  # cell values (a flow's, the Darcy velocity)
         cells["cell_ids"], cells["cell_centres"] = flow.centres(mesh)
     np.savez(
         workdir / "nodes.npz",
@@ -301,6 +304,10 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         if not flow.write(inp, project, comp, step, mesh, names, heat="heat_transfer" in solved):
             _executioner(inp["Executioner"], step, True, settings=_settings(study, step, []))
         return _finish(inp, study, workdir, step, solved, processes, flow=True)
+    if "porous_flow" in solved:
+        porous.write(inp, project, comp, step, features, names, _order(mesh))
+        _executioner(inp["Executioner"], step, False, settings=_settings(study, step, []))
+        return _finish(inp, study, workdir, step, solved, processes, porous=True)
     if length != 1.0:
         inp["Mesh"].block("scaled", type="TransformGenerator", input="file", transform="SCALE",
                           vector_value=f"'{length} {length} {length}'")  # fmt: skip

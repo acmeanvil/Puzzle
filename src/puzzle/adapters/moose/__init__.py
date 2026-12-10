@@ -52,6 +52,8 @@ class MooseAdapter(SolverAdapter):
             # Navier-Stokes (flow.py): steady laminar, tests/integration/test_channel_flow.py;
             # k-epsilon, test_turbulent_channel.py
             "fluid_flow": frozenset({"stationary"}),
+            # Darcy flow (porous.py): tests/integration/test_porous_flow.py
+            "porous_flow": frozenset({"stationary", "transient"}),
         },
         features=inputfile.FEATURES,
         amplitude_features=inputfile.AMPLITUDES,

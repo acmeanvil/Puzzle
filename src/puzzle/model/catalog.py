@@ -373,11 +373,28 @@ CATALOG: dict[str, list[FeatureSpec]] = {
         # step 4: a tokamak plasma (openmc-plasma-source) inside a void body round it
         FeatureSpec("plasma_source", "Plasma source (tokamak)", entity="body", values=PLASMA),
         # step 4: an activation foil's reaction rate in a body, IRDFF-II's sigma(E)
-        FeatureSpec("dosimetry_reaction", "Dosimetry reaction (IRDFF-II)", entity="body",
-                    values=DOSIMETRY),  # fmt: skip
+        FeatureSpec(
+            "dosimetry_reaction", "Dosimetry reaction (IRDFF-II)", entity="body", values=DOSIMETRY
+        ),  # fmt: skip
         FeatureSpec("vacuum_boundary", "Vacuum boundary (particles leave)"),
         FeatureSpec("reflective_boundary", "Reflective boundary (mirror)"),
     ],
+    # ADR 0111: one fluid filling a porous medium (MOOSE's PorousFlow), Darcy's law; the
+    # pressure is the pore pressure above hydrostatic. A face left alone is impermeable.
+    # A flux q is the Darcy flux (volume per area per time) into the body.
+    "porous_flow": [
+        FeatureSpec("pore_pressure", "Pore pressure", values={"p": (0.0, "Pa")}),
+        FeatureSpec("fluid_flux", "Fluid flux into the body", values={"q": (0.0, "m/s")}),
+    ],
+}
+# What a new physics of a type starts with, so its settings show in Properties: porous
+# flow's fluid (water at 20 °C) and the pore pressure it starts from (ADR 0111).
+PHYSICS_DEFAULTS = {
+    "porous_flow": {
+        "fluid_viscosity": (1.002e-3, "Pa*s"),
+        "fluid_bulk_modulus": (2.2e9, "Pa"),
+        "initial_pressure": (0.0, "Pa"),
+    },
 }
 
 # A Floquet port's polarization (ADR 0111) by its stored number: Palace's name and words.
@@ -433,6 +450,7 @@ OUTPUTS = {
     ],  # fmt: skip
     "electric_currents": ["electric_potential", "current_density", "terminal_current"],
     "fluid_flow": ["velocity", "pressure"],
+    "porous_flow": ["pore_pressure", "darcy_velocity"],  # ADR 0111
     # ADR 0112: each field with its relative error (`<name>_rel_error`); k_eff global;
     # step 4: tritium where it is made, per element and body, and the breeding ratio;
     # damage (dpa) and helium and hydrogen per atom, per element and body average
