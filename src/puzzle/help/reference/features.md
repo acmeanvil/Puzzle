@@ -612,6 +612,15 @@ Type `plasma_source`, on a body selection. Written by OpenMC.
 | `start_angle` | 0.0 | deg |
 | `angle` | 360.0 | deg |
 
+<!-- key: feature:dosimetry_reaction, feature:radiation_transport:dosimetry_reaction -->
+### Dosimetry reaction (IRDFF-II)
+
+Type `dosimetry_reaction`, on a body selection. Written by OpenMC.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `reaction` | 69.0 | dimensionless |
+
 <!-- key: feature:vacuum_boundary, feature:radiation_transport:vacuum_boundary -->
 ### Vacuum boundary (particles leave)
 

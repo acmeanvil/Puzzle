@@ -303,6 +303,66 @@ def test_rates_are_also_shown_per_full_power_year():
     assert quantities.compute(fpy, np.array([[1e-7]]), [""])[0] == pytest.approx(3.15576)
 
 
+def _irdff(root: Path):
+    """A stand-in IRDFF-II (Ni-58(n,p) with a step) installed beside the library."""
+    from test_dosimetry import endf_file
+
+    folder = root / "irdff-ii"
+    folder.mkdir(parents=True)
+    endf_file(folder / "IRDFF-II.endf")
+    store.write_manifest(store.Installed(id="irdff-ii", path=folder, cross_sections=None,
+                                         checksum="dos", bytes=1, files=1,
+                                         temperatures=[293.6], installed="now"))  # fmt: skip
+
+
+def test_a_dosimetry_reaction_is_written_with_its_cross_section(tmp_path, library):
+    p, comp, study = _chamber(tmp_path, 5.0, library)
+    foil = Feature(type="dosimetry_reaction", selection="Box/Shell",
+                   values={"reaction": Quantity(value=69, unit="dimensionless")})  # fmt: skip
+    comp.physics[0].features.append(foil)
+    with pytest.raises(InputError, match="IRDFF-II isn't installed"):
+        _write(tmp_path, p, comp, study)
+    _irdff(library.path.parent)
+    from puzzle.nuclear_data.choice import run_key
+
+    assert run_key(p, study) == ["fendl-3.2c:abc", "irdff-ii:dos"]  # its data in the key
+    _, _, run = _write(tmp_path, p, comp, study)
+    spec = json.loads((run.parent / "spec.json").read_text(encoding="utf-8"))
+    (d,) = spec["dosimetry"]
+    assert d["label"] == "Ni-58(n,p) in Box/Shell" and d["reaction"] == 69
+    assert d["materials"] == list(spec["materials"]) and d["volume_cm3"] > 0
+    assert d["interpolation"] == "linear-linear" and d["sigma_b"] == [0.0, 0.1, 0.2, 0.5]
+    assert d["energy_eV"][2] > d["energy_eV"][1]  # the step's energies apart
+    # a void body has no material to tally in
+    comp.physics[0].features[-1] = foil.model_copy(update={"selection": "Box/Chamber"})
+    with pytest.raises(InputError, match="this body is a void"):
+        _write(tmp_path, p, comp, study)
+
+
+def test_dosimetry_tallies_become_rates_per_target_atom(tmp_path):
+    ids, centroids = np.array([4]), np.array([[0.0, 0, 0]])
+    np.savez(tmp_path / "elements.npz", ids=ids, centroids=centroids)
+    (tmp_path / "spec.json").write_text(json.dumps({"materials": {}, "dosimetry": [
+        {"label": "Ni-58(n,p) in Ball/Foil", "volume_cm3": 4.0},
+        {"label": "Au-197(n,γ) in Ball/Foil", "volume_cm3": 4.0}]}))  # fmt: skip
+    one = np.zeros(1)
+    np.savez(
+        tmp_path / "results.npz", rate=np.array([1e12]), body_names=np.array(["v1"]),
+        centroids_cm=centroids * 100, volumes_cm3=np.array([1.0]),
+        heating_eV=one, heating_eV_sd=one, flux_cm=one, flux_cm_sd=one,
+        body_heating_eV=one, body_heating_eV_sd=one,
+        dosimetry_rr=np.array([0.364, 0.0]), dosimetry_rr_sd=np.array([0.00364, 0.0]),
+        dosimetry_flux=np.array([1.0, 1.0]), dosimetry_flux_sd=np.array([0.01, 0.01]),
+    )  # fmt: skip
+    f = output.read(tmp_path).steps[0].fields
+    rate = f["dosimetry_rate"]
+    assert rate.components == ["Ni-58(n p) in Ball/Foil", "Au-197(n γ) in Ball/Foil"]
+    # 0.364 cm b per source neutron over 4 cm^3, at 1e12 n/s, per target atom
+    assert rate.values[0] == pytest.approx([0.364e-24 / 4 * 1e12, 0.0])
+    assert f["dosimetry_rate_rel_error"].values[0] == pytest.approx([0.01, 1.0])
+    assert f["dosimetry_cross_section"].values[0] == pytest.approx([0.364e-28, 0.0])
+
+
 def test_registered_with_its_settings():
     from puzzle.adapters import SOLVER_NAMES, available_adapters
 

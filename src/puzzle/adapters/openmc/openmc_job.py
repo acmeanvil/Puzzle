@@ -178,6 +178,38 @@ def atoms(mats, spec):
     return out
 
 
+def dosimetry_tallies(spec, mats, neutron):
+    """Each dosimetry reaction (step 4): the neutron track length in its body's materials
+    weighted by IRDFF-II's sigma(E) (an EnergyFunctionFilter, b), and unweighted."""
+    import openmc
+
+    out = []
+    for i, d in enumerate(spec.get("dosimetry", [])):
+        where = openmc.MaterialFilter([mats[n] for n in d["materials"]])
+        response = openmc.EnergyFunctionFilter(d["energy_eV"], d["sigma_b"])
+        response.interpolation = d["interpolation"]
+        for name, filters in ((f"dosimetry {i}", [where, neutron, response]),
+                              (f"dosimetry flux {i}", [where, neutron])):  # fmt: skip
+            t = openmc.Tally(name=name)
+            t.filters, t.scores = filters, ["flux"]
+            out.append(t)
+    return out
+
+
+def dosimetry_results(spec, sp):
+    """Per reaction, over its body: sigma-weighted track length (cm b) and track length
+    (cm) per source particle, with standard deviations (the body's materials summed)."""
+    rows = {"dosimetry_rr": [], "dosimetry_rr_sd": [], "dosimetry_flux": [],
+            "dosimetry_flux_sd": []}  # fmt: skip
+    for i, _ in enumerate(spec.get("dosimetry", [])):
+        for key, name in (("dosimetry_rr", f"dosimetry {i}"),
+                          ("dosimetry_flux", f"dosimetry flux {i}")):  # fmt: skip
+            t = sp.get_tally(name=name)
+            rows[key].append(float(t.mean.sum()))
+            rows[key + "_sd"].append(float(np.sqrt((t.std_dev**2).sum())))
+    return {k: np.array(v, float) for k, v in rows.items()} if rows["dosimetry_rr"] else {}
+
+
 def padding(spec, lo, hi):
     """The vacuum box's distance from the DAGMC model (cm): every point source inside."""
     pad = 1.0
@@ -252,8 +284,9 @@ def main(argv):
     t_react.scores = list(REACTIONS)
     t_bred = openmc.Tally(name="tritium")  # the whole model's: its own error, not a sum's
     t_bred.scores = ["H3-production"]
+    tallies = [t_heat, t_flux, t_body, t_react, t_bred, *dosimetry_tallies(spec, mats, neutron)]
     model = openmc.Model(geometry, openmc.Materials(mats.values()), settings,
-                         openmc.Tallies([t_heat, t_flux, t_body, t_react, t_bred]))  # fmt: skip
+                         openmc.Tallies(tallies))  # fmt: skip
     print(f"PROGRESS OpenMC {openmc.__version__}: {spec['mode']}, {spec['batches']} batches "
           f"of {spec['particles']} particles", flush=True)  # fmt: skip
     statepoint = model.run(cwd=str(work / "openmc"), output=True)
@@ -289,6 +322,7 @@ def main(argv):
             for prefix, tally, shift in (("", flux, 1), ("body_", react, 0)):
                 arrays[prefix + key] = sum(of(tally, k + shift) for k in ks)
                 arrays[prefix + key + "_sd"] = sum(of(tally, k + shift, "std_dev") for k in ks)
+        arrays.update(dosimetry_results(spec, sp))
         if spec["mode"] == "eigenvalue":
             k = sp.keff
             arrays["k_eff"] = np.array([k.nominal_value, k.std_dev])

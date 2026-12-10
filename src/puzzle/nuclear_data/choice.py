@@ -45,7 +45,12 @@ def run_key(project, study) -> list[str] | None:
     from puzzle.nuclear_data.store import get
 
     out = []
-    for lib in (x for x in chosen(project, study) if x):
+    libs = [x for x in chosen(project, study) if x]
+    if any(f.type == "dosimetry_reaction" for f in _radiation(project, study).features):
+        from puzzle.nuclear_data.dosimetry import LIBRARY
+
+        libs.append(LIBRARY)  # its responses are part of the answer too
+    for lib in libs:
         entry = get(lib)
         out.append(f"{lib}:{entry.checksum if entry else 'not installed'}")
     return out

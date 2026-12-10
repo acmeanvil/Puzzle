@@ -17,7 +17,11 @@ Puzzle's element ids by centroid.
   `helium_production` and `hydrogen_production` (appm/s: He3 + He4, H1 + H2 + H3, per
   million atoms) per element with relative errors, and `body_dpa_rate`,
   `body_helium_production`, `body_hydrogen_production` (each body's average, track
-  length, global) with theirs. No dpa where a material has no displacement threshold.
+  length, global) with theirs. No dpa where a material has no displacement threshold;
+- each dosimetry reaction (IRDFF-II, global, a component per reaction and body):
+  `dosimetry_rate` (reactions per target atom per second: the body's sigma-weighted
+  track length over its volume, at the rate) and `dosimetry_cross_section` (m²: the
+  flux-averaged sigma, in barns ×1e-28), with `dosimetry_rate_rel_error`.
 """
 
 from __future__ import annotations
@@ -89,6 +93,8 @@ def read(folder: Path) -> Results:
                                      np.array([[sd]]))  # fmt: skip
     if "tritium" in r.files and float(r["tritium_total"][0]) > 0:
         out.update(_tritium(folder, r, ids, rate, eigen="k_eff" in r.files))
+    if "dosimetry_rr" in r.files:
+        out.update(_dosimetry(folder, r, rate))
     if "damage_eV" in r.files and "material" in mine.files:
         out.update(_damage(folder, r, mine["material"][rows], ids, rate))
     kind = "eigenvalue" if "k_eff" in r.files else "stationary"
@@ -176,3 +182,24 @@ def _damage(folder: Path, r, material: np.ndarray, ids: np.ndarray, rate: float)
         out[f"{key}_rel_error"] = _global(f"{key}_rel_error", labels,
                                           _relative(np.sqrt(var), num))  # fmt: skip
     return out
+
+
+BARN = 1e-28  # m^2
+
+
+def _dosimetry(folder: Path, r, rate: float) -> dict:
+    """Each reaction's rate per target atom and flux-averaged cross section."""
+    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+    entries = spec.get("dosimetry", [])
+    labels = [d["label"].replace(",", " ") for d in entries]
+    volume = np.array([d["volume_cm3"] for d in entries])
+    rr, flux = r["dosimetry_rr"], r["dosimetry_flux"]
+    # cm b per source particle over cm^3: 1e-24 per target atom per source particle
+    per_atom = rr * 1e-24 / volume * rate
+    sigma = np.divide(rr, flux, out=np.zeros_like(rr), where=flux > 0) * BARN
+    return {
+        "dosimetry_rate": _global("dosimetry_rate", labels, per_atom),
+        "dosimetry_rate_rel_error": _global("dosimetry_rate_rel_error", labels,
+                                            _relative(r["dosimetry_rr_sd"], rr)),
+        "dosimetry_cross_section": _global("dosimetry_cross_section", labels, sigma),
+    }  # fmt: skip

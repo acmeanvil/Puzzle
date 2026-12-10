@@ -65,6 +65,22 @@ PLASMA = {
     "angle": (360.0, "deg"),
 }
 
+# A dosimetry reaction (ADR 0112 step 4): an IRDFF-II reaction by its number in the list
+# Puzzle ships (nuclear_data/irdff_ii.json); 69 is Ni-58(n,p)
+DOSIMETRY = {"reaction": (69.0, "dimensionless")}
+
+
+def _irdff_choices() -> list[tuple[str, float]]:
+    """The shipped IRDFF-II reactions as (label, number), read without importing the
+    nuclear data package."""
+    import json
+    from pathlib import Path
+
+    shipped = Path(__file__).parents[1] / "nuclear_data" / "irdff_ii.json"
+    rows = json.loads(shipped.read_text(encoding="utf-8"))["reactions"]
+    return [(r["label"], float(r["n"])) for r in rows]
+
+
 CATALOG: dict[str, list[FeatureSpec]] = {
     "solid_mechanics": [
         FeatureSpec("fixed", "Fixed support"),
@@ -356,6 +372,9 @@ CATALOG: dict[str, list[FeatureSpec]] = {
         FeatureSpec("volume_source", "Volume source", entity="body", values=SOURCE),
         # step 4: a tokamak plasma (openmc-plasma-source) inside a void body round it
         FeatureSpec("plasma_source", "Plasma source (tokamak)", entity="body", values=PLASMA),
+        # step 4: an activation foil's reaction rate in a body, IRDFF-II's sigma(E)
+        FeatureSpec("dosimetry_reaction", "Dosimetry reaction (IRDFF-II)", entity="body",
+                    values=DOSIMETRY),  # fmt: skip
         FeatureSpec("vacuum_boundary", "Vacuum boundary (particles leave)"),
         FeatureSpec("reflective_boundary", "Reflective boundary (mirror)"),
     ],
@@ -391,6 +410,7 @@ VALUE_CHOICES = {
         (words, float(n)) for n, (_, words) in POLARIZATIONS.items()
     ],  # fmt: skip
     ("floquet_port", "excited"): [("No", 0.0), ("Yes", 1.0)],
+    ("dosimetry_reaction", "reaction"): _irdff_choices(),
 }
 
 # The result fields each physics produces (ADR 0058: a study's output ports, shown before
@@ -429,6 +449,8 @@ OUTPUTS = {
         "body_dpa_rate",
         "body_helium_production",
         "body_hydrogen_production",
+        "dosimetry_rate",
+        "dosimetry_cross_section",
     ],
 }
 CONTACT_OUTPUTS = ["contact_pressure", "contact_shear", "contact_gap", "contact_status"]

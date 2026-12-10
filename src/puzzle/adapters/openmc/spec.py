@@ -307,6 +307,46 @@ def _source(f, mesh: Mesh, facets, void: set[int] = frozenset()) -> dict:
             "box": _bounds(facets, ids), **entry}  # fmt: skip
 
 
+def _dosimetry(f, facets, void: set[int]) -> dict:
+    """A dosimetry reaction: IRDFF-II's sigma(E) for the filter (one law, repeated energies
+    moved apart: `dosimetry.Table.for_filter`), tallied over the body's materials."""
+    from puzzle import nuclear_data
+    from puzzle.model.catalog import DOSIMETRY
+    from puzzle.nuclear_data import dosimetry
+
+    words = f"the dosimetry reaction on {f.selection}"
+    q = f.values.get("reaction")
+    n = int(round(q.value if isinstance(q, Quantity) else q if q is not None
+                  else DOSIMETRY["reaction"][0]))  # fmt: skip
+    try:
+        reaction = dosimetry.by_number(n)
+    except dosimetry.DosimetryError as exc:
+        raise InputError(f"{words}: {exc}", code="invalid") from None
+    entry = nuclear_data.get(dosimetry.LIBRARY)
+    endf = sorted(Path(entry.path).glob("*.endf")) if entry is not None else []
+    if not endf:
+        raise InputError(f"{words}: IRDFF-II isn't installed here: `puzzle nuclear-data install "
+                         "irdff-ii --from IRDFF-II_ENDF.zip` (Settings > Solvers > Nuclear "
+                         "data)", code="nuclear_data_missing")  # fmt: skip
+    try:
+        energy, values, law = dosimetry.table(endf[0], reaction).for_filter()
+    except dosimetry.DosimetryError as exc:
+        raise InputError(f"{words}: {exc}", code="invalid") from None
+    ids = [v.id for v in facets.volumes.values() if f.selection in v.groups]
+    if not ids:
+        raise InputError(f"{words}: no body in the geometry is in that selection", code="invalid")
+    if set(ids) & set(void):
+        raise InputError(f"{words}: the rate is tallied in the body's material, and this body "
+                         "is a void: give the foil its material (dilute it to leave the "
+                         "field as it is)", code="invalid")  # fmt: skip
+    return {
+        "label": f"{reaction['label']} in {f.selection}", "reaction": n,
+        "materials": [f"v{i}" for i in ids],
+        "volume_cm3": sum(facets.volumes[i].faceted_volume for i in ids) * 1e6,
+        "energy_eV": energy, "sigma_b": values, "interpolation": law,
+    }  # fmt: skip
+
+
 def _elements(mesh: Mesh) -> tuple[Mesh, dict]:
     """The tally mesh and its elements' ids and centroids (m). OpenMC's unstructured
     tallies take linear tetrahedra only (0.15.3 scored nothing on tet10), so each
@@ -373,6 +413,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     entries = libraries(project, study)
     check_coverage(materials, entries)
     sources = [_source(f, mesh, facets, void) for f in _sources(comp)]
+    dosimetry = [_dosimetry(f, facets, void) for p in comp.physics
+                 if p.type == "radiation_transport" for f in p.features
+                 if f.type == "dosimetry_reaction"]  # fmt: skip
     eigen = step.type == "eigenvalue"
     if not sources and not eigen:
         raise InputError("a fixed-source transport needs a source: add a point or volume "
@@ -397,6 +440,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         "volumes": {str(vid): ("void" if vid in void else f"v{vid}") for vid in given},
         "sources": sources,
         "displacement_eV": DISPLACEMENT_EV,
+        "dosimetry": dosimetry,
         "libraries": [
             {
                 "id": e.id,

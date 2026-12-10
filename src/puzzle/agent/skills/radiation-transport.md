@@ -60,6 +60,15 @@ composition and a density, and the study a library.
   Per-atom element values divide by the straight-sided tet's volume: on a coarse curved
   mesh they read a little high (1.8 % on a 10 mm sphere at 2.5 mm); body averages
   don't. Only tetrahedra: a hexahedral mesh is refused.
+- **Dosimetry** (activation foils): a `dosimetry_reaction` feature on a body, its
+  `reaction` a number from IRDFF-II's list shipped with Puzzle (132 reactions; 69 is
+  Ni-58(n,p); the feature's box names them all). Results, global, a component per
+  reaction and body: `dosimetry_rate` (reactions per target atom per second, the body's
+  average) with `dosimetry_rate_rel_error`, and `dosimetry_cross_section` (the
+  flux-averaged σ, m²: ×1e28 for barns). The rate per target atom doesn't depend on the
+  foil's material, but the body needs one (not a void): dilute it a millionfold to leave
+  the field as it is. IRDFF-II must be installed (`puzzle nuclear-data install irdff-ii
+  --from IRDFF-II_ENDF.zip`, a browser download); its checksum is in the run key.
 - **Library**: `Study.nuclear_data` (`{"library": "fendl-3.2c", "fill": "tendl-2025"}`);
   unset, FENDL-3.2c with a fusion source, ENDF/B-VII.1 otherwise. Every element and
   nuclide is checked against it before the run (`nuclear_data_missing` names what is
@@ -112,6 +121,11 @@ the wall's two halves take the same heat within statistics.
 source: body dpa, helium and hydrogen equal to FENDL-3.2c's own cross sections
 (2562 b NRT at E_d 40 eV, 45.9 mb, 187 mb) to 1e-7; in solid iron the elements' totals
 within 0.4 % of the body's.
+
+`tests/integration/test_openmc_dosimetry.py`: a dilute nickel sphere about a point
+source: Ni-58(n,p) at 14.1 MeV equal to IRDFF-II's 353.1 mb (rate to 3e-8); in a Watt
+fission spectrum Ni-58(n,p) 108.3 mb, Al-27(n,α) 0.705 mb, In-115(n,n')In-115m 186.1 mb,
+each within its statistics of a quadrature of the same table.
 
 `tests/integration/test_openmc_tritium.py`: LA-7310's 6LiD sphere about a 14 MeV
 source (Los Alamos, 1978), tritons in dilute 6LiH and 7LiH samples at five radii

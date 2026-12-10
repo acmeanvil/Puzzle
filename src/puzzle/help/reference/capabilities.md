@@ -226,7 +226,7 @@ Solve steps per job: 1.
 
 | Capability | Written |
 | --- | --- |
-| features | plasma_source, point_source, vacuum_boundary, volume_source |
+| features | dosimetry_reaction, plasma_source, point_source, vacuum_boundary, volume_source |
 | contacts | bonded_conformal, bonded_nonconformal |
 | dimensions | 3d |
 | time schemes | backward_euler |

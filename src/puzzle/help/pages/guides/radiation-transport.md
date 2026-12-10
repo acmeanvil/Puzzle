@@ -120,7 +120,12 @@ neutron, with its standard deviation. In materials with a displacement threshold
 (the material's *Displacement threshold energy*, else its elements': iron, chromium and
 nickel 40 eV, tungsten 90 eV): *Damage rate* in dpa per second (NRT), *Helium
 production* and *Hydrogen production* in appm per second, each also shown per
-full-power year, on each element and as each body's average. A Monte Carlo result
+full-power year, on each element and as each body's average. A *Dosimetry reaction*
+on a body (an activation foil: pick the reaction from IRDFF-II's list, Ni-58(n,p),
+Au-197(n,γ), In-115(n,n′)In-115m and 129 more) gives its *dosimetry rate*, reactions
+per target atom per second, and the flux-averaged cross section; it needs IRDFF-II
+installed, and the foil body a material (dilute it so it leaves the field as it is). A
+Monte Carlo result
 is an estimate: on a fine mesh most elements may be 10 % or more uncertain while a body's
 total is good to a fraction of a percent. Quote totals and errors, and run four times the
 particles to halve an error. With photons followed (the default), the heat they carry is

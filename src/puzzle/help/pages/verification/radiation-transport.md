@@ -3,7 +3,7 @@ title: Radiation transport
 section: verification
 order: 90
 keys: verification:radiation transport
-summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, tritium production in LA-7310's lithium deuteride sphere against measurement, and dpa, helium and hydrogen in iron against the library's cross sections.
+summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, tritium production in LA-7310's lithium deuteride sphere against measurement, dpa, helium and hydrogen in iron against the library's cross sections, and IRDFF-II dosimetry reactions against quadrature.
 adrs: 0112
 ---
 
@@ -21,6 +21,8 @@ statistical error, so each check allows for it as well as a fixed tolerance.
 | The same, 6LiH samples | the same | FENDL-3.2c | E/C 1.0–1.35 inside 201 mm; 1.2–1.8 at 300 mm | 1.161, 1.098, 1.250, 1.237; 1.529 |
 | Thin iron sphere, 14.1 MeV source at its centre: body dpa, helium, hydrogen | S σ R/V from FENDL-3.2c's MT 444, 206+207, 203–205 | FENDL-3.2c | 0.2 % + 4σ | −6.6e-8, each |
 | Solid iron sphere: elements' totals against the body's | its track-length total | FENDL-3.2c | 0.5 % + 4σ | −0.37 %, −0.42 %, −0.42 % |
+| Dilute nickel sphere, 14.1 MeV source: Ni-58(n,p) | IRDFF-II's σ(14.1 MeV), 353.1 mb; S σ R/V | IRDFF-II on FENDL-3.2c | 1e-6; 0.2 % + 4σ | 0; −2.7e-8 |
+| The same, Watt fission spectrum: Ni-58(n,p), Al-27(n,α), In-115(n,n′)In-115m | the spectrum folded with each table (quadrature) | the same | 0.5 % + 4σ | −0.10 %, −0.21 %, −0.04 % |
 | Slab heated by a 14.1 MeV point source: far face's mean temperature | T0 + ∫q x dV/(kA) | FENDL-3.2c | 2 % | +0.20 % (CalculiX) |
 | The same, Code_Aster against CalculiX | one mesh | | 1e-3 of the rise | 7.3e-5 |
 | The same, thermal growth of the far face | α ∫(T − T0) dV / A | | 1e-3 | +3.5e-8 |
@@ -95,6 +97,20 @@ and hydrogen times its atoms, summed, is 0.4 % under the body's track-length tot
 share of track in the sliver between the faceted sphere and its straight-sided tets
 (which hold 1.8 % less volume, so element values per atom on a coarse curved mesh read
 that much high). `tests/integration/test_openmc_damage.py`.
+
+**Dosimetry.** IRDFF-II's reactions are responses, not transported: each σ(E) weights
+the neutron track length in a body (OpenMC's energy-function filter), giving the rate per
+target atom an activation foil measures. Puzzle reads the ENDF file itself (a unit test
+holds it to step 0's openmc.data reading: Ni-58(n,p) 364.0 mb at 14 MeV, 133 points, 7
+steps) and moves the second energy of each step up by one part in 10⁹, since OpenMC
+0.15.3 crashes on a repeated energy. A 10 mm sphere of nickel diluted a millionfold
+around a point source: the flux in it is the source's spectrum and its track length the
+radius. At 14.1 MeV the flux-averaged Ni-58(n,p) cross section is the table's 353.1 mb to
+seven digits, the rate S σ R/V to 3e-8. In a Watt fission spectrum (OpenMC's U-235
+parameters) three reactions with steps in their tables, one to a product state (MF10),
+agree with a quadrature of the same spectrum and table within their statistics: 108.3,
+0.705 and 186.1 mb (for scale, IRDFF-II's own U-235 values are about 108, 0.70 and 190
+mb). `tests/integration/test_openmc_dosimetry.py`.
 
 `tests/integration/test_openmc_benchmarks.py`. `tests/integration/test_openmc.py` checks
 the plumbing: a steel block's heating summed over the mesh equals OpenMC's own total

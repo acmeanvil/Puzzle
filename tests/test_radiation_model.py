@@ -24,7 +24,7 @@ from puzzle.project.graph import _own
 def test_the_physics_and_its_features():
     types = {f.type for f in CATALOG["radiation_transport"]}
     assert types == {"point_source", "volume_source", "plasma_source", "vacuum_boundary",
-                     "reflective_boundary"}  # fmt: skip
+                     "reflective_boundary", "dosimetry_reaction"}  # fmt: skip
     point = spec("radiation_transport", "point_source")
     assert (
         point.entity == "vertex" and spec("radiation_transport", "volume_source").entity == "body"
