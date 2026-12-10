@@ -1,15 +1,17 @@
 ---
 name: cfd
-description: incompressible flow on Code_Saturne and OpenFOAM: inlets, outlets, walls, laminar or RANS, temperature carried by the flow, iterations and convergence
+description: incompressible flow on Code_Saturne, OpenFOAM and MOOSE: inlets, outlets, walls, laminar or RANS, temperature carried by the flow, iterations and convergence
 adr: 0016
 ---
 Read this before setting up or solving a flow: a channel, a duct, a pipe, cooling air
-or water past a heated wall, or a shoot-out of the two CFD solvers.
+or water past a heated wall, or a shoot-out of the CFD solvers.
 
 Puzzle solves steady incompressible flow, laminar or RANS, on Code_Saturne and OpenFOAM,
-and transient flow on Code_Saturne. A temperature can be carried by the flow (forced
-convection: the temperature does not change the flow). Both run in their containers
-(Docker or Podman); `solvers_list` says whether they can run here.
+and transient flow on Code_Saturne. MOOSE (ADR 0111) solves steady laminar flow, with or
+without a temperature, by its finite-volume Navier-Stokes and Newton. A temperature can
+be carried by the flow (forced convection: the temperature does not change the flow).
+All three run in their containers (Docker or Podman); `solvers_list` says whether they
+can run here.
 
 ## Steps
 
@@ -28,7 +30,8 @@ convection: the temperature does not change the flow). Both run in their contain
      `hydraulic_diameter` (m, default 4A/P of the face).
    - `pressure_outlet`: `p` (Pa, default 0). Several outlets must share one pressure on
      Code_Saturne.
-   - `wall` (no slip) and `symmetry`. Boundary faces in no selection are walls.
+   - `wall` (no slip) and `symmetry`. Boundary faces in no selection are walls on
+     Code_Saturne and OpenFOAM; MOOSE refuses them, so select every boundary face.
 4. Turbulence: the physics setting `turbulence_model` is `laminar` (default),
    `k-epsilon` or `k-omega-SST`, with wall functions. They are benchmarked at Re of 1e5;
    at Re_tau near 400 wall functions under-predict friction by about 15 %.
@@ -39,8 +42,8 @@ convection: the temperature does not change the flow). Both run in their contain
 6. The study: `{"command": "create", "kind": "study", "data": {"name": "Flow",
    "component": "<component id>", "solver": "code_saturne", "steps": [{"type":
    "stationary", "physics": ["fluid_flow", "heat_transfer"], "settings": {"iterations":
-   1000}}]}}`. `solver` is `code_saturne` or `openfoam`; `capabilities("openfoam")` lists
-   what each takes.
+   1000}}]}}`. `solver` is `code_saturne`, `openfoam` or `moose`;
+   `capabilities("openfoam")` lists what each takes.
 7. `check_study`, then `submit(command={"command": "run_study", "study": "Flow"})`.
    `run_progress("Flow")` shows the residuals; `result_stats("Flow", "velocity")`,
    `result_value_at` with the study, the field and `x`, `y`, `z` in metres, and
@@ -52,6 +55,9 @@ convection: the temperature does not change the flow). Both run in their contain
 
 ## Settings that matter
 
+- MOOSE solves the steady equations at once by Newton (three or four iterations on the
+  laminar channel), so `iterations` and `pseudo_time_step` do nothing there; the shared
+  `tolerance` is Newton's relative one (1e-8 by default) and `max_iterations` its limit.
 - `iterations` on the step: steady iterations (Code_Saturne default 500, OpenFOAM 2000).
   OpenFOAM stops earlier once each initial residual is below its target (p 1e-6, U 1e-7;
   the step's `tolerance` sets p and U). A run at its limit whose residuals all fell three
@@ -79,6 +85,9 @@ pressure level: a 100 Pa outlet reads 100 Pa there.
 - `mass_flow_inlet` is in the catalog but neither solver writes it yet: use
   `velocity_inlet` with U = m_dot / (rho A).
 - OpenFOAM has no `convection` wall and no transient step yet: use Code_Saturne.
+- MOOSE takes laminar steady flow on a first-order 3D mesh, each velocity inlet a flat
+  face; it refuses turbulence, transient steps, convection walls, 2D models and
+  boundary faces in no selection. Use Code_Saturne or OpenFOAM for those.
 - Selections whose names differ only in punctuation or case are refused on both
   solvers (their boundary names would meet).
 - Imported or transferred fields are refused by both CFD adapters.

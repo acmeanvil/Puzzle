@@ -1,4 +1,4 @@
-"""Laminar flow of air between uniformly heated plates (Code_Saturne, OpenFOAM).
+"""Laminar flow of air between uniformly heated plates (Code_Saturne, OpenFOAM, MOOSE).
 
 Air enters the 10 mm channel at 15 mm/s and 20 C (Re = 10 on the gap); both plates
 add q = 10 W/m^2, the side faces are symmetry planes. Two exact results:
@@ -143,7 +143,7 @@ def _channel(tmp_path, solver):
     return p, study
 
 
-@over("code_saturne", "openfoam")
+@over("code_saturne", "openfoam", "moose")
 def test_heated_channel(tmp_path, solver):
     project, study = _channel(tmp_path, solver)
     run = run_study(project, study.id, tmp_path, tmp_path / "run", timeout_s=3600)
@@ -172,7 +172,8 @@ def test_heated_channel(tmp_path, solver):
     slope = (bulk(0.08) - bulk(0.04)) / 0.04
     print(f"{solver}: bulk dT/dx, 40 to 80 mm: {slope:.4f} K/m (balance {gradient:.4f})")
     # Measured 2026-11-18: -0.496 % (Code_Saturne), -0.498 % (OpenFOAM), as CLAUDE.md's
-    # -0.5 %; the profile 0.02 % on both (it quotes 0.03 %).
+    # -0.5 %; the profile 0.02 % on both (it quotes 0.03 %). MOOSE (2026-12-09, ADR
+    # 0111): -0.498 %, the profile 0.02 %.
     assert slope == pytest.approx(gradient, rel=0.006)
 
     at = np.abs(x - 0.06) < 0.3e-3

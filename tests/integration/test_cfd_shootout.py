@@ -1,4 +1,5 @@
-"""Code_Saturne and OpenFOAM as a shoot-out pair (ADR 0011) on the laminar channel.
+"""Code_Saturne and OpenFOAM as a shoot-out pair (ADR 0011) on the laminar channel, and
+MOOSE against OpenFOAM (ADR 0111).
 
 The benchmark study (benchmarks/channel_flow) lists OpenFOAM as its shoot-out solver:
 both run on one hexahedral mesh and their cell values are compared directly, with the
@@ -17,12 +18,10 @@ from puzzle.shootout import run_shootout
 
 BENCHMARK = Path(__file__).parents[2] / "benchmarks" / "channel_flow"
 
-pytestmark = pytest.mark.skipif(
-    not (available("code_saturne") and available("openfoam")),
-    reason="needs code_saturne and openfoam",
-)
+pytestmark = pytest.mark.skipif(not available("openfoam"), reason="needs openfoam")
 
 
+@pytest.mark.skipif(not available("code_saturne"), reason="needs code_saturne")
 def test_channel_flow_shootout(tmp_path):
     project = load_project(BENCHMARK)
     study = next(s for s in project.of_type(Study) if s.name == "Channel flow")
@@ -33,6 +32,25 @@ def test_channel_flow_shootout(tmp_path):
     assert out.passed
 
 
+@pytest.mark.skipif(not available("moose"), reason="needs moose")
+def test_moose_joins_the_channel_shootout(tmp_path):
+    """MOOSE's finite-volume Navier-Stokes (ADR 0111) against OpenFOAM on the benchmark's
+    one mesh, with the study's own metrics (velocity 1 % L2 and 0.5 % at the peak,
+    pressure 2 % L2), and closer: measured 2026-12-09, velocity L2 0.313 %, peak 0.017 %,
+    pressure L2 0.254 %."""
+    project = load_project(BENCHMARK)
+    study = next(s for s in project.of_type(Study) if s.name == "Channel flow")
+    study.solver = "openfoam"
+    study.shootout.solvers = ["moose"]
+    out = run_shootout(project, study.id, BENCHMARK, tmp_path, timeout_s=3600)
+    print("\n" + out.table())
+    assert set(out.runs) == {"openfoam", "moose"}
+    assert out.passed
+    got = [c.value for c in out.comparisons]
+    assert all(v < limit for v, limit in zip(got, (0.0035, 0.0002, 0.0028), strict=True)), got
+
+
+@pytest.mark.skipif(not available("code_saturne"), reason="needs code_saturne")
 @pytest.mark.parametrize("level", [100.0, -50.0])
 def test_both_solvers_keep_the_outlet_pressure(tmp_path, level):
     """ADR 0090 CS-1: Code_Saturne holds the pressure at a reference outlet face at zero

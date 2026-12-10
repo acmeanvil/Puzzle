@@ -33,7 +33,7 @@ Type `displacement`, on a face selection. Written by CalculiX, Code_Aster, Elmer
 <!-- key: feature:symmetry, feature:solid_mechanics:symmetry -->
 ### Symmetry plane
 
-Type `symmetry`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx.
+Type `symmetry`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE.
 
 <!-- key: feature:antisymmetry, feature:solid_mechanics:antisymmetry -->
 ### Antisymmetry plane
@@ -298,7 +298,7 @@ Type `temperature`, on a face selection. Written by CalculiX, Code_Aster, Code_S
 <!-- key: feature:symmetry, feature:heat_transfer:symmetry -->
 ### Symmetry plane (no heat across it)
 
-Type `symmetry`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx, OpenFOAM.
+Type `symmetry`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx, MOOSE, OpenFOAM.
 
 <!-- key: feature:heat_flux, feature:heat_transfer:heat_flux -->
 ### Heat flux (into the body)
@@ -503,7 +503,7 @@ Type `floquet_port`, on a face selection. Written by Palace.
 <!-- key: feature:velocity_inlet, feature:fluid_flow:velocity_inlet -->
 ### Velocity inlet
 
-Type `velocity_inlet`, on a face selection. Written by Code_Saturne, OpenFOAM.
+Type `velocity_inlet`, on a face selection. Written by Code_Saturne, MOOSE, OpenFOAM.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -512,7 +512,7 @@ Type `velocity_inlet`, on a face selection. Written by Code_Saturne, OpenFOAM.
 <!-- key: feature:pressure_outlet, feature:fluid_flow:pressure_outlet -->
 ### Pressure outlet
 
-Type `pressure_outlet`, on a face selection. Written by Code_Saturne, OpenFOAM.
+Type `pressure_outlet`, on a face selection. Written by Code_Saturne, MOOSE, OpenFOAM.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -521,12 +521,12 @@ Type `pressure_outlet`, on a face selection. Written by Code_Saturne, OpenFOAM.
 <!-- key: feature:wall, feature:fluid_flow:wall -->
 ### Wall (no slip)
 
-Type `wall`, on a face selection. Written by Code_Saturne, OpenFOAM.
+Type `wall`, on a face selection. Written by Code_Saturne, MOOSE, OpenFOAM.
 
 <!-- key: feature:symmetry, feature:fluid_flow:symmetry -->
 ### Symmetry
 
-Type `symmetry`, on a face selection. Written by Code_Saturne, OpenFOAM.
+Type `symmetry`, on a face selection. Written by Code_Saturne, MOOSE, OpenFOAM.
 
 <!-- key: feature:mass_flow_inlet, feature:fluid_flow:mass_flow_inlet -->
 ### Mass flow inlet

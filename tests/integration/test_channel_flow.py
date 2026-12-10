@@ -1,4 +1,5 @@
-"""Laminar channel flow (Code_Saturne, OpenFOAM): Poiseuille profile and pressure gradient."""
+"""Laminar channel flow (Code_Saturne, OpenFOAM, MOOSE): Poiseuille profile and pressure
+gradient."""
 
 import importlib.util
 from pathlib import Path
@@ -21,7 +22,7 @@ def _constants():
     return module
 
 
-@over("code_saturne", "openfoam")
+@over("code_saturne", "openfoam", "moose")
 def test_poiseuille_profile_and_pressure_gradient(tmp_path, solver):
     ch = _constants()
     project = load_project(BENCHMARK)
@@ -51,7 +52,8 @@ def test_poiseuille_profile_and_pressure_gradient(tmp_path, solver):
     u = velocity.at(np.sort(ids)[at])[:, 0]
     exact = 6 * ch.U * y[at] * (ch.H - y[at]) / ch.H**2
     # Measured 2026-11-18 (ADR 0090 package 15), both solvers alike on this mesh: peak
-    # -0.226 %, profile 0.210 % (L2), dp/dx -0.947 %, as CLAUDE.md quotes.
+    # -0.226 %, profile 0.210 % (L2), dp/dx -0.947 %, as CLAUDE.md quotes; MOOSE the same
+    # to the digit (2026-12-09, ADR 0111).
     assert u.max() / ch.U == pytest.approx(1.5, rel=0.003)
     assert np.linalg.norm(u - exact) / np.linalg.norm(exact) < 0.003
 
@@ -65,7 +67,7 @@ def test_poiseuille_profile_and_pressure_gradient(tmp_path, solver):
     assert dpdx == pytest.approx(-12 * mu * ch.U / ch.H**2, rel=0.012)
 
 
-@over("code_saturne", "openfoam")
+@over("code_saturne", "openfoam", "moose")
 def test_hagen_poiseuille_on_hexahedra(tmp_path, solver):
     """Laminar pipe flow on a hexahedral mesh (the butterfly blocks of a cylinder), against
     Hagen–Poiseuille: u = 2 U (1 − r²/R²), dp/dz = −8 μ U / R². Water at 1 mm/s in a
@@ -74,7 +76,8 @@ def test_hagen_poiseuille_on_hexahedra(tmp_path, solver):
     up to 2.1e-5 m apart here, past the old match's 1e-5 of the model, and the solve's
     results could not be read (ADR 0090 OF-2). Five cells across the radius leave about
     2 % of discretisation error, so both are checked within 4 %. Measured 2026-11-17:
-    dp/dz −1.7 % (OpenFOAM), −2.0 % (Code_Saturne); the profile 1.8 % and 1.9 % (L2)."""
+    dp/dz −1.7 % (OpenFOAM), −2.0 % (Code_Saturne); the profile 1.8 % and 1.9 % (L2).
+    MOOSE (2026-12-09, ADR 0111): dp/dz −2.5 %, the profile 2.0 %."""
     pytest.importorskip("OCP")
     from puzzle.materials import add_library_material
     from puzzle.model import (

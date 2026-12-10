@@ -308,7 +308,8 @@ The maintainer accepted the record as written and answered its three open points
      rubbers on MOOSE, not written" below);
    - **MOOSE's other modules** join this record's plan after its step 4, each claimed
      on its benchmark: Navier–Stokes (a third CFD solver beside OpenFOAM and
-     Code_Saturne, laminar first, on the channel benchmarks), fluid–structure
+     Code_Saturne, laminar first, on the channel benchmarks: built, "Navier–Stokes on
+     MOOSE" below), fluid–structure
      interaction, phase field and porous flow (new physics, each its own catalog entry
      and features), level set and XFEM later; MultiApps where one input can't hold
      the coupling.
@@ -1238,5 +1239,59 @@ image pinned in `containers/moose` (MOOSE of 2026-08-15):
 
 So Mooney–Rivlin, Yeoh, Ogden and Arruda–Boyce are refused on MOOSE with the solvers that
 write them named. Their shoot-out is CalculiX against Code_Aster (equal to six digits on
-the stretched and squashed bars) and FEniCSx, each within 0.07 % of the closed form. Revisit if MOOSE gains a Mooney–Rivlin
-material, or NEML2 a power.
+the stretched and squashed bars) and FEniCSx, each within 0.07 % of the closed form.
+Revisit if MOOSE gains a Mooney–Rivlin material, or NEML2 a power.
+
+### Navier–Stokes on MOOSE (2026-12-09)
+
+The first of MOOSE's other modules: steady laminar incompressible flow, with or without
+a temperature carried by it, as a third CFD solver beside Code_Saturne and OpenFOAM,
+with the same features and values (`adapters/moose/flow.py`).
+
+- **The equations.** MOOSE's finite-volume Navier–Stokes through its Physics syntax
+  (`Physics/NavierStokes/Flow`, WCNSFVFlowPhysics, incompressible): Rhie–Chow
+  interpolation, momentum and mass solved together by Newton with MUMPS, upwind
+  advection (its default). The temperature is `FluidHeatTransfer` coupled to that flow,
+  its conductivity and specific heat the material's single values. The finite-element
+  form (INSAD) and the segregated SIMPLE one (`FlowSegregated`) were left: the first
+  gives nodal values where the other CFD solvers give cell values, and Newton converged
+  the laminar channel in three iterations, so SIMPLE's iterations buy nothing yet.
+- **Boundaries.**
+  - A velocity inlet is a fixed velocity U along the face's inward normal (each face
+    turned toward its cell, area-weighted). MOOSE refuses a fixed inlet temperature
+    beside its flux inlet ("an undesirable inlet source term"), and Code_Saturne and
+    OpenFOAM fix both, so the inlet is fixed here too. One vector per inlet, so a
+    curved inlet is refused.
+  - A pressure outlet is `fixed-pressure` at p. A wall is `noslip`, a symmetry plane
+    `symmetry`.
+  - Heat: the inlet's temperature (required, `check_inlet_temperatures`); a wall's
+    temperature or heat flux into the fluid, other walls and symmetry planes adiabatic.
+    Convection walls are refused for now.
+  - Code_Saturne and OpenFOAM make boundary faces in no selection walls; MOOSE has no
+    side set for them, so they are refused (`flow.check_mesh`).
+- **Results** are MOOSE's element variables (`vel_x`.., `pressure`, `T_fluid`) in
+  Exodus, matched to Puzzle's elements by their node-average centres (`layer.match`),
+  stored per cell as `velocity`, `pressure` and `temperature` in Pa, m/s and K.
+- **Refused** until benchmarked: turbulence, transient steps, a mass-flow inlet, 2D
+  models, second-order meshes, the iterative linear solver (a saddle point), and flow
+  beside any physics but heat.
+
+**Measured** (2026-12-09, on the benchmarks the other two pass):
+- `test_channel_flow.py`, the laminar channel: peak −0.226 %, profile 0.210 % (L2),
+  dp/dx −0.947 %, Code_Saturne's figures to the digit (32,000 hexahedra, 95 s with the
+  mesh).
+- The same file's pipe on hexahedra against Hagen–Poiseuille: dp/dz −2.5 %, the profile
+  2.0 %, within the 4 % the others are held to (−1.7 % and −2.0 % there).
+- `test_heated_channel.py`: the bulk gradient −0.498 % from the energy balance, the
+  developed profile 0.02 %, as the other two.
+- `test_cfd_shootout.py` `test_moose_joins_the_channel_shootout`, against OpenFOAM on
+  one mesh: velocity L2 0.313 %, its largest value 0.017 %, pressure L2 0.254 %, held
+  under 0.35 %, 0.02 % and 0.28 %.
+- Claims are one list across physics, so the flow's `symmetry` claims the structural
+  symmetry plane too, which Puzzle makes displacement supports on the global axes before
+  writing (ADR 0081): `test_symmetry_solved.py`'s bar on three planes passes on MOOSE
+  as on the others, its end and side to the digits printed. Planes across no global
+  axis carry axes, which MOOSE refuses.
+
+Next for flow on MOOSE: its k-ε turbulence (`Physics/NavierStokes/Turbulence`) on the
+turbulent channel at Re 1e5, a convection wall, and transients.

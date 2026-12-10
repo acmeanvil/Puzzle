@@ -170,11 +170,58 @@ def _modes(workdir: Path, info: dict, known) -> Results:
                              for mode, (hz, shape) in enumerate(found, start=1)])  # fmt: skip
 
 
+def _cells(path: Path, known) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """A finite-volume solve's cell values (Exodus element variables, block by block):
+    Puzzle's element ids, matched by node-average centre (`flow.centres`, the same
+    average over the same corners), and each variable's last output."""
+    from scipy.io import netcdf_file
+
+    from puzzle.mesh import layer
+
+    if not path.exists():
+        raise FileNotFoundError(f"no {path.name} in {path.parent} (see solver.log)")
+    with netcdf_file(str(path), "r", mmap=False) as f:
+        v = f.variables
+        points = np.column_stack([np.asarray(v[f"coord{a}"][:], float) for a in "xyz"])
+        names = _names(v, "name_elem_var")
+        centres, values = [], {n: [] for n in names}
+        k = 1
+        while f"connect{k}" in v:
+            connect = np.asarray(v[f"connect{k}"][:]) - 1
+            if connect.shape[1] >= 4:  # cells; side sets' faces are not blocks here
+                centres.append(points[connect].mean(axis=1))
+                for i, n in enumerate(names, start=1):
+                    key = f"vals_elem_var{i}eb{k}"
+                    values[n].append(np.asarray(v[key][-1], float) if key in v
+                                     else np.full(len(connect), np.nan))  # fmt: skip
+            k += 1
+    ids = layer.match(np.vstack(centres), known["cell_centres"], known["cell_ids"])
+    order = np.argsort(ids)
+    return ids[order], {n: np.concatenate(x)[order] for n, x in values.items()}
+
+
+def _flow(workdir: Path, known) -> Results:
+    """A steady flow's velocity and pressure per cell (`flow.py`)."""
+    from puzzle.adapters.moose.flow import PRESSURE, TEMPERATURE, VELOCITY
+
+    ids, data = _cells(workdir / "job_out.e", known)
+    velocity = np.column_stack([data[n] for n in VELOCITY])
+    pressure = data[PRESSURE][:, None]
+    fields = {"velocity": Field("velocity", "element", ["x", "y", "z"], ids, velocity),
+              "pressure": Field("pressure", "element", [""], ids, pressure)}  # fmt: skip
+    if TEMPERATURE in data:  # heat in the flow
+        fields["temperature"] = Field("temperature", "element", [""], ids,
+                                      data[TEMPERATURE][:, None])  # fmt: skip
+    return Results("moose", [StepResult(1, "stationary", 1.0, fields=fields)])
+
+
 def read(workdir: Path) -> Results:
     info = json.loads((workdir / "moose.json").read_text(encoding="utf-8"))
     known = np.load(workdir / "nodes.npz")
     if info.get("modes"):
         return _modes(workdir, info, known)
+    if info.get("flow"):
+        return _flow(workdir, known)
     # written in mm and MPa under friction (`inputfile.MM`, `MPA`); forces in N either way
     scale = info.get("scale", {})
     length, stress = float(scale.get("length", 1.0)), float(scale.get("stress", 1.0))

@@ -21,7 +21,7 @@ from puzzle.solve import run_study
 STRESS = 10e6  # Pa, pulling the end
 
 
-@over("calculix", "code_aster", "elmer", "fenicsx")
+@over("calculix", "code_aster", "elmer", "fenicsx", "moose")
 def test_symmetry_planes_hold_a_bar_in_tension(tmp_path, solver):
     pytest.importorskip("OCP")
     step = write_bar_step(tmp_path / "bar.step")

@@ -3,15 +3,16 @@ title: Flow and convection
 section: guide
 order: 97
 keys: physics:fluid_flow
-summary: Set up an incompressible flow on Code_Saturne or OpenFOAM, laminar or turbulent, with a temperature carried by the flow, run it, read it and compare the two solvers.
-adrs: 0012, 0016
+summary: Set up an incompressible flow on Code_Saturne, OpenFOAM or MOOSE, laminar or turbulent, with a temperature carried by the flow, run it, read it and compare the solvers.
+adrs: 0012, 0016, 0111
 ---
 
 Puzzle solves steady incompressible flow, laminar or turbulent (RANS), on Code_Saturne
-and OpenFOAM, and flow that changes in time on Code_Saturne. A temperature can ride on
-the flow: forced convection from heated walls into a fluid whose properties don't
-change with it. Both solvers run in their containers, so Docker or Podman must be
-installed; Settings > Solvers says whether they can run here.
+and OpenFOAM, and flow that changes in time on Code_Saturne. MOOSE solves steady
+laminar flow, with or without a temperature. A temperature can ride on the flow:
+forced convection from heated walls into a fluid whose properties don't change with
+it. The solvers run in their containers, so Docker or Podman must be installed;
+Settings > Solvers says whether they can run here.
 
 ## How to set up a flow
 
@@ -30,13 +31,15 @@ installed; Settings > Solvers says whether they can run here.
      diameter (by default 4A/P of the face).
    - **Pressure outlet**: the pressure p there (0 Pa by default). On Code_Saturne every
      outlet must have the same pressure.
-   - **Wall (no slip)** and **Symmetry**. A boundary face in no selection is a wall.
+   - **Wall (no slip)** and **Symmetry**. A boundary face in no selection is a wall on
+     Code_Saturne and OpenFOAM; MOOSE refuses it, so there give every boundary face a
+     condition.
 5. Choose laminar or turbulent on the physics in Properties: Turbulence model is
    Laminar, k-epsilon or k-omega SST (with wall functions).
 6. For a temperature, add Heat transfer to the same component: a Temperature on the
    inlet (needed) and on walls, a Heat flux into the fluid on a wall, or Convection
    (Code_Saturne only). Other walls are adiabatic.
-7. Model → Studies → New study…: a stationary study on Code_Saturne or OpenFOAM, then
+7. Model → Studies → New study…: a stationary study on Code_Saturne, OpenFOAM or MOOSE, then
    run it with Model → Run → Run study.
 
 ## How to read the result
@@ -71,6 +74,10 @@ channel benchmark agrees to 0.16 %. See [Studies and solvers](help:guides/studie
 - Mass flow inlet is in the list but neither solver writes it yet: use a velocity inlet
   with U = ṁ / (ρ A).
 - OpenFOAM has no convection wall and no transient flow yet: use Code_Saturne.
+- MOOSE solves laminar steady flow on a first-order 3D mesh with flat velocity inlets.
+  Turbulence, flow in time, convection walls, 2D models and unselected boundary faces
+  are refused there. It solves the equations by Newton, so the step's iterations and
+  pseudo time step don't apply; its tolerance is Newton's.
 - Two selections whose names differ only in case or punctuation are refused: the
   solvers' boundary names would meet.
 

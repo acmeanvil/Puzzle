@@ -3,23 +3,26 @@ title: Flow
 section: verification
 order: 70
 keys: verification:cfd
-summary: Laminar, heated and turbulent channel flow, their 2D and axisymmetric forms, and the Code_Saturne and OpenFOAM shoot-out, against Poiseuille, the energy balance, Nu = 8.235 and Dean's correlations.
-adrs: 0011, 0012, 0016, 0048, 0090
+summary: Laminar, heated and turbulent channel flow, their 2D and axisymmetric forms, and the shoot-outs of Code_Saturne, OpenFOAM and MOOSE, against Poiseuille, the energy balance, Nu = 8.235 and Dean's correlations.
+adrs: 0011, 0012, 0016, 0048, 0090, 0111
 ---
 
 Flow is checked on channels, where the answer is known: plane Poiseuille flow, the heat
 balance and developed profile between uniformly heated plates, and Dean's correlations
-for turbulent channels. Every benchmark runs on both CFD solvers, Code_Saturne and
-OpenFOAM, which also run as a shoot-out pair on one mesh. All are steady but the temperature front, a time march on Code_Saturne.
+for turbulent channels. Every benchmark runs on both of the main CFD solvers,
+Code_Saturne and OpenFOAM, which also run as a shoot-out pair on one mesh. MOOSE (ADR
+0111) runs the laminar ones: the channel, the pipe on hexahedra and the heated channel,
+and a shoot-out against OpenFOAM. All are steady but the temperature front, a time march on Code_Saturne.
 
 | Benchmark | Reference | Solvers | Test tolerance | Measured |
 | --- | --- | --- | --- | --- |
-| Laminar channel | plane Poiseuille | Code_Saturne, OpenFOAM | peak 1 %, profile 1 %, dp/dx 2 % | peak −0.23 % and −0.21 %; dp/dx −0.95 % |
+| Laminar channel | plane Poiseuille | Code_Saturne, OpenFOAM, MOOSE | peak 1 %, profile 1 %, dp/dx 2 % | peak −0.23 % and −0.21 %; dp/dx −0.95 %; MOOSE peak −0.23 %, dp/dx −0.95 % |
 | Laminar shoot-out | each other, one mesh | Code_Saturne and OpenFOAM | velocity L2 1 %, peak 0.5 %, pressure L2 2 % | 0.16 %, 0.05 %, 0.13 % |
-| Heated channel | energy balance; Nu = 8.235 | Code_Saturne, OpenFOAM | 1 %; 2 % of the profile | −0.5 %; 0.03 % and 0.02 % |
+| Laminar shoot-out | each other, one mesh | MOOSE and OpenFOAM | 0.35 %, 0.02 %, 0.28 % | 0.31 %, 0.017 %, 0.25 % |
+| Heated channel | energy balance; Nu = 8.235 | Code_Saturne, OpenFOAM, MOOSE | 1 %; 2 % of the profile | −0.5 %; 0.03 % and 0.02 %; MOOSE −0.5 %, 0.02 % |
 | Turbulent channel, Re 1e5 | Dean (1978) | Code_Saturne, OpenFOAM; k-ε and k-ω SST | dp/dx 10 %, Uc/U 3 % | −3.2 % to −8.2 %; −0.3 % to −2.6 % |
 | Turbulent viscosity, Re 1e5 | the log law's mean, κ u_τ δ / 6 | Code_Saturne, OpenFOAM; k-ε and k-ω SST | 30 % | −9.8 % to +22.7 % |
-| Laminar pipe on hexahedra | Hagen–Poiseuille | Code_Saturne, OpenFOAM | dp/dz 4 %, profile 4 % | −2.0 %, −1.7 %; 1.9 %, 1.8 % |
+| Laminar pipe on hexahedra | Hagen–Poiseuille | Code_Saturne, OpenFOAM, MOOSE | dp/dz 4 %, profile 4 % | −2.0 %, −1.7 %, −2.5 %; 1.9 %, 1.8 %, 2.0 % |
 | Outlet pressure level | the outlet's 100 and −50 Pa | Code_Saturne, OpenFOAM | 1 mPa | exact |
 | Turbulent heated plates, Re 2e4 | energy balance | OpenFOAM, Code_Saturne; k-ε and k-ω SST | 1 % | −0.07 %, −0.06 %; +0.10 %, −0.07 % |
 | 2D plane Poiseuille | plane Poiseuille | OpenFOAM, Code_Saturne | as 3D | peak −0.10 %, −0.21 % |
@@ -58,7 +61,9 @@ README, ADR 0016):
 | dp/dx, 50 to 80 mm | −0.1191 Pa/m (−0.95 %) | | −0.1202 Pa/m |
 
 The repo records OpenFOAM's peak velocity only; its profile and gradient pass the same
-tolerances.
+tolerances. MOOSE's finite-volume Navier–Stokes, solved by Newton in three iterations,
+gives Code_Saturne's figures to the digit: peak −0.226 %, profile 0.210 %, dp/dx
+−0.947 % (2026-12-09).
 
 `test_hagen_poiseuille_on_hexahedra` (ADR 0090 OF-2): water at 1 mm/s in a 10 mm bore,
 50 mm long, on the butterfly hexahedra of a cylinder (1 mm cells), against
@@ -67,7 +72,7 @@ Hagen–Poiseuille, $u = 2U(1 - r^2/R^2)$ and $dp/dz = -8 \mu U / R^2$, each wit
 centres stood up to 2.1e-5 m from the node averages Puzzle matched them to, and the
 results could not be read; Puzzle now computes the centres as OpenFOAM does (to 8e-14 m).
 Measured 2026-11-17: dp/dz −1.7 % (OpenFOAM), −2.0 % (Code_Saturne); the profile 1.8 %
-and 1.9 % (L2).
+and 1.9 % (L2). MOOSE (2026-12-09): dp/dz −2.5 %, the profile 2.0 %.
 
 ## Shoot-out
 
@@ -78,6 +83,11 @@ pressure relative L2 within 2 %.
 `tests/integration/test_cfd_shootout.py` `test_channel_flow_shootout` checks both runs
 share one mesh and every metric passes; it needs both solvers and is skipped otherwise.
 ADR 0016 records velocity L2 0.16 %, peak 0.05 %, pressure L2 0.13 %.
+
+`test_moose_joins_the_channel_shootout` (ADR 0111) runs MOOSE against OpenFOAM on the
+same mesh by the same metrics, and holds them just above what was measured on
+2026-12-09: velocity L2 0.313 % (under 0.35 %), its largest value 0.017 % (0.02 %),
+pressure L2 0.254 % (0.28 %).
 
 `test_both_solvers_keep_the_outlet_pressure` (ADR 0090 CS-1): the laminar channel in
 2D with its outlet at 100 Pa, then −50 Pa; the outlet column's mean pressure must be
@@ -106,7 +116,10 @@ the profile at 60 mm to 2 % of its wall-to-centre range. Near the inlet heat con
 back out through the fixed-temperature inlet (the Péclet number is about 7), and near
 the outlet's zero-gradient condition the balance does not hold, so those are left out.
 ADR 0016 records the bulk gradient 109.5 K/m (Code_Saturne) and 109.53 K/m (OpenFOAM)
-against 110.08 K/m (−0.5 %), and the profile error 0.03 % and 0.02 %.
+against 110.08 K/m (−0.5 %), and the profile error 0.03 % and 0.02 %. MOOSE runs it
+without the pseudo time step, by Newton (2026-12-09): 109.53 K/m (−0.498 %), the profile
+0.02 %. Its inlet is a fixed velocity along the inlet's normal beside the fixed
+temperature, as on the others: MOOSE refuses a fixed temperature beside its flux inlet.
 
 ## Turbulent channel
 
@@ -149,8 +162,7 @@ SST +22.7 %.
 Air at 30 m/s between plates h = 10 mm apart, 100 mm long (Re = 2e4), both walls
 adding q = 1000 W/m², a 2D planar region on 0.5 mm quadrilaterals ($y^+$ ≈ 30 at the
 first cell), k-ε and k-ω SST with wall functions, 2000 iterations. Whatever the
-profiles, the bulk temperature rises at $2 q / (
-ho c_p U h)$.
+profiles, the bulk temperature rises at $2 q / (\rho c_p U h)$.
 `tests/integration/test_turbulent_heated_channel.py`
 `test_turbulent_heated_plates_balance_energy` takes the bulk over 20 mm bands of cells
 about x = 40 and 80 mm (each cell weighted by u times its area) and holds the slope
@@ -162,15 +174,10 @@ balance:
 | k-ε | 0.9993 | 1.0010 |
 | k-ω SST | 0.9994 | 0.9993 |
 
-OpenFOAM's temperature is a passive scalar with diffusivity $
-u/Pr + 
-u_t/Pr_t$, and
-under wall functions $
-u_t$ is not zero on the wall face; with the wall gradient set to
+OpenFOAM's temperature is a passive scalar with diffusivity $\nu/Pr + \nu_t/Pr_t$, and
+under wall functions $\nu_t$ is not zero on the wall face; with the wall gradient set to
 $q/k$ the same case gave 1.56 (k-ε) and 1.47 (SST) times the balance, so the gradient is
-now $q / (k + 
-ho c_p 
-u_t / Pr_t)$ face by face (`exprMixed`).
+now $q / (k + \rho c_p \nu_t / Pr_t)$ face by face (`exprMixed`).
 
 ## 2D and axisymmetric flow
 

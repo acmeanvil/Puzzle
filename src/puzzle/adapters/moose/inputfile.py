@@ -39,6 +39,7 @@ from puzzle.adapters.common import (
     thermal_tables,
     time_settings,
 )
+from puzzle.adapters.moose import flow
 from puzzle.mesh.med import safe_names, write_med
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Amplitude, Component, Material, Project, Study
@@ -48,7 +49,8 @@ BODY = frozenset({"gravity", "acceleration", "rotation"})  # test_body_loads.py
 SOLID = frozenset({"fixed", "displacement", "force", "pressure"}) | BODY
 HEAT = frozenset({"temperature", "heat_flux", "convection"})
 ELECTRIC = frozenset({"electric_potential", "ground"})
-FEATURES = SOLID | HEAT | ELECTRIC
+FLOW = flow.FEATURES  # Navier-Stokes (flow.py)
+FEATURES = SOLID | HEAT | ELECTRIC | FLOW
 AMPLITUDES = frozenset({"force", "pressure"})  # in structural transients: test_dynamics.py
 # Physics MOOSE solves together, and the couplings joining each pair, one of which it needs
 # (ADR 0111 step 4)
@@ -62,7 +64,8 @@ ELASTIC_TABLES = ("youngs_modulus", "poissons_ratio")
 OTHER_RUBBERS = {"mooney_rivlin": "CalculiX, Code_Aster and FEniCSx",
                  "yeoh": "CalculiX and FEniCSx (Code_Aster with C30 = 0)",
                  "ogden": "CalculiX", "arruda_boyce": "CalculiX and FEniCSx"}  # fmt: skip
-OWN = {"solid_mechanics": SOLID, "heat_transfer": HEAT, "electric_currents": ELECTRIC}
+OWN = {"solid_mechanics": SOLID, "heat_transfer": HEAT, "electric_currents": ELECTRIC,
+       "fluid_flow": FLOW}  # fmt: skip
 SECOND = {"tet10", "hex20", "hex27", "wedge15", "pyramid13", "tri6", "quad8", "quad9"}
 SCHEMES = {"backward_euler": "implicit-euler", "bdf2": "bdf2", "crank_nicolson": "crank-nicolson"}
 STRESS = ("xx", "yy", "zz", "xy", "yz", "xz")
@@ -214,7 +217,10 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     if unknown:
         raise InputError(f"MOOSE doesn't solve {', '.join(sorted(unknown))} yet",
                          code="unsupported")  # fmt: skip
-    if len(solved) > 1:  # each physics joined to the heat by its coupling
+    if "fluid_flow" in solved and not solved <= {"fluid_flow", "heat_transfer"}:
+        raise InputError("MOOSE solves flow alone or with heat carried in it so far",
+                         code="unsupported")  # fmt: skip
+    if len(solved) > 1 and "fluid_flow" not in solved:  # joined to the heat by a coupling
         for other in solved - {"heat_transfer"}:
             joins = PAIRS.get(frozenset({other, "heat_transfer"}), ())
             if "heat_transfer" not in solved or not set(joins) & set(comp.couplings):
@@ -272,6 +278,10 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     bodies = list(dict.fromkeys(a.selection for a in comp.materials))
     for b, sel in enumerate(bodies):
         body[[row[int(n)] for n in mesh.groups[sel].node_ids]] = b
+    fluid = "fluid_flow" in solved
+    cells = {}
+    if fluid:
+        cells["cell_ids"], cells["cell_centres"] = flow.centres(mesh)
     np.savez(
         workdir / "nodes.npz",
         ids=mesh.node_ids,
@@ -282,10 +292,15 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
             f"contact_c{i}": np.asarray(mesh.groups[c.source].node_ids)
             for i, c in enumerate(touching, start=1)
         },
+        **cells,  # a flow's cells, matched by centre (`output._cells`)
     )  # each contact's source nodes
 
     inp = Input()
     inp["Mesh"].block("file", type="FileMeshGenerator", file="mesh.msh")
+    if fluid:
+        flow.write(inp, project, comp, step, mesh, names, heat="heat_transfer" in solved)
+        _executioner(inp["Executioner"], step, True, settings=_settings(study, step, []))
+        return _finish(inp, study, workdir, step, solved, processes, flow=True)
     if length != 1.0:
         inp["Mesh"].block("scaled", type="TransformGenerator", input="file", transform="SCALE",
                           vector_value=f"'{length} {length} {length}'")  # fmt: skip
@@ -336,9 +351,25 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                      balanced=friction and len(solved) > 1, increments=increments,
                      absolute=floor, newmark=dynamic,
                      settings=_settings(study, step, touching))  # fmt: skip
-    inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
     if len(solved) > 1 and not modes:  # each physics' residual, for the Solution panel
         inp["Debug"].set(show_var_residual_norms=True)
+    return _finish(inp, study, workdir, step, solved, processes, modes=modes, info={
+        "stepped": increments > 1,
+        # the structural transient's first, tiny step (`_executioner`), dropped
+        "kick": KICK * time_settings(step)[0] if dynamic else 0.0,
+        "scale": {"length": length, "stress": stress},
+        # each contact's multipliers, read back on its source's nodes
+        "contacts": [{"name": f"c{i}",
+                      "friction": float(c.friction or 0.0) if c.type == "frictional" else 0.0,
+                      "source": names[c.source]}
+                     for i, c in enumerate(touching, start=1)]})  # fmt: skip
+
+
+def _finish(inp: Input, study, workdir: Path, step, solved, processes: int, modes: int = 0,
+            info: dict | None = None, **more) -> Path:  # fmt: skip
+    """The outputs, the pass-through, `job.i`, `run.sh` and `moose.json` (what the reader
+    needs: `info` and `more` over the physics, step and modes)."""
+    inp["Outputs"].set(exodus=True, csv=True, print_linear_residuals=False)
     text = inp.text()
     expert = study.expert_settings.get("moose", {})
     if expert:  # ADR 0023: placed in the input, or refused; never dropped
@@ -354,20 +385,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
              for k in range(modes)] if modes else [exe])  # fmt: skip
     run += [f"mpiexec -n {processes} {r}" if processes > 1 else r for r in runs]
     (workdir / "run.sh").write_text("\n".join(run) + "\n", encoding="utf-8", newline="\n")
-    (workdir / "moose.json").write_text(
-        json.dumps({"physics": sorted(solved), "step": step.type,
-                    "stepped": increments > 1, "modes": modes,
-                    # the structural transient's first, tiny step (`_executioner`), dropped
-                    "kick": KICK * time_settings(step)[0] if dynamic else 0.0,
-                    "scale": {"length": length, "stress": stress},
-                    # each contact's multipliers, read back on its source's nodes
-                    "contacts": [{"name": f"c{i}",
-                                  "friction": float(c.friction or 0.0)
-                                  if c.type == "frictional" else 0.0,
-                                  "source": names[c.source]}
-                                 for i, c in enumerate(touching, start=1)]}),
-        encoding="utf-8",
-    )  # fmt: skip
+    record = {"physics": sorted(solved), "step": step.type, "modes": modes, **(info or {}),
+              **more}  # fmt: skip
+    (workdir / "moose.json").write_text(json.dumps(record), encoding="utf-8")
     return workdir / "run.sh"
 
 
