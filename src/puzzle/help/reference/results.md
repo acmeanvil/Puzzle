@@ -132,6 +132,16 @@ Field `pressure`, a pressure.
 
 Field `pore_pressure`, a pressure.
 
+<!-- key: result:phase -->
+### Phase (order parameter or concentration)
+
+Field `phase`.
+
+<!-- key: result:chemical_potential -->
+### Chemical potential
+
+Field `chemical_potential`.
+
 <!-- key: result:electric_potential -->
 ### Electric potential
 

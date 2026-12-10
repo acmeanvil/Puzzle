@@ -248,6 +248,8 @@ ANALYSES = {  # (physics, step type) -> how the builder names the analysis
     ("electric_currents", "stationary"): "Electric currents (DC)",
     ("porous_flow", "stationary"): "Steady porous flow",
     ("porous_flow", "transient"): "Transient porous flow",
+    # ADR 0111: its constants are the physics', so a phase field needs no property
+    ("phase_field", "transient"): "Phase field",
 }
 
 

@@ -110,6 +110,8 @@ NEEDS = {
     # ADR 0111: a porous flow's pressure is set somewhere (a flux alone leaves its level
     # free in a steady flow)
     "porous_flow": [("a pore pressure", ("pore_pressure",), "pore_pressure", ("stationary",))],
+    # ADR 0111: a phase field that starts at 0 everywhere stays there
+    "phase_field": [("an initial phase", ("initial_phase", "phase_value"), "initial_phase", ())],
     # ADR 0111: eigenmodes need no source; a sweep or a pulse needs a port that is
     # excited (counted by `_present`, since a port with excited = 0 drives nothing)
     "electromagnetic_waves": [

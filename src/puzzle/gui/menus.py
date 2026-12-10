@@ -603,7 +603,7 @@ def add_physics(window, comp: Component, kind: str):
 
     value = {"type": kind, "features": []}
     if kind in PHYSICS_DEFAULTS:  # its settings shown, to be changed (porous flow's fluid)
-        value["settings"] = {k: {"value": v, "unit": u}
+        value["settings"] = {k: {"value": v, "unit": u} if u is not None else v
                              for k, (v, u) in PHYSICS_DEFAULTS[kind].items()}  # fmt: skip
     if kind == "custom_pde":  # it needs its equation: asked in one form (GUI-30)
         equation = ask_custom_equation(window)

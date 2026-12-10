@@ -391,6 +391,15 @@ CATALOG: dict[str, list[FeatureSpec]] = {
 # flow's fluid (water at 20 °C) and the pore pressure it starts from (ADR 0111).
 PHYSICS_DEFAULTS = {
     "porous_flow": {
+    # ADR 0111: a phase field (MOOSE's phase_field module): an order parameter (Allen-Cahn)
+    # or a concentration (Cahn-Hilliard) between 0 and 1, its starting value per body
+    # (with a random spread `noise` about it) and held on faces; a face left alone passes
+    # nothing (zero gradient, no flux).
+    "phase_field": [
+        FeatureSpec("initial_phase", "Initial phase", entity="body",
+                    values={"phi": (0.0, "dimensionless"), "noise": (0.0, "dimensionless")}),
+        FeatureSpec("phase_value", "Fixed phase", values={"phi": (0.0, "dimensionless")}),
+    ],  # fmt: skip
         "fluid_viscosity": (1.002e-3, "Pa*s"),
         "fluid_bulk_modulus": (2.2e9, "Pa"),
         "initial_pressure": (0.0, "Pa"),
@@ -400,6 +409,18 @@ PHYSICS_DEFAULTS = {
 # A Floquet port's polarization (ADR 0111) by its stored number: Palace's name and words.
 POLARIZATIONS = {
     1: ("TE", "TE (s): E parallel to the port's face"),
+    # ADR 0111: the phase field's model and its interface in measurable terms: width
+    # (about the 10-90 % width), energy per area, and how fast it moves (Allen-Cahn: the
+    # interface mobility, v = m sigma H) or how fast the phases' content diffuses
+    # (Cahn-Hilliard); `moose/phasefield.py` makes W, kappa and L or M of them. A unit of
+    # None: a plain value (a choice).
+    "phase_field": {
+        "phase_model": ("allen_cahn", None),
+        "interface_width": (1e-6, "m"),
+        "interface_energy": (1.0, "J/m^2"),
+        "interface_mobility": (1e-12, "m^4/(J*s)"),
+        "diffusivity": (1e-12, "m^2/s"),
+    },
     2: ("TM", "TM (p): H parallel to the port's face"),
     3: ("RHC", "Right-hand circular"),
     4: ("LHC", "Left-hand circular"),
@@ -457,6 +478,9 @@ OUTPUTS = {
     "radiation_transport": [
         "nuclear_heating",
         "neutron_flux",
+    # ADR 0111: the phase at the nodes, Cahn-Hilliard's chemical potential, and the
+    # whole model's free energy and phase content (the integral of the phase)
+    "phase_field": ["phase", "chemical_potential", "free_energy", "phase_content"],
         "k_eff",
         "tritium_production",
         "body_tritium_production",

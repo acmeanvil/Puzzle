@@ -61,6 +61,7 @@ FROM_TYPE = "From its bolt type"
 SETTINGS = {
     "time_scheme": ("backward_euler", "crank_nicolson", "bdf2", "theta"),
     "turbulence_model": ("laminar", "k-epsilon", "k-omega-SST"),
+    "phase_model": ("allen_cahn", "cahn_hilliard"),  # ADR 0111: a phase field's equation
     "spacing": ("linear", "log"),  # a harmonic sweep's frequencies (ADR 0041)
     "method": ("direct", "modal"),  # dynamics: the whole system, or over modes
     # an electromagnetic pulse's shape in time (ADR 0111 step 5, Palace)

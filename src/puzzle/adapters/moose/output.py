@@ -265,11 +265,48 @@ def _fsi(workdir: Path, info: dict, known) -> Results:
     return Results("moose", steps)
 
 
+def _phase(workdir: Path, info: dict, known) -> Results:
+    """A phase field (`phasefield.py`): the phase and Cahn–Hilliard's chemical potential
+    at the nodes, and the free energy and phase content (postprocessors, `job_out.csv`,
+    matched by time) as global fields, a step per output time."""
+    import csv
+
+    from puzzle.adapters.moose.phasefield import GLOBALS, MU, PHASE
+
+    times, data, ids = _exodus(workdir / "job_out.e", known, 1.0)
+    table: dict[float, dict[str, float]] = {}
+    path = workdir / "job_out.csv"
+    if path.exists():
+        with path.open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                table[float(row["time"])] = {k: float(v) for k, v in row.items() if v}
+    steps = []
+    for k, t in enumerate(times):
+        if k == 0 and len(times) > 1:  # the initial state
+            continue
+        fields: dict[str, Field] = {}
+        if PHASE in data:
+            fields["phase"] = Field("phase", "node", [""], ids, data[PHASE][k][:, None])
+        if MU in data:
+            fields["chemical_potential"] = Field("chemical_potential", "node", [""], ids,
+                                                 data[MU][k][:, None])  # fmt: skip
+        row = next((r for at, r in table.items() if abs(at - t) <= 1e-9 * max(1.0, abs(t))),
+                   None)  # fmt: skip
+        for key, column in GLOBALS.items():
+            if row is not None and column in row:
+                fields[key] = Field(key, "global", [""], np.array([0]),
+                                    np.array([[row[column]]]))  # fmt: skip
+        steps.append(StepResult(1, "transient", float(t), fields=fields))
+    return Results("moose", steps)
+
+
 def read(workdir: Path) -> Results:
     info = json.loads((workdir / "moose.json").read_text(encoding="utf-8"))
     known = np.load(workdir / "nodes.npz")
     if info.get("modes"):
         return _modes(workdir, info, known)
+    if info.get("phase_field"):
+        return _phase(workdir, info, known)
     if info.get("fsi"):
         return _fsi(workdir, info, known)
     if info.get("flow"):

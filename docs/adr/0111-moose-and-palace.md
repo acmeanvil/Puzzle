@@ -1444,3 +1444,41 @@ period 0.231 s), within 0.60 % of the static shortening over 0.3 s at 1 ms with 
 (held to 0.7 %, 461 s); the start-up of plane Poiseuille flow against its series within
 0.27 % of the steady peak at 0.1, 0.3 and 1 s (held to 0.3 %, 207 s). `test_fsi_model.py`
 checks the input and the refusals.
+
+### Phase field on MOOSE (2026-12-10)
+
+A physics `phase_field` (MOOSE's phase_field module, `adapters/moose/phasefield.py`):
+one phase variable between 0 and 1 with the double-well free energy W φ²(1 − φ)² +
+κ/2 |∇φ|², evolved in transient steps by Allen–Cahn (an order parameter, not conserved:
+`AllenCahn` + `ACInterface`) or Cahn–Hilliard (a concentration, conserved, split into φ
+and μ: `SplitCHParsed`, `SplitCHWRes`, `CoupledTimeDerivative`).
+
+- **Set up by the interface, not the coefficients.** The physics' settings
+  (`catalog.PHYSICS_DEFAULTS`) are the interface's width δ (the tanh profile
+  ½(1 + tanh(2x/δ)), about its 10–90 % width), its energy σ, and Allen–Cahn's interface
+  mobility m (v = m σ H) or Cahn–Hilliard's diffusivity D; the writer makes
+  W = 12σ/δ, κ = 3σδ/2, L = 2m/(3δ), M = D/(2W). Each has a unit of its own, so
+  switching the model never leaves a mobility in the wrong one; experts reach the
+  coefficients through the pass-through.
+- **Starting states per body.** `initial_phase` (φ, and a seeded uniform `noise` about
+  it: `RandomIC`) on bodies, `phase_value` (φ held) on faces; faces left alone pass
+  nothing. Feature values are quantities, so an expression for the start is not
+  offered; bodies are the way to shape it.
+- **Results:** `phase` and `chemical_potential` at the nodes, the global `free_energy`
+  (`TotalFreeEnergy` integrated) and `phase_content` (∫φ dV) from `job_out.csv` by time.
+- **Newton's floor.** In SI a millimetre model's residuals are about 1e-13, under the
+  1e-12 floor `_executioner` wrote everywhere, which would have taken the first iterate:
+  its least floor is now an argument, and the phase field's is 1e-13 of the model's
+  volume per step. Cahn–Hilliard's two equations (J and m³/s) take MOOSE's automatic
+  scaling, and no line search (PETSc's stopped at DIVERGED_LOCAL_MIN).
+- **Refused** for now: steady steps, Crank–Nicolson, other physics beside it (no
+  phase-field fracture or coupled elasticity yet), two initial phases on one body,
+  several order parameters (grain growth with many grains), 2D models.
+
+**Measured** (2026-12-10, `test_phase_field.py`, δ = 50 µm, σ = 1 J/m², a quarter
+cylinder of 0.5 mm in a slab one element thick, tetrahedra of δ/6, five minutes for
+both): Allen–Cahn's dR²/dt within 0.89 % of −2mσ, its free energy within 0.14 % of σ
+times the area (held to 1 % and 0.2 %; on hexahedra 2.3 % at δ/4 and 0.49 % at δ/8, the
+mesh's error as h²); Cahn–Hilliard's equilibrium potential within 0.45 % of σ/R
+(Gibbs–Thomson, the radius from the content less the matrix's μ/2W), uniform to 0.12 %,
+the content to 6e-14 (held to 0.5 %, 0.15 % and 1e-12).

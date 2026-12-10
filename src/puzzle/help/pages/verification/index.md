@@ -47,6 +47,8 @@ passes; until then the adapter refuses it.
   standards' worked examples.
 - [Flow](help:verification/cfd): laminar, heated and turbulent channels on Code_Saturne
   and OpenFOAM.
+- [Phase field](help:verification/phase-field): Allen–Cahn and Cahn–Hilliard against
+  curvature-driven motion and the Gibbs–Thomson potential (MOOSE).
 - [Frames and design codes](help:verification/frames-and-design): frame analysis,
   P-Delta, member checks, seismic design, and AISC, ADM and stainless examples.
 - [Meshing, convergence and studies](help:verification/meshing-and-studies): mesh

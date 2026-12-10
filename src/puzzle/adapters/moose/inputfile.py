@@ -39,7 +39,7 @@ from puzzle.adapters.common import (
     thermal_tables,
     time_settings,
 )
-from puzzle.adapters.moose import flow, fsi, porous
+from puzzle.adapters.moose import flow, fsi, phasefield, porous
 from puzzle.mesh.med import safe_names, write_med
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Amplitude, Component, Material, Project, Study
@@ -51,7 +51,8 @@ HEAT = frozenset({"temperature", "heat_flux", "convection"})
 ELECTRIC = frozenset({"electric_potential", "ground"})
 FLOW = flow.FEATURES  # Navier-Stokes (flow.py)
 POROUS = porous.FEATURES  # Darcy flow in a porous medium (porous.py)
-FEATURES = SOLID | HEAT | ELECTRIC | FLOW | POROUS
+PHASE = phasefield.FEATURES  # a phase field (phasefield.py)
+FEATURES = SOLID | HEAT | ELECTRIC | FLOW | POROUS | PHASE
 AMPLITUDES = frozenset({"force", "pressure"})  # in structural transients: test_dynamics.py
 # Physics MOOSE solves together, and the couplings joining each pair, one of which it needs
 # (ADR 0111 step 4)
@@ -68,7 +69,7 @@ OTHER_RUBBERS = {"mooney_rivlin": "CalculiX, Code_Aster and FEniCSx",
                  "yeoh": "CalculiX and FEniCSx (Code_Aster with C30 = 0)",
                  "ogden": "CalculiX", "arruda_boyce": "CalculiX and FEniCSx"}  # fmt: skip
 OWN = {"solid_mechanics": SOLID, "heat_transfer": HEAT, "electric_currents": ELECTRIC,
-       "fluid_flow": FLOW, "porous_flow": POROUS}  # fmt: skip
+       "fluid_flow": FLOW, "porous_flow": POROUS, "phase_field": PHASE}  # fmt: skip
 SECOND = {"tet10", "hex20", "hex27", "wedge15", "pyramid13", "tri6", "quad8", "quad9"}
 SCHEMES = {"backward_euler": "implicit-euler", "bdf2": "bdf2", "crank_nicolson": "crank-nicolson"}
 STRESS = ("xx", "yy", "zz", "xy", "yz", "xz")
@@ -229,6 +230,8 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         raise InputError("MOOSE solves flow alone, with heat carried in it, or with the "
                          "structure through the fluid–structure interaction coupling",
                          code="unsupported")  # fmt: skip
+    if "phase_field" in solved and solved != {"phase_field"}:
+        raise InputError("MOOSE solves a phase field alone so far", code="unsupported")
     poro = "porous_flow" in solved and len(solved) > 1
     if poro and (solved != {"porous_flow", "solid_mechanics"}
                  or POROELASTIC not in comp.couplings):  # fmt: skip
@@ -345,6 +348,17 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         if not flow.write(inp, project, comp, step, mesh, names, heat="heat_transfer" in solved):
             _executioner(inp["Executioner"], step, True, settings=_settings(study, step, []))
         return _finish(inp, study, workdir, step, solved, processes, flow=True)
+    if "phase_field" in solved:
+        info = phasefield.write(inp, comp, step, [f for f in features if f.type in PHASE],
+                                names, _order(mesh))  # fmt: skip
+        hilliard = info["phase_field"] == "cahn_hilliard"
+        volume = float(np.prod(np.ptp(mesh.coords, axis=0)))  # the floor's scale
+        # Cahn-Hilliard's two equations are in J and m³/s: MOOSE's scaling balances them
+        # (`balanced`), or Newton's relative test sees only the first
+        _executioner(inp["Executioner"], step, True, balanced=hilliard,
+                     absolute=phasefield.floor(volume, time_settings(step)[0]), least=0.0,
+                     settings=_settings(study, step, []))  # fmt: skip
+        return _finish(inp, study, workdir, step, solved, processes, info=info)
     if "porous_flow" in solved:
         porous.write(inp, project, comp, step, [f for f in features if f.type in POROUS],
                      names, _order(mesh), mechanical=poro)  # fmt: skip
@@ -466,7 +480,7 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
                  friction: bool = False, balanced: bool = False,
                  increments: int = 1, absolute: float | None = None,
                  newmark: bool = False, settings: dict | None = None,
-                 linear: bool = False) -> None:  # fmt: skip
+                 linear: bool = False, least: float = 1e-12) -> None:  # fmt: skip
     """Steady, or Transient (`newmark`: a structure's own Newmark steps it, through the
     Dynamic action's aux kernels, so no time scheme is written). Contact: Newton
     without a line search, which fights the complementarity's kinks. Friction: MOOSE's
@@ -477,7 +491,9 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     scaling and converged in 17 with it. `settings`: the study's, as `_settings` gives
     them (only those set), over these defaults. `linear`: one linear solve per step, no
     Newton test (poroelasticity: newtons and m³/s in one residual, whose relative test
-    stalled at round-off once the consolidation slowed, and no one floor fits both)."""
+    stalled at round-off once the consolidation slowed, and no one floor fits both).
+    `least`: the absolute floor's least value (a phase field's residuals in SI are far
+    below the default 1e-12: `phasefield.floor`)."""
     settings = settings or {}
     if linear and {"nl_rel_tol", "nl_max_its"} & set(settings):
         raise InputError("MOOSE solves poroelasticity linearly, one solve per step: a "
@@ -515,7 +531,7 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
                  "petsc_options_value": "'lu mumps'"}  # fmt: skip
     ex.set(solve_type="LINEAR" if linear else "NEWTON", **petsc,
            nl_rel_tol=settings.get("nl_rel_tol", 1e-8),
-           nl_abs_tol=max(1e-12, absolute or 0.0), l_tol=settings.get("l_tol", 1e-10),
+           nl_abs_tol=max(least, absolute or 0.0), l_tol=settings.get("l_tol", 1e-10),
            nl_max_its=settings.get("nl_max_its", 50 if nonlinear else 10))  # fmt: skip
     if contact or nonlinear:
         # contact's kinks; and under large deflection PETSc's backtracking cut each Newton

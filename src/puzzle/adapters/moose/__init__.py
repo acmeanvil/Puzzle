@@ -18,6 +18,7 @@ finite-volume Physics (`test_channel_flow.py`, `test_heated_channel.py`,
 `test_cfd_shootout.py`), and k-epsilon with wall functions by SIMPLE
 (`test_turbulent_channel.py`). Flow in time and fluid-structure interaction by
 MOOSE's finite-element Navier-Stokes on a moving mesh (`fsi.py`, `test_fsi.py`).
+A phase field, Allen-Cahn or Cahn-Hilliard (`phasefield.py`, `test_phase_field.py`).
 
 It runs from Puzzle's thin image over the official one (`containers/moose`, pinned by
 digest: the login shell its entrypoint gives is what puts MOOSE on the path), or a
@@ -56,6 +57,9 @@ class MooseAdapter(SolverAdapter):
             "fluid_flow": frozenset({"stationary", "transient"}),
             # Darcy flow (porous.py): tests/integration/test_porous_flow.py
             "porous_flow": frozenset({"stationary", "transient"}),
+            # a phase field (phasefield.py): Allen-Cahn's shrinking cylinder and a
+            # Cahn-Hilliard droplet's Gibbs-Thomson potential, test_phase_field.py
+            "phase_field": frozenset({"transient"}),
         },
         features=inputfile.FEATURES,
         amplitude_features=inputfile.AMPLITUDES,

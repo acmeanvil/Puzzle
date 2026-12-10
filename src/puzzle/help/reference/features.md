@@ -651,3 +651,25 @@ Type `fluid_flux`, on a face selection. Written by MOOSE.
 | Value | Default | Unit |
 | --- | --- | --- |
 | `q` | 0.0 | m/s |
+
+<!-- key: physics:phase_field -->
+## Phase field
+
+<!-- key: feature:initial_phase, feature:phase_field:initial_phase -->
+### Initial phase
+
+Type `initial_phase`, on a body selection. Written by MOOSE.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `phi` | 0.0 | dimensionless |
+| `noise` | 0.0 | dimensionless |
+
+<!-- key: feature:phase_value, feature:phase_field:phase_value -->
+### Fixed phase
+
+Type `phase_value`, on a face selection. Written by MOOSE.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `phi` | 0.0 | dimensionless |

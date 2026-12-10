@@ -82,6 +82,10 @@ SCALARS = {
     "temperature": ("Temperature", "temperature"),
     "pressure": ("Pressure", "pressure"),
     "pore_pressure": ("Pore pressure", "pressure"),  # ADR 0111: porous flow
+    # ADR 0111: a phase field's order parameter or concentration (0 to 1), and
+    # Cahn-Hilliard's chemical potential (J/m³, the free energy's change per content)
+    "phase": ("Phase (order parameter or concentration)", None),
+    "chemical_potential": ("Chemical potential", None),
     "electric_potential": ("Electric potential", None),
     # ADR 0056: on contacts' source (slave) faces only.
     "contact_pressure": ("Contact pressure", "pressure"),
