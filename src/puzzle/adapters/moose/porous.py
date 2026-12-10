@@ -42,19 +42,38 @@ def settings(physics) -> dict[str, float]:
     return out
 
 
-def write(inp, project, comp, step, features, names: dict[str, str], order: str) -> None:
+def write(
+    inp, project, comp, step, features, names: dict[str, str], order: str, mechanical: bool = False
+) -> None:
     """The pore pressure, its action, the fluid, each body's porous medium and the
-    boundaries into `inp` (the executioner is the caller's)."""
+    boundaries into `inp` (the executioner is the caller's). `mechanical`: Biot's
+    coupling with the structure (the `poroelasticity` coupling): the action's
+    HydroMechanical form adds the skeleton's stress divergence, the -alpha p on it and
+    alpha d(eps_v)/dt in the fluid's storage; the skeleton's materials are the caller's
+    (`inputfile._poro_solid`)."""
     physics = next(p for p in comp.physics if p.type == "porous_flow")
     fluid = settings(physics)
     transient = step.type == "transient"
     inp["GlobalParams"].set(PorousFlowDictator="dictator")
     inp["Variables"].block(PRESSURE, order=order, family="LAGRANGE",
                            initial_condition=fluid["initial_pressure"])  # fmt: skip
+    action = {"coupling_type": "Hydro"}
+    if mechanical:  # one Biot coefficient: the action's effective stress takes one number
+        alphas = {float(project.get(a.material, Material).properties["biot_coefficient"].to_si())
+                  if "biot_coefficient" in project.get(a.material, Material).properties else 1.0
+                  for a in comp.materials}  # fmt: skip
+        if len(alphas) > 1:
+            raise InputError("MOOSE's poroelasticity takes one Biot coefficient for every "
+                             "body: give them the same", code="unsupported")  # fmt: skip
+        action = {"coupling_type": "HydroMechanical",
+                  "displacements": "'disp_x disp_y disp_z'",
+                  "biot_coefficient": alphas.pop() if alphas else 1.0,
+                  # its stresses are constant per element; Puzzle's are projected
+                  # (`inputfile._poro_solid`) under the same names
+                  "add_stress_aux": False}  # fmt: skip
     inp["PorousFlowBasicTHM"].set(
-        porepressure=PRESSURE, coupling_type="Hydro", gravity=GRAVITY, fp="fluid",
-        multiply_by_density=False,
-        simulation_type="transient" if transient else "steady")  # fmt: skip
+        porepressure=PRESSURE, gravity=GRAVITY, fp="fluid", multiply_by_density=False,
+        simulation_type="transient" if transient else "steady", **action)  # fmt: skip
     inp["FluidProperties"].block("fluid", type="SimpleFluidProperties",
                                  viscosity=fluid["fluid_viscosity"],
                                  bulk_modulus=fluid["fluid_bulk_modulus"],

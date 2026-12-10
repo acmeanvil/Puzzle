@@ -8,8 +8,9 @@ porous body (soil, rock, a filter, concrete) by Darcy's law.
 
 Puzzle solves one fluid in a porous medium on MOOSE (ADR 0111, its PorousFlow module):
 the pore pressure p above hydrostatic (gravity is left out), steady or transient, with
-the Darcy velocity -(k/mu) grad p as a result. The skeleton does not move in this
-physics; consolidation (the skeleton deforming with the pressure) is a coupling to come.
+the Darcy velocity -(k/mu) grad p as a result. Alone, the skeleton does not move; with
+`solid_mechanics` beside it and the `poroelasticity` coupling it does (Biot:
+consolidation, below).
 MOOSE runs in its container; `solvers_list` says whether it can run here.
 
 ## Steps
@@ -36,6 +37,31 @@ MOOSE runs in its container; `solvers_list` says whether it can run here.
    vector, constant per element). The Darcy velocity is the flux per total area; the
    speed in the pores is that over the porosity.
 
+## Consolidation (poroelasticity)
+
+A wet soil or rock loaded: the water takes the load first, then drains while the
+skeleton settles.
+
+1. Add `solid_mechanics` with its supports and loads (`fixed`, `displacement`, `force`,
+   `pressure`) and set `{"op": "set", "path": "couplings", "value":
+   ["poroelasticity"]}` on the component, in the same batch.
+2. The material also needs `youngs_modulus` and `poissons_ratio` (the drained skeleton);
+   `biot_coefficient` must be the same for every body. No `density` (it is
+   quasi-static).
+3. A `transient` step is consolidation; a `stationary` one the long-term, drained
+   answer (p from the flow alone, the skeleton under the whole load).
+4. Results add `displacement` and `stress`: the effective stress sigma' (tension
+   positive); the total stress is sigma' - alpha p.
+5. A load put on suddenly is carried by the water at first: p0 = q m / (S + m) with m
+   the confined compressibility 1/(K + 4G/3) and S the storativity. It then drains at
+   c = (k/mu) / (S + m): choose `time_step` so a few steps fall within L²/(100 c).
+
+MOOSE solves it linearly, one solve per step, so `tolerance` and `max_iterations` are
+refused there. Small strain and linear elastic only; no gravity or other body loads, no
+contacts, no reaction forces yet. Verified against Terzaghi
+(`tests/integration/test_consolidation.py`): pressure and settlement within 0.4 % at the
+start, 0.03 % later.
+
 ## Units and checks
 
 - The pressure diffuses at c = k M / mu with 1/M = phi/K_f + (alpha - phi)(1 - alpha)/K:
@@ -48,6 +74,7 @@ MOOSE runs in its container; `solvers_list` says whether it can run here.
 ## Mistakes
 
 - Hydraulic conductivity (m/s) typed as permeability (m²): out by about 1e7 for water.
-- Porous flow beside other physics in one component: refused for now (one physics per
-  MOOSE study here; consolidation will be a coupling).
+- Porous flow beside physics other than the structure, or beside the structure without
+  the `poroelasticity` coupling: refused.
+- Reading `stress` as the total stress: it is the effective one.
 - Other solvers: only MOOSE claims `porous_flow`.

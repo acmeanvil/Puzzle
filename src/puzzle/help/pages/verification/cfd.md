@@ -3,7 +3,7 @@ title: Flow
 section: verification
 order: 70
 keys: verification:cfd
-summary: Laminar, heated and turbulent channel flow, their 2D and axisymmetric forms, the shoot-outs of Code_Saturne, OpenFOAM and MOOSE, and Darcy flow in a porous column, against Poiseuille, the energy balance, Nu = 8.235, Dean's correlations and diffusion series.
+summary: Laminar, heated and turbulent channel flow, their 2D and axisymmetric forms, the shoot-outs of Code_Saturne, OpenFOAM and MOOSE, Darcy flow in a porous column and its consolidation, against Poiseuille, the energy balance, Nu = 8.235, Dean's correlations, diffusion series and Terzaghi.
 adrs: 0011, 0012, 0016, 0048, 0090, 0111
 ---
 
@@ -33,6 +33,8 @@ and a shoot-out against OpenFOAM, and the turbulent channel with k-ε. All are s
 | Porous column, steady | p linear, Darcy's law | MOOSE | 1e-6 of p0; velocity 1e-6 | 7.4e-10 Pa; nine digits |
 | Porous column, inflow | p(0) = q μ L / k | MOOSE | 1e-6 | exact |
 | Porous column, drained | the diffusion series | MOOSE | 0.3 % of p0 | 0.272 % at 5 ms to 0.053 % at 20 ms |
+| Consolidation, drained | u = q m L | MOOSE | 1e-6 | nine digits |
+| Terzaghi consolidation | Terzaghi (Verruijt 2013) | MOOSE | p 0.4 % of q, settlement 0.4 %, total stress 0.12 % | 0.33 %, −0.31 %, 0.099 % at 2 s |
 
 The methods are described in [Flow](help:theory/cfd); setting up a flow study is in
 [Analyses](help:guides/analyses). A test whose solver isn't installed is skipped, not
@@ -258,12 +260,33 @@ medium of permeability 1e-12 m² and porosity 0.2, 20 mm hexahedra.
   Backward Euler at 0.1 ms. Measured (2026-12-09): 0.272 %, 0.130 %, 0.075 % and
   0.053 % of p0 at 5, 10, 15 and 20 ms; the test holds 0.3 %.
 
+## Consolidation
+
+`tests/integration/test_consolidation.py` (MOOSE, the poroelasticity coupling): the same
+column made a soil (E 10 MPa, ν 0.25, Biot coefficient 1), on rollers along its sides and
+far end, all impermeable, loaded by q = 100 kPa on its near end, which drains. With
+$m = 1/(K + 4G/3)$ the confined compressibility and $S = \phi/K_f$ the storativity, the
+water first takes $p_0 = q m/(S + m)$, then drains at $c = (k/\mu)/(S + m)$, about
+0.012 m²/s, by the same series as the drained column, while the end settles from
+$u_0 = q m L S/(S + m)$ to $q m L$ by Terzaghi's degree of consolidation
+$U = 1 - \frac{8}{\pi^2} \sum_n \frac{1}{(2n+1)^2} e^{-(2n+1)^2 \pi^2 c t / 4L^2}$.
+
+- `test_a_drained_soil_settles_by_its_load`: steady, p = 0 and the settlement q m L.
+  Measured: nine digits.
+- `test_terzaghi_consolidation`: 0.05 s steps to 40 s. Measured (2026-12-09): the
+  pressure within 0.33 % of q at 2 s and 0.03 % at 40 s, the settlement −0.31 % at 2 s
+  and −0.025 % at 40 s, and the total stress σ′ − p within 0.099 % of −q five elements
+  in from the drain (at the drain an element's stress holds its mean pressure: 3.6 % off
+  at 2 s). The test holds 0.4 %, 0.4 % and 0.12 %.
+
 ## Sources
 
 - A. Ogata and R. B. Banks, *A Solution of the Differential Equation of Longitudinal
   Dispersion in Porous Media*, U.S. Geological Survey Professional Paper 411-A, 1961.
 - R. K. Shah and A. L. London, *Laminar Flow Forced Convection in Ducts*, Academic
   Press, 1978: plane Poiseuille flow, Nu = 8.235 between plates with uniform heat flux.
+- A. Verruijt, *Theory and Problems of Poroelasticity*, Delft University of Technology,
+  2013, section 2.2: Terzaghi's problem.
 - R. B. Dean, "Reynolds number dependence of skin friction and other bulk flow
   variables in two-dimensional rectangular duct flow", *Journal of Fluids Engineering*
   100 (1978) 215-223.

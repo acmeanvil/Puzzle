@@ -275,6 +275,7 @@ def _bar(root: Path, order: int, shape: str = "tetrahedra") -> Place:
                        f(type="wall", selection="Bar/Walls")],
         "custom_pde": [f(type="dirichlet", selection="Bar/Root",
                          values={"value": q(1.0, "dimensionless")})],
+        "porous_flow": [f(type="pore_pressure", selection="Bar/Tip", values={"p": q(0, "Pa")})],
     }  # fmt: skip
     return Place(p, comp, meshed,
                  added={"body": "Bar/Body", "face": "Bar/Side", "edge": "Bar/TipEdge",
@@ -868,6 +869,7 @@ COUPLED = {  # coupling -> the physics of its base case, and the one it couples 
     "joule_heating": ("electric_currents", "heat_transfer"),
     "non_isothermal_flow": ("fluid_flow", "heat_transfer"),
     "electromagnetic_force": ("magnetic_fields", "solid_mechanics"),
+    "poroelasticity": ("solid_mechanics", "porous_flow"),
 }
 
 
@@ -1060,6 +1062,12 @@ def run_cell(world: World, c: Cell) -> Outcome:
                     extra.features = [Feature(type="temperature", selection="Bar/Root",
                                               values={"T": q(300, "K")})]  # fmt: skip
                 comp.physics.append(extra)
+            if second == "porous_flow":  # the steel made a porous medium
+                from puzzle.model.schema import Material
+
+                for m in p.of_type(Material):
+                    m.properties["permeability"] = q(1e-12, "m^2")
+                    m.properties["porosity"] = q(0.2, "dimensionless")
 
         def coupled(p, comp, s):
             pair(p, comp, s)

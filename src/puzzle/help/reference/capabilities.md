@@ -170,7 +170,7 @@ Solve steps per job: 1.
 | --- | --- |
 | features | acceleration, convection, displacement, electric_potential, fixed, fluid_flux, force, gravity, ground, heat_flux, pore_pressure, pressure, pressure_outlet, rotation, symmetry, temperature, velocity_inlet, wall |
 | contacts | bonded_conformal, frictional, frictionless |
-| couplings | joule_heating, temperature_dependent_elasticity, thermal_expansion |
+| couplings | joule_heating, poroelasticity, temperature_dependent_elasticity, thermal_expansion |
 | dimensions | 3d |
 | time schemes | backward_euler, bdf2, crank_nicolson |
 | material models | hyperelasticity, plasticity |

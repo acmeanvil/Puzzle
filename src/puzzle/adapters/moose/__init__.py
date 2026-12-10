@@ -63,9 +63,15 @@ class MooseAdapter(SolverAdapter):
         # step 4: heat and structure in one solve, alpha (T - T_ref) as an eigenstrain;
         # E(T) and nu(T) from the tables (tests/integration/test_moose.py
         # test_a_hot_bar_softens_as_its_table_says)
+        # poroelasticity: Biot consolidation, tests/integration/test_consolidation.py
         couplings=frozenset(
-            {"thermal_expansion", "temperature_dependent_elasticity", "joule_heating"}
-        ),
+            {
+                "thermal_expansion",
+                "temperature_dependent_elasticity",
+                "joule_heating",
+                "poroelasticity",
+            }
+        ),  # fmt: skip
         time_schemes=frozenset(inputfile.SCHEMES),
         # step 6: Neo-Hookean (Mooney-Rivlin refused), tests/integration/test_hyperelasticity.py;
         # von Mises plasticity, one hardening curve, tests/integration/test_plasticity.py

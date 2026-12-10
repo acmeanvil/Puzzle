@@ -1363,3 +1363,39 @@ impermeable), stationary or transient, on MOOSE alone (`adapters/moose/porous.py
 water, 20 mm hexahedra): steady and linear to 7.4e-10 Pa of 100 kPa, the Darcy velocity
 to nine digits; an inflow's pressure q μ L / k exact; a drained column within 0.272 %
 of the series at 5 ms, 0.053 % at 20 ms (backward Euler, dt 0.1 ms), held to 0.3 %.
+
+### Consolidation on MOOSE: the poroelasticity coupling (2026-12-09)
+
+A coupling `poroelasticity` (`schema.COUPLED_PHYSICS`: porous flow drives the
+structure), claimed by MOOSE alone: Biot's equations, the pore pressure pushing on the
+skeleton (σ = σ′ − α p I) and the skeleton's volumetric strain rate feeding the fluid's
+storage (α ε̇_v).
+
+- **PorousFlow's action carries the structure.** `PorousFlowBasicTHM` with
+  `coupling_type = HydroMechanical` adds the stress divergence, the effective-stress
+  coupling and the strain term in the storage itself (`DumpObjectsProblem` on MOOSE's
+  `terzaghi_basicthm.i`), so MOOSE's SolidMechanics action, which would add a second
+  stress divergence, is not written: `inputfile._poro_solid` writes the strain,
+  elasticity and stress materials, Puzzle's first-order stress projections (the action's
+  constant ones off: `add_stress_aux = false`) and the shared supports and loads
+  (`_structural_bcs`, split out of `_solid`). The action takes one Biot coefficient, so
+  bodies with different ones are refused.
+- **Linear solves.** The residual mixes newtons and m³/s; Newton's relative test stalled
+  at round-off once the consolidation slowed (|R0| falling each step), and a floor sized
+  to the stiffness would have skipped the pressure. The problem is linear, so it is
+  written `solve_type = LINEAR`, one solve per step; `tolerance` and `max_iterations`
+  are refused there.
+- **No density.** A transient step beside porous flow is consolidation, quasi-static:
+  `registry.needs` drops density for the structure under this coupling.
+- **Stress** is the effective stress, tension positive.
+- **Refused** for now: body loads (the fluid has no gravity either), contacts, material
+  models, large deflection, modal and other steps; no reaction forces (the action's
+  kernels take no `save_in`).
+
+**Measured** (2026-12-09, `test_consolidation.py`: the porous column made a soil, E 10
+MPa, ν 0.25, α 1, loaded by 100 kPa on its draining end, backward Euler at 0.05 s to 40
+s, six minutes): steady, the settlement q m L to nine digits; in time, against
+Terzaghi's series (Verruijt 2013, 2.2), the pressure within 0.33 % of q at 2 s and 0.03
+% at 40 s, the settlement −0.31 % and −0.025 %, the total stress σ′ − p within 0.099 % of
+−q away from the drain (an element's stress there holds its mean pressure: 3.6 % at 2
+s). Held to 0.4 %, 0.4 % and 0.12 %.

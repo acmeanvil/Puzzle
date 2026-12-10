@@ -1448,7 +1448,7 @@ class Physics(BaseModel):
 
 Coupling = Literal[
     "thermal_expansion", "temperature_dependent_elasticity", "joule_heating",
-    "electromagnetic_force", "non_isothermal_flow",
+    "electromagnetic_force", "non_isothermal_flow", "poroelasticity",
 ]  # fmt: skip
 # The two physics each coupling joins: a coupling is refused on a component without both
 COUPLED_PHYSICS = {
@@ -1459,6 +1459,8 @@ COUPLED_PHYSICS = {
     "joule_heating": ("electric_currents", "heat_transfer"),
     "electromagnetic_force": ("magnetic_fields", "solid_mechanics"),
     "non_isothermal_flow": ("fluid_flow", "heat_transfer"),
+    # Biot: the pore pressure on the skeleton, its straining on the fluid (ADR 0111)
+    "poroelasticity": ("porous_flow", "solid_mechanics"),
 }
 
 

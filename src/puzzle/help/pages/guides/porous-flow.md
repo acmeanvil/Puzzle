@@ -3,14 +3,14 @@ title: Porous flow
 section: guide
 order: 98
 keys: physics:porous_flow
-summary: Seepage and groundwater on MOOSE: Darcy flow through a porous body, held pressures and inflows, steady or draining in time.
+summary: Seepage and groundwater on MOOSE: Darcy flow through a porous body, held pressures and inflows, steady or draining in time, and the consolidation of a loaded soil.
 adrs: 0111
 ---
 
 Porous flow is a fluid moving slowly through a porous body (soil, rock, concrete, a
 filter) by Darcy's law. Puzzle solves it on MOOSE's PorousFlow module: the pore pressure
-above hydrostatic, steady or in time, and the Darcy velocity from it. The skeleton does
-not move in this physics.
+above hydrostatic, steady or in time, and the Darcy velocity from it. Alone, the skeleton
+does not move; coupled to solid mechanics, the soil consolidates (below).
 
 ## Setting it up
 
@@ -41,10 +41,31 @@ $\phi$ the porosity, $\alpha$ the Biot coefficient and $K$ the skeleton's draine
 modulus. A sudden change spreads at the diffusivity $c = k M / \mu$, so a time step of
 about $L^2 / (100\,c)$ follows a front across a length $L$.
 
+<!-- key: coupling:poroelasticity -->
+## Consolidation
+
+When a wet soil or rock is loaded, the water takes the load first and then drains while
+the skeleton settles. To solve it:
+
+1. Add **Solid mechanics** to the same component, with its supports and loads.
+2. Tick **Poroelasticity** in Model → Physics and loads → Couplings….
+3. Give the material a Young's modulus and Poisson's ratio (the drained skeleton's).
+   Every body takes the same Biot coefficient. No density is needed: consolidation is
+   slow, so there is no inertia.
+4. A transient step follows the consolidation; a steady one gives the long-term, drained
+   answer.
+
+The results add the displacement and the **effective** stress σ′ (tension positive):
+the total stress is σ′ − α p. Under a load q put on at once, the water first carries
+$p_0 = q m / (S + m)$, with $m = 1/(K + 4G/3)$ the confined compressibility and $S$ the
+storativity. It then drains at the consolidation coefficient $c = (k/\mu)/(S + m)$.
+
 ## Limits
 
-- MOOSE only, and porous flow alone in its component for now: consolidation (the
-  skeleton deforming with the pressure) is a coupling still to come.
+- MOOSE only. Porous flow is solved alone or with the structure through the
+  poroelasticity coupling.
+- Consolidation is small strain and linear elastic, without gravity or body loads,
+  contacts or reaction forces so far; MOOSE solves it linearly, one solve a step.
 - Gravity is left out: the pressure is the part above hydrostatic.
 - One fluid, fully saturated.
 

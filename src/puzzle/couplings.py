@@ -24,6 +24,8 @@ TEXT = {
     "joule_heating": "The current heats the conductor it flows through (σ |∇V|²)",
     "electromagnetic_force": "The magnetic field's Lorentz force loads the structure",
     "non_isothermal_flow": "The flow carries heat, and the temperature changes the flow",
+    "poroelasticity": "The pore pressure pushes on the skeleton, and the skeleton's "
+    "squeezing drives the fluid (Biot): consolidation, the settlement of a wet soil",
 }
 # The field that passes from the first physics to the second: a coupling wire's colour.
 CARRIES = {
@@ -32,6 +34,7 @@ CARRIES = {
     "joule_heating": "joule_heat",
     "electromagnetic_force": "lorentz_force_density",
     "non_isothermal_flow": "velocity",
+    "poroelasticity": "pore_pressure",
 }
 
 

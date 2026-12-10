@@ -60,6 +60,8 @@ PAIRS = {frozenset({"solid_mechanics", "heat_transfer"}):
          frozenset({"electric_currents", "heat_transfer"}): ("joule_heating",)}  # fmt: skip
 # Young's modulus and Poisson's ratio from the material's temperature tables
 SOFTENING = "temperature_dependent_elasticity"
+# Biot's coupling of porous flow and the structure (`porous.write(mechanical=True)`)
+POROELASTIC = "poroelasticity"
 ELASTIC_TABLES = ("youngs_modulus", "poissons_ratio")
 # The solvers that write the rubbers MOOSE can't (`neo_hookean`'s refusal)
 OTHER_RUBBERS = {"mooney_rivlin": "CalculiX, Code_Aster and FEniCSx",
@@ -221,9 +223,14 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     if "fluid_flow" in solved and not solved <= {"fluid_flow", "heat_transfer"}:
         raise InputError("MOOSE solves flow alone or with heat carried in it so far",
                          code="unsupported")  # fmt: skip
-    if "porous_flow" in solved and solved != {"porous_flow"}:
-        raise InputError("MOOSE solves porous flow alone so far", code="unsupported")
-    if len(solved) > 1 and "fluid_flow" not in solved:  # joined to the heat by a coupling
+    poro = "porous_flow" in solved and len(solved) > 1
+    if poro and (solved != {"porous_flow", "solid_mechanics"}
+                 or POROELASTIC not in comp.couplings):  # fmt: skip
+        raise InputError("MOOSE solves porous flow alone, or with the structure through the "
+                         "poroelasticity coupling, so far", code="unsupported")  # fmt: skip
+    if (
+        len(solved) > 1 and "fluid_flow" not in solved and not poro
+    ):  # joined to the heat by a coupling
         for other in solved - {"heat_transfer"}:
             joins = PAIRS.get(frozenset({other, "heat_transfer"}), ())
             if "heat_transfer" not in solved or not set(joins) & set(comp.couplings):
@@ -305,8 +312,13 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
             _executioner(inp["Executioner"], step, True, settings=_settings(study, step, []))
         return _finish(inp, study, workdir, step, solved, processes, flow=True)
     if "porous_flow" in solved:
-        porous.write(inp, project, comp, step, features, names, _order(mesh))
-        _executioner(inp["Executioner"], step, False, settings=_settings(study, step, []))
+        porous.write(inp, project, comp, step, [f for f in features if f.type in POROUS],
+                     names, _order(mesh), mechanical=poro)  # fmt: skip
+        if poro:
+            _poro_solid(inp, project, comp, step, [f for f in features if f.type in SOLID],
+                        mesh, names, _order(mesh))  # fmt: skip
+        _executioner(inp["Executioner"], step, False, settings=_settings(study, step, []),
+                     linear=poro)  # fmt: skip
         return _finish(inp, study, workdir, step, solved, processes, porous=True)
     if length != 1.0:
         inp["Mesh"].block("scaled", type="TransformGenerator", input="file", transform="SCALE",
@@ -419,7 +431,8 @@ def load_increments(project, comp, step, solved) -> int:
 def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
                  friction: bool = False, balanced: bool = False,
                  increments: int = 1, absolute: float | None = None,
-                 newmark: bool = False, settings: dict | None = None) -> None:  # fmt: skip
+                 newmark: bool = False, settings: dict | None = None,
+                 linear: bool = False) -> None:  # fmt: skip
     """Steady, or Transient (`newmark`: a structure's own Newmark steps it, through the
     Dynamic action's aux kernels, so no time scheme is written). Contact: Newton
     without a line search, which fights the complementarity's kinks. Friction: MOOSE's
@@ -428,8 +441,14 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     `balanced`: friction beside heat, its equations in mW and the structure's in N; the
     stack expanding against friction chattered 50 iterations without MOOSE's automatic
     scaling and converged in 17 with it. `settings`: the study's, as `_settings` gives
-    them (only those set), over these defaults."""
+    them (only those set), over these defaults. `linear`: one linear solve per step, no
+    Newton test (poroelasticity: newtons and m³/s in one residual, whose relative test
+    stalled at round-off once the consolidation slowed, and no one floor fits both)."""
     settings = settings or {}
+    if linear and {"nl_rel_tol", "nl_max_its"} & set(settings):
+        raise InputError("MOOSE solves poroelasticity linearly, one solve per step: a "
+                         "tolerance or iteration limit would do nothing there",
+                         code="unsupported")  # fmt: skip
     transient = step.type == "transient"
     stepped = increments > 1 and not transient
     ex.set(type="Transient" if transient or friction or stepped else "Steady")
@@ -460,7 +479,7 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     else:
         petsc = {"petsc_options_iname": "'-pc_type -pc_factor_mat_solver_type'",
                  "petsc_options_value": "'lu mumps'"}  # fmt: skip
-    ex.set(solve_type="NEWTON", **petsc,
+    ex.set(solve_type="LINEAR" if linear else "NEWTON", **petsc,
            nl_rel_tol=settings.get("nl_rel_tol", 1e-8),
            nl_abs_tol=max(1e-12, absolute or 0.0), l_tol=settings.get("l_tol", 1e-10),
            nl_max_its=settings.get("nl_max_its", 50 if nonlinear else 10))  # fmt: skip
@@ -866,6 +885,26 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
     if plastic:
         _accumulated(inp, [names[a.selection] for a, m in assigned
                            if m.models.plasticity is not None], order, ad)  # fmt: skip
+    _structural_bcs(inp, project, comp, features, mesh, names, length, stress, ramped, large)
+    _body_loads(inp, project, comp, [f for f in features if f.type in BODY], names, length,
+                stress, ramped)  # fmt: skip
+    return large
+
+
+def _structural_bcs(
+    inp: Input,
+    project,
+    comp,
+    features,
+    mesh,
+    names,
+    length: float = 1.0,
+    stress: float = 1.0,
+    ramped: bool = False,
+    large: bool = False,
+) -> None:
+    """Supports, prescribed displacements, forces and pressures (`_solid`, `_poro_solid`)."""
+    axes = ("x", "y", "z")
     hold = {"preset": False} if _held_by_residual(project, comp) else {}
     bcs = inp["BCs"]
     for k, f in enumerate(features, start=1):
@@ -901,8 +940,6 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
                 elif value:
                     bcs.block(f"bc{k}_{a}", type="NeumannBC", variable=f"disp_{a}",
                               boundary=where, value=value / area * stress)  # fmt: skip
-    _body_loads(inp, project, comp, [f for f in features if f.type in BODY], names, length,
-                stress, ramped)  # fmt: skip
     pressures = [(k, f) for k, f in enumerate(features, start=1) if f.type == "pressure"]
     if pressures:  # the Pressure action: one BC per displacement, against the outward normal
         bcs.section("Pressure")
@@ -914,7 +951,54 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
                       factor=f.values["p"].to_si() * stress, use_displaced_mesh=large,
                       **ramp)  # fmt: skip
         bcs.close()
-    return large
+
+
+def _poro_solid(inp: Input, project, comp, step, features, mesh, names, order) -> None:
+    """The skeleton beside porous flow (the `poroelasticity` coupling): small strain,
+    linear elastic, its stress the effective one (sigma' = sigma + alpha p I, tension
+    positive). PorousFlow's action adds the stress divergence and the coupling terms
+    itself (`porous.write`), so MOOSE's SolidMechanics action, which adds its own, is not
+    written; its stresses are projected here per element, as `_solid`'s, for the reader's
+    average (`output._averaged`). No reactions: the action's kernels take no save_in."""
+    if step.type not in ("stationary", "transient"):
+        raise InputError(f"MOOSE's poroelasticity is static or transient (consolidation), "
+                         f"not {step.type}", code="unsupported")  # fmt: skip
+    if step.settings.get("geometric_nonlinearity"):
+        raise InputError("MOOSE's poroelasticity is small strain so far", code="unsupported")
+    loads = [f.type for f in features if f.type in BODY]
+    if loads:
+        raise InputError(f"MOOSE's poroelasticity doesn't take {', '.join(sorted(set(loads)))} "
+                         "yet (its fluid has no gravity either: the pressure is above "
+                         "hydrostatic)", code="unsupported")  # fmt: skip
+    if _touching(comp):
+        raise InputError("MOOSE's poroelasticity doesn't take contacts yet", code="unsupported")
+    axes = ("x", "y", "z")
+    inp["GlobalParams"].set(displacements="'disp_x disp_y disp_z'")
+    for a in axes:
+        inp["Variables"].block(f"disp_{a}", order=order, family="LAGRANGE")
+    materials = inp["Materials"]
+    for i, a in enumerate(comp.materials, start=1):
+        m = project.get(a.material, Material)
+        if m.models.used():
+            raise InputError(f"material '{m.name}': MOOSE's poroelasticity is linear elastic "
+                             "so far", code="unsupported")  # fmt: skip
+        e, nu = _need(m, _properties(m), "youngs_modulus", "poissons_ratio")
+        where = names[a.selection]
+        materials.block(f"elasticity{i}", type="ComputeIsotropicElasticityTensor",
+                        block=where, youngs_modulus=e, poissons_ratio=nu)  # fmt: skip
+        materials.block(f"strain{i}", type="ComputeSmallStrain", block=where)
+        materials.block(f"stress{i}", type="ComputeLinearElasticStress", block=where)
+    outputs = [f"stress_{c}" for c in STRESS]
+    for c in STRESS:
+        index = {"x": 0, "y": 1, "z": 2}
+        inp["AuxVariables"].block(f"stress_{c}", order=order, family="MONOMIAL")
+        inp["AuxKernels"].block(f"stress_{c}", type="RankTwoAux", variable=f"stress_{c}",
+                                rank_two_tensor="stress", index_i=index[c[0]],
+                                index_j=index[c[1]],
+                                execute_on="'initial timestep_end'")  # fmt: skip
+    inp["Outputs"].block("stresses", type="Exodus", discontinuous=True,
+                         file_base=STRESS_FILE, show="'" + " ".join(outputs) + "'")  # fmt: skip
+    _structural_bcs(inp, project, comp, features, mesh, names)
 
 
 def _body_loads(inp: Input, project, comp, loads, names, length: float, stress: float,

@@ -226,6 +226,9 @@ def needs(component, study, transfers=()) -> dict[str, set[str]]:
             and any(f.type in body_loads for ph in component.physics for f in ph.features)
         ):
             need = need | {"density"}
+        elif physics == "solid_mechanics" and "poroelasticity" in component.couplings:
+            # ADR 0111: a transient beside porous flow is consolidation, quasi-static
+            need = need - {"density"} if steps <= {"stationary", "transient"} else need
         if need:
             out[physics] = need
     return out
