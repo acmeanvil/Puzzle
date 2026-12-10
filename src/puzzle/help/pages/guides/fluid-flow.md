@@ -9,7 +9,8 @@ adrs: 0012, 0016, 0111
 
 Puzzle solves steady incompressible flow, laminar or turbulent (RANS), on Code_Saturne
 and OpenFOAM, and flow that changes in time on Code_Saturne. MOOSE solves steady
-laminar flow, with or without a temperature, and steady k-epsilon flow without one. A
+laminar flow, with or without a temperature, steady k-epsilon flow without one, laminar
+flow in time, and flow against a flexible structure (fluid–structure interaction). A
 temperature can ride on the flow:
 forced convection from heated walls into a fluid whose properties don't change with
 it. The solvers run in their containers, so Docker or Podman must be installed;
@@ -51,6 +52,33 @@ level: an outlet at 100 Pa reads 100 Pa there. Window → Solution shows the res
 as the solve goes; a steady run whose residuals have all fallen three decades from
 their peak counts as converged.
 
+<!-- key: coupling:fluid_structure_interaction -->
+## Flow against a flexible structure (MOOSE)
+
+When a fluid and an elastic structure push each other, as with a liquid column on a
+piston, a flap in a stream or a pipe wall swelling under the pressure inside, MOOSE
+solves both in one study. The flow's pressure and friction load the structure, and the
+structure's motion moves the fluid's boundary. The fluid's mesh follows the structure.
+
+1. Make one part with two bodies that touch: the fluid and the structure. Share faces
+   (on by default) gives them common nodes where they meet.
+2. Give the fluid a fluid material (Water, Air or a gas) and the structure an elastic
+   one. Each body needs only its own physics' properties.
+3. Add Solid mechanics and Fluid flow to the component. Put supports and loads on the
+   structure's faces, and give every outer face of the fluid a velocity inlet, pressure
+   outlet (at least one), wall or symmetry.
+4. Model → Physics and loads → Couplings… and tick Fluid–structure interaction.
+5. Use a first-order mesh, then make a stationary or transient study on MOOSE whose step
+   names no physics. In time, the scheme is backward Euler or BDF2.
+
+Read the velocity and pressure in the fluid and the displacement and stress in the
+structure. The flow must be laminar, the structure linear elastic under small
+deflection, and there may be no contacts and no heat beside it. Reactions are not read
+yet.
+
+A flow in time on its own (no structure) is solved the same way, laminar and without a
+temperature, on a fixed mesh.
+
 ## How to compare the two solvers
 
 Model → Run → Run shoot-out… (or the study's right-click) solves the study on its own
@@ -64,7 +92,7 @@ channel benchmark agrees to 0.16 %. See [Studies and solvers](help:guides/studie
   step's `tolerance` sets the pressure's and velocity's.
 - Pseudo time step (Code_Saturne): its default 0.1 s is slow for a temperature that
   conduction dominates; a larger one reaches steady state in fewer iterations.
-- A flow in time (Code_Saturne): a transient step with a time step and end time;
+- A flow in time (Code_Saturne; MOOSE when laminar and without a temperature): a transient step with a time step and end time;
   Output every k keeps every k-th time. The heat physics' initial temperature starts it.
 
 ## Mistakes to avoid
@@ -75,8 +103,9 @@ channel benchmark agrees to 0.16 %. See [Studies and solvers](help:guides/studie
 - Mass flow inlet is in the list but neither solver writes it yet: use a velocity inlet
   with U = ṁ / (ρ A).
 - OpenFOAM has no convection wall and no transient flow yet: use Code_Saturne.
-- MOOSE solves steady flow on a first-order 3D mesh with flat velocity inlets. k-omega
-  SST, a temperature in turbulent flow, flow in time, convection walls, 2D models and
+- MOOSE solves steady flow, and laminar flow in time without a temperature, on a
+  first-order 3D mesh with flat velocity inlets. k-omega SST, a temperature in turbulent
+  flow or in time, turbulent flow in time, convection walls, 2D models and
   unselected boundary faces are refused there. Laminar flow is solved by Newton, so the
   step's iterations and pseudo time step don't apply and its tolerance is Newton's;
   k-epsilon flow is solved by SIMPLE, whose iterations are the step's (2000 by
@@ -86,7 +115,7 @@ channel benchmark agrees to 0.16 %. See [Studies and solvers](help:guides/studie
 
 ## For agents and scripts
 
-The agent's skill is `cfd`. It builds the physics with [submit](help:mcp:submit),
+The agent's skills are `cfd` and, for a flexible structure, `fluid-structure-interaction`. It builds the physics with [submit](help:mcp:submit),
 checks a study with [check_study](help:mcp:check_study), follows the residuals with
 [run_progress](help:mcp:run_progress) and compares the solvers with
 [solver_shootout](help:mcp:solver_shootout). From a terminal, `puzzle run PROJECT

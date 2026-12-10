@@ -67,6 +67,7 @@ VALUES = {
     "explicit": "Explicit dynamics",
     "non_isothermal_flow": "Non-isothermal flow",  # ADR 0111: a coupling
     "poroelasticity": "Poroelasticity",  # ADR 0111: Biot's coupling, consolidation
+    "fluid_structure_interaction": "Fluid–structure interaction",  # ADR 0111
     # ADR 0111: what an S-parameters operator shows
     "magnitude_db": "Magnitude (dB)",
     "vswr": "VSWR",

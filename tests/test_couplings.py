@@ -23,7 +23,8 @@ def test_options_say_what_each_coupling_needs_and_who_solves_it(bracket):
     found = {o.name: o for o in couplings.options(comp)}
     assert set(found) == {"thermal_expansion", "temperature_dependent_elasticity",
                           "joule_heating", "electromagnetic_force",
-                          "non_isothermal_flow", "poroelasticity"}  # fmt: skip
+                          "non_isothermal_flow", "poroelasticity",
+                          "fluid_structure_interaction"}  # fmt: skip
     soft = found["temperature_dependent_elasticity"]
     assert soft.joins == ("heat_transfer", "solid_mechanics") and soft.solvers == ["moose"]
     te = found["thermal_expansion"]
@@ -36,7 +37,8 @@ def test_options_say_what_each_coupling_needs_and_who_solves_it(bracket):
     assert couplings.between("solid_mechanics", "heat_transfer") == "thermal_expansion"
     assert couplings.joining("solid_mechanics", "heat_transfer") == [
         "thermal_expansion", "temperature_dependent_elasticity"]  # fmt: skip
-    assert couplings.between("solid_mechanics", "fluid_flow") is None
+    assert couplings.between("solid_mechanics", "fluid_flow") == "fluid_structure_interaction"
+    assert couplings.between("solid_mechanics", "electrostatics") is None
 
 
 def test_a_coupling_adds_the_physics_it_needs_in_one_edit(bracket, tmp_path):
@@ -152,7 +154,7 @@ def test_the_form_ticks_couplings_and_one_undo_takes_them_back(window):
     offered = set(w.last_form.asks)
     # none solves the others yet
     assert offered == {"thermal_expansion", "temperature_dependent_elasticity", "joule_heating",
-                       "poroelasticity"}  # fmt: skip
+                       "poroelasticity", "fluid_structure_interaction"}  # fmt: skip
     comp = _comp_now(w)
     assert comp.couplings == ["thermal_expansion", "joule_heating"]
     assert "electric_currents" in {p.type for p in comp.physics}

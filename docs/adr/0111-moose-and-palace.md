@@ -1399,3 +1399,48 @@ Terzaghi's series (Verruijt 2013, 2.2), the pressure within 0.33 % of q at 2 s a
 % at 40 s, the settlement −0.31 % and −0.025 %, the total stress σ′ − p within 0.099 % of
 −q away from the drain (an element's stress there holds its mean pressure: 3.6 % at 2
 s). Held to 0.4 %, 0.4 % and 0.12 %.
+
+### Fluid–structure interaction on MOOSE (2026-12-10)
+
+A coupling `fluid_structure_interaction` (`schema.COUPLED_PHYSICS`: fluid flow and solid
+mechanics), claimed by MOOSE alone (`adapters/moose/fsi.py`): the flow's stress loads the
+structure, and the structure's motion moves the fluid's boundary with it, in one system
+solved by Newton.
+
+- **Which body is which.** A body whose material is of type Fluid (or has a viscosity
+  and no Young's modulus: `registry.is_fluid`) is the fluid; the rest are the
+  structure. Under the coupling each body needs only its own physics' properties
+  (`registry.applies`, used by `schema._incomplete_materials`).
+- **The fluid** is MOOSE's finite-element incompressible Navier–Stokes (INSAD: a vector
+  Lagrange velocity and the pressure, PSPG and SUPG stabilised, the pressure integrated
+  by parts) on the displaced mesh, the mesh's velocity subtracted from the advection
+  (`INSADMomentumMeshAdvection`, SUPG on the relative velocity). The finite-volume flow
+  of 2026-12-09 has no moving mesh. The fluid's mesh is moved by a Laplace equation on
+  the displacements (undisplaced), each outer face off the structure holding its normal
+  component (`ParsedGenerateNodeset` per face, the structure's nodes excluded; all three
+  when the face is not normal to an axis).
+- **The structure** is linear elastic and small strain (`StressDivergenceTensors`), its
+  velocity a variable of its own: ρ dv/dt from `ADScaledCoupledTimeDerivative`, and
+  du/dt = v from `CoupledTimeDerivative` with a `MatReaction`. Steady, v = 0.
+- **The interface** (`SideSetsBetweenSubdomainsGenerator`, `fsi_interface`) is
+  `ADPenaltyVelocityContinuity` at 1e3 √(E ρ_fluid): equal and opposite forces from the
+  velocities' jump, the fluid's stress carried to the structure through it. Its Newmark
+  variant, with `InertialForce` and Newmark's auxiliary velocity, drove the liquid at
+  twice the bar's speed (a period of 0.30 s for 0.231 s): rejected.
+- **Flow in time.** A `fluid_flow` transient step without the coupling is the same
+  fluid on a fixed mesh: MOOSE now claims transient laminar flow without heat.
+- **Refused** for now: second-order meshes (the INSAD kernels take first-order
+  Lagrange), turbulence, heat beside it, contacts (the bodies share nodes), large
+  deflection, material models, several fluid materials, the iterative linear solver
+  (a saddle point), time schemes other than backward Euler and BDF2, steps other than
+  stationary and transient, a fluid boundary face without a condition, structural
+  features on the fluid's faces, curved inlets and outlets, symmetry planes off an
+  axis. No reaction forces are read yet.
+
+**Measured** (2026-12-10, `test_fsi.py`): the steady piston (a 1 m elastic bar, E 1 MPa,
+pressed by a 1 m liquid column at 1 kPa) shortened by p0 L / E to 1e-6, the liquid at p0
+to 1e-6; in time, against the series of a bar with the column as an end mass (first
+period 0.231 s), within 0.60 % of the static shortening over 0.3 s at 1 ms with BDF2
+(held to 0.7 %, 461 s); the start-up of plane Poiseuille flow against its series within
+0.27 % of the steady peak at 0.1, 0.3 and 1 s (held to 0.3 %, 207 s). `test_fsi_model.py`
+checks the input and the refusals.

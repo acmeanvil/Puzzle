@@ -863,6 +863,8 @@ def setting_cells() -> list[Cell]:
     return out
 
 
+# Not here: fluid_structure_interaction, which needs a fluid body beside a solid one, and
+# the bar is steel throughout (tests/test_fsi_model.py writes and refuses it on the piston).
 COUPLED = {  # coupling -> the physics of its base case, and the one it couples to
     "thermal_expansion": ("solid_mechanics", "heat_transfer"),
     "temperature_dependent_elasticity": ("solid_mechanics", "heat_transfer"),

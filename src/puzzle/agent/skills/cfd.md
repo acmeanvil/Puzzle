@@ -8,8 +8,10 @@ or water past a heated wall, or a shoot-out of the CFD solvers.
 
 Puzzle solves steady incompressible flow, laminar or RANS, on Code_Saturne and OpenFOAM,
 and transient flow on Code_Saturne. MOOSE (ADR 0111) solves steady laminar flow, with or
-without a temperature, by its finite-volume Navier-Stokes and Newton, and k-epsilon
-flow without a temperature by SIMPLE. A temperature can
+without a temperature, by its finite-volume Navier-Stokes and Newton, k-epsilon
+flow without a temperature by SIMPLE, and laminar flow in time without a temperature by
+its finite-element Navier-Stokes (the same as its fluid-structure interaction: skill
+`fluid-structure-interaction`). A temperature can
 be carried by the flow (forced convection: the temperature does not change the flow).
 All three run in their containers (Docker or Podman); `solvers_list` says whether they
 can run here.
@@ -69,9 +71,10 @@ can run here.
   decades from their peaks counts as converged on both solvers.
 - `pseudo_time_step` (s, Code_Saturne): its default 0.1 s is slow for a temperature that
   conduction dominates; a larger step reaches steady state in fewer iterations.
-- Transient (Code_Saturne only): a `transient` step with `time_step` and `end_time`,
-  `output_every` k keeps every k-th time; the heat physics' `initial_temperature` is the
-  starting temperature.
+- Transient (Code_Saturne; MOOSE laminar without heat): a `transient` step with
+  `time_step` and `end_time`, `output_every` k keeps every k-th time; the heat physics'
+  `initial_temperature` is the starting temperature. MOOSE takes `time_scheme`
+  `backward_euler` or `bdf2`, a first-order mesh, and gives results at the nodes.
 - `turbulent_prandtl` (OpenFOAM, fluid_flow setting, default 0.85).
 
 ## Results and units
@@ -90,10 +93,10 @@ pressure level: a 100 Pa outlet reads 100 Pa there.
 - `mass_flow_inlet` is in the catalog but neither solver writes it yet: use
   `velocity_inlet` with U = m_dot / (rho A).
 - OpenFOAM has no `convection` wall and no transient step yet: use Code_Saturne.
-- MOOSE takes steady flow, laminar or k-epsilon, on a first-order 3D mesh, each
-  velocity inlet a flat face; it refuses k-omega SST, heat in a turbulent flow,
-  transient steps, convection walls, 2D models and boundary faces in no selection. Use
-  Code_Saturne or OpenFOAM for those.
+- MOOSE takes steady flow, laminar or k-epsilon, and laminar flow in time without heat,
+  on a first-order 3D mesh, each velocity inlet a flat face; it refuses k-omega SST,
+  heat in a turbulent flow or in time, turbulent flow in time, convection walls, 2D
+  models and boundary faces in no selection. Use Code_Saturne or OpenFOAM for those.
 - Selections whose names differ only in punctuation or case are refused on both
   solvers (their boundary names would meet).
 - Imported or transferred fields are refused by both CFD adapters.

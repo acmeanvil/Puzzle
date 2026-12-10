@@ -224,11 +224,54 @@ def _flow(workdir: Path, known) -> Results:
     return Results("moose", [StepResult(1, "stationary", 1.0, fields=fields)])
 
 
+def _fsi(workdir: Path, info: dict, known) -> Results:
+    """MOOSE's finite-element flow (`fsi.py`), beside a structure or alone: the fluid's
+    velocity and pressure on its nodes; the structure's displacement on its own (the
+    fluid's is its moving mesh) and its stresses averaged over its elements."""
+    from puzzle.adapters.moose.fsi import PRESSURE, VELOCITY
+    from puzzle.adapters.moose.inputfile import STRESS_FILE
+
+    times, data, ids = _exodus(workdir / "job_out.e", known, 1.0)
+    together = bool(info.get("together"))
+    fluid = (np.isin(ids, known["fluid_nodes"]) if "fluid_nodes" in known
+             else np.ones(len(ids), bool))  # fmt: skip
+    body = dict(zip(known["ids"].tolist(), known["body"].tolist(), strict=True))
+    solid = np.array([body.get(int(n), -1) >= 0 for n in ids]) if together else None
+    averaged = _averaged(workdir / f"{STRESS_FILE}.e", known, 1.0, len(times)) if together \
+        else None  # fmt: skip
+    steady = info["step"] == "stationary"
+    steps = []
+    for k, t in enumerate(times):
+        if k == 0 and len(times) > 1:  # the initial state
+            continue
+        fields: dict[str, Field] = {}
+        if all(n in data for n in VELOCITY):
+            u = np.column_stack([data[n][k] for n in VELOCITY])[fluid]
+            fields["velocity"] = Field("velocity", "node", ["x", "y", "z"], ids[fluid], u)
+        if PRESSURE in data:
+            fields["pressure"] = Field("pressure", "node", [""], ids[fluid],
+                                       data[PRESSURE][k][fluid][:, None])  # fmt: skip
+        if solid is not None and all(f"disp_{a}" in data for a in "xyz"):
+            d = np.column_stack([data[f"disp_{a}"][k] for a in "xyz"])[solid]
+            fields["displacement"] = Field("displacement", "node", ["x", "y", "z"], ids[solid],
+                                           d)  # fmt: skip
+        if averaged:
+            at, source = averaged
+            values = np.column_stack([source[f"stress_{c}"][k] for c in STRESS])
+            fields["stress"] = Field("stress", "node", ["xx", "yy", "zz", "xy", "yz", "zx"],
+                                     at, values)  # fmt: skip
+        steps.append(StepResult(1, "stationary" if steady else "transient",
+                                1.0 if steady else float(t), fields=fields))  # fmt: skip
+    return Results("moose", steps)
+
+
 def read(workdir: Path) -> Results:
     info = json.loads((workdir / "moose.json").read_text(encoding="utf-8"))
     known = np.load(workdir / "nodes.npz")
     if info.get("modes"):
         return _modes(workdir, info, known)
+    if info.get("fsi"):
+        return _fsi(workdir, info, known)
     if info.get("flow"):
         return _flow(workdir, known)
     # written in mm and MPa under friction (`inputfile.MM`, `MPA`); forces in N either way

@@ -26,6 +26,8 @@ TEXT = {
     "non_isothermal_flow": "The flow carries heat, and the temperature changes the flow",
     "poroelasticity": "The pore pressure pushes on the skeleton, and the skeleton's "
     "squeezing drives the fluid (Biot): consolidation, the settlement of a wet soil",
+    "fluid_structure_interaction": "The flow's pressure and friction load the structure, "
+    "and the structure's motion moves the fluid's boundary with it",
 }
 # The field that passes from the first physics to the second: a coupling wire's colour.
 CARRIES = {
@@ -35,6 +37,7 @@ CARRIES = {
     "electromagnetic_force": "lorentz_force_density",
     "non_isothermal_flow": "velocity",
     "poroelasticity": "pore_pressure",
+    "fluid_structure_interaction": "pressure",
 }
 
 

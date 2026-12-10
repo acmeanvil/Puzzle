@@ -39,7 +39,7 @@ from puzzle.adapters.common import (
     thermal_tables,
     time_settings,
 )
-from puzzle.adapters.moose import flow, porous
+from puzzle.adapters.moose import flow, fsi, porous
 from puzzle.mesh.med import safe_names, write_med
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Amplitude, Component, Material, Project, Study
@@ -220,8 +220,14 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     if unknown:
         raise InputError(f"MOOSE doesn't solve {', '.join(sorted(unknown))} yet",
                          code="unsupported")  # fmt: skip
-    if "fluid_flow" in solved and not solved <= {"fluid_flow", "heat_transfer"}:
-        raise InputError("MOOSE solves flow alone or with heat carried in it so far",
+    together = fsi.is_fsi(comp, solved)  # the fluid and the structure in one solve
+    if together and solved != {"fluid_flow", "solid_mechanics"}:
+        raise InputError("MOOSE solves fluid–structure interaction without other physics so "
+                         "far", code="unsupported")  # fmt: skip
+    if "fluid_flow" in solved and not together and not solved <= {"fluid_flow",
+                                                                   "heat_transfer"}:  # fmt: skip
+        raise InputError("MOOSE solves flow alone, with heat carried in it, or with the "
+                         "structure through the fluid–structure interaction coupling",
                          code="unsupported")  # fmt: skip
     poro = "porous_flow" in solved and len(solved) > 1
     if poro and (solved != {"porous_flow", "solid_mechanics"}
@@ -285,13 +291,19 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     # each node's body, so the reader tells apart nodes of touching bodies at one place
     body = np.full(len(mesh.node_ids), -1, dtype=np.int64)
     row = {int(n): i for i, n in enumerate(mesh.node_ids)}
-    bodies = list(dict.fromkeys(a.selection for a in comp.materials))
+    # beside a fluid, the structure's bodies alone: its stresses averaged over them, and
+    # the nodes the two share (the interface) the structure's
+    bodies = list(dict.fromkeys(a.selection for a in (
+        fsi.bodies(project, comp)[1] if together else comp.materials)))  # fmt: skip
     for b, sel in enumerate(bodies):
         body[[row[int(n)] for n in mesh.groups[sel].node_ids]] = b
-    fluid = "fluid_flow" in solved
+    fluid = "fluid_flow" in solved and not together
     cells = {}
     if fluid or "porous_flow" in solved:  # cell values (a flow's, the Darcy velocity)
         cells["cell_ids"], cells["cell_centres"] = flow.centres(mesh)
+    if together:  # the fluid's nodes, where its velocity and pressure are
+        cells["fluid_nodes"] = np.unique(np.concatenate(
+            [mesh.groups[a.selection].node_ids for a in fsi.bodies(project, comp)[0]]))  # fmt: skip
     np.savez(
         workdir / "nodes.npz",
         ids=mesh.node_ids,
@@ -307,6 +319,28 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
 
     inp = Input()
     inp["Mesh"].block("file", type="FileMeshGenerator", file="mesh.msh")
+    if together or (fluid and step.type == "transient"):
+        # MOOSE's finite-element flow (`fsi.py`): beside the structure, or in time alone
+        if fluid and solved != {"fluid_flow"}:
+            raise InputError("MOOSE solves flow in time without heat so far",
+                             code="unsupported")  # fmt: skip
+        info = fsi.write(inp, project, comp, step, mesh, names, features,
+                         _structural_bcs if together else None)  # fmt: skip
+        if step.type == "transient" and step.settings.get("time_scheme", "backward_euler") \
+                not in ("backward_euler", "bdf2"):  # fmt: skip
+            raise InputError("MOOSE's finite-element flow steps in time by backward Euler or "
+                             "BDF2", code="unsupported")  # fmt: skip
+        floor = info.pop("floor")
+        if together:
+            size = float(np.linalg.norm(np.ptp(mesh.coords, axis=0)))
+            stiffest = max(_young(project.get(a.material, Material))
+                           for a in fsi.bodies(project, comp)[1])  # fmt: skip
+            floor = max(floor, NEWTON_FLOOR * stiffest * size**2)
+        _executioner(inp["Executioner"], step, True, absolute=floor,
+                     settings=_settings(study, step, []))  # fmt: skip
+        if together:
+            inp["Debug"].set(show_var_residual_norms=True)
+        return _finish(inp, study, workdir, step, solved, processes, info=info)
     if fluid:
         if not flow.write(inp, project, comp, step, mesh, names, heat="heat_transfer" in solved):
             _executioner(inp["Executioner"], step, True, settings=_settings(study, step, []))

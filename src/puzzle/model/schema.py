@@ -1449,6 +1449,7 @@ class Physics(BaseModel):
 Coupling = Literal[
     "thermal_expansion", "temperature_dependent_elasticity", "joule_heating",
     "electromagnetic_force", "non_isothermal_flow", "poroelasticity",
+    "fluid_structure_interaction",
 ]  # fmt: skip
 # The two physics each coupling joins: a coupling is refused on a component without both
 COUPLED_PHYSICS = {
@@ -1461,6 +1462,9 @@ COUPLED_PHYSICS = {
     "non_isothermal_flow": ("fluid_flow", "heat_transfer"),
     # Biot: the pore pressure on the skeleton, its straining on the fluid (ADR 0111)
     "poroelasticity": ("porous_flow", "solid_mechanics"),
+    # the flow's traction on the structure, the structure's motion moving the fluid's
+    # boundary: each on its own bodies (ADR 0111)
+    "fluid_structure_interaction": ("fluid_flow", "solid_mechanics"),
 }
 
 
@@ -3751,7 +3755,7 @@ class Project:
     def _incomplete_materials(self, study, comp) -> list[Problem]:
         """Materials lacking a property the study needs (ADR 0020), said before a run."""
         from puzzle.errors import Problem
-        from puzzle.materials.registry import label, missing, needs
+        from puzzle.materials.registry import applies, label, missing, needs
 
         wanted = needs(comp, study, self.transfers_into(study.id))
         out = []
@@ -3760,7 +3764,8 @@ class Project:
             if not isinstance(material, Material):
                 continue
             for physics, keys in wanted.items():
-                lacking = missing(material, keys)
+                # ADR 0111: under fluid–structure interaction each physics its own bodies
+                lacking = missing(material, keys) if applies(physics, material, comp) else []
                 if lacking:
                     words = ", ".join(label(k).lower() for k in lacking)
                     out.append(

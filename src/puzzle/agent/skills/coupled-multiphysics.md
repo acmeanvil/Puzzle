@@ -1,6 +1,6 @@
 ---
 name: coupled-multiphysics
-description: Several physics of one component solved together: thermal expansion (MOOSE, CalculiX), temperature-dependent elasticity (MOOSE), Joule heating from direct currents (MOOSE, Elmer, FEniCSx) (ADR 0111)
+description: Several physics of one component solved together: thermal expansion, temperature-dependent elasticity, Joule heating, fluid-structure interaction (MOOSE; some on CalculiX, Elmer, FEniCSx) (ADR 0111)
 adr: 0111
 ---
 Read this when one physics drives another inside the same part and the user wants
@@ -43,6 +43,10 @@ or a conductor heated by the current through it.
   (A, global, one component per electric potential or ground face, named by its
   selection: the current into the conductor there, so the ground's is negative). The
   resistance is the potential difference over the terminal current.
+- `fluid_structure_interaction` (fluid_flow + solid_mechanics; MOOSE only): the flow's
+  pressure and friction load the structure and its motion moves the fluid's boundary,
+  steady or in time; laminar, linear elastic, small strain, first-order meshes. Skill
+  `fluid-structure-interaction`.
 - Joule heating with thermal expansion at once: all three physics with both couplings.
 - Each physics' own features as usual (heat: temperature, heat_flux, convection;
   structure: fixed, displacement, force, pressure). Single-value materials: set the heat

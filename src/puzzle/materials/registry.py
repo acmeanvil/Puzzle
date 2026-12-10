@@ -282,6 +282,31 @@ def is_void(material) -> bool:
     return (getattr(material, "info", None) or {}).get("type") == VOID
 
 
+FLUID = "Fluid"  # a material's info type for liquids and gases (the library's water, air)
+
+
+def is_fluid(material) -> bool:
+    """A liquid or gas: its type is Fluid, or it has a viscosity and no Young's modulus.
+    Fluid–structure interaction (ADR 0111) tells its fluid bodies from its solid ones so."""
+    if (getattr(material, "info", None) or {}).get("type") == FLUID:
+        return True
+    props = getattr(material, "properties", {}) or {}
+    return "dynamic_viscosity" in props and "youngs_modulus" not in props
+
+
+# Couplings whose two physics each solve their own bodies, told apart by `is_fluid`
+SPLIT_BODIES = {"fluid_structure_interaction": {"fluid_flow": True, "solid_mechanics": False}}
+
+
+def applies(physics: str, material, component) -> bool:
+    """Whether a physics needs this material's properties: under fluid–structure
+    interaction the flow needs only the fluid's, the structure only the solids'."""
+    for coupling, sides in SPLIT_BODIES.items():
+        if coupling in component.couplings and physics in sides:
+            return is_fluid(material) == sides[physics]
+    return True
+
+
 def missing(material, wanted: set[str]) -> list[str]:
     """The wanted properties a material has neither as a value nor as a table. A
     hyperelastic material's constants are its elasticity (ADR 0111): it needs no

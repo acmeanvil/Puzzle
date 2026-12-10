@@ -3,7 +3,7 @@ title: Flow
 section: verification
 order: 70
 keys: verification:cfd
-summary: Laminar, heated and turbulent channel flow, their 2D and axisymmetric forms, the shoot-outs of Code_Saturne, OpenFOAM and MOOSE, Darcy flow in a porous column and its consolidation, against Poiseuille, the energy balance, Nu = 8.235, Dean's correlations, diffusion series and Terzaghi.
+summary: Laminar, heated and turbulent channel flow, their 2D and axisymmetric forms, the shoot-outs of Code_Saturne, OpenFOAM and MOOSE, Darcy flow in a porous column and its consolidation, start-up flow and a liquid column on an elastic bar, against Poiseuille, the energy balance, Nu = 8.235, Dean's correlations, diffusion series, Terzaghi and an end-loaded bar's modes.
 adrs: 0011, 0012, 0016, 0048, 0090, 0111
 ---
 
@@ -12,7 +12,7 @@ balance and developed profile between uniformly heated plates, and Dean's correl
 for turbulent channels. Every benchmark runs on both of the main CFD solvers,
 Code_Saturne and OpenFOAM, which also run as a shoot-out pair on one mesh. MOOSE (ADR
 0111) runs the laminar ones: the channel, the pipe on hexahedra and the heated channel,
-and a shoot-out against OpenFOAM, and the turbulent channel with k-ε. All are steady but the temperature front, a time march on Code_Saturne.
+and a shoot-out against OpenFOAM, and the turbulent channel with k-ε. All are steady but the temperature front, a time march on Code_Saturne, and MOOSE's start-up flow and liquid column on an elastic bar (fluid–structure interaction).
 
 | Benchmark | Reference | Solvers | Test tolerance | Measured |
 | --- | --- | --- | --- | --- |
@@ -35,6 +35,9 @@ and a shoot-out against OpenFOAM, and the turbulent channel with k-ε. All are s
 | Porous column, drained | the diffusion series | MOOSE | 0.3 % of p0 | 0.272 % at 5 ms to 0.053 % at 20 ms |
 | Consolidation, drained | u = q m L | MOOSE | 1e-6 | nine digits |
 | Terzaghi consolidation | Terzaghi (Verruijt 2013) | MOOSE | p 0.4 % of q, settlement 0.4 %, total stress 0.12 % | 0.33 %, −0.31 %, 0.099 % at 2 s |
+| Start-up of plane Poiseuille flow | the series solution | MOOSE | 0.3 % of the steady peak | 0.27 % |
+| Liquid column on an elastic bar, steady | p0 L / E | MOOSE (fluid–structure interaction) | 1e-6 | exact |
+| Liquid column on an elastic bar, in time | the bar with an end mass, series | MOOSE (fluid–structure interaction) | 0.7 % of the static shortening | 0.60 % |
 
 The methods are described in [Flow](help:theory/cfd); setting up a flow study is in
 [Analyses](help:guides/analyses). A test whose solver isn't installed is skipped, not
@@ -278,6 +281,36 @@ $U = 1 - \frac{8}{\pi^2} \sum_n \frac{1}{(2n+1)^2} e^{-(2n+1)^2 \pi^2 c t / 4L^2
   and −0.025 % at 40 s, and the total stress σ′ − p within 0.099 % of −q five elements
   in from the drain (at the drain an element's stress holds its mean pressure: 3.6 % off
   at 2 s). The test holds 0.4 %, 0.4 % and 0.12 %.
+
+## Flow in time and fluid–structure interaction
+
+`tests/integration/test_fsi.py` (MOOSE's finite-element Navier–Stokes, ADR 0111).
+
+`test_plane_poiseuille_flow_starts_up_as_the_series`: a liquid (ρ 1000 kg/m³, μ 1 Pa·s)
+at rest between walls h = 0.1 m apart is driven from t = 0 by a pressure drop
+G = 100 Pa/m (pressure outlets at both ends, symmetry across):
+
+$$u(y, t) = \frac{G y (h - y)}{2 \mu} - \sum_{n \, odd} \frac{4 G h^2}{\mu \pi^3 n^3} \sin\frac{n \pi y}{h} e^{-n^2 \pi^2 \nu t / h^2}$$
+
+On 5 mm hexahedra with BDF2 at 10 ms, measured (2026-12-10): 0.203 %, 0.225 % and
+0.266 % of the steady peak at 0.1, 0.3 and 1 s; the test holds 0.3 %.
+
+The piston: an elastic bar 1 m long (E 1 MPa, ν 0, ρ 1000 kg/m³, 0.1 m square, on
+rollers) held at its far end pushes on a 1 m column of liquid (ρ 1000 kg/m³, μ 1 mPa·s)
+whose other end is an outlet at p0 = 1 kPa. Steady
+(`test_a_steady_liquid_presses_the_bar_by_its_outlet_pressure`), the bar shortens by
+p0 L / E and the liquid's pressure is p0 throughout: measured to 1e-6. Put on at once
+(`test_the_liquid_column_is_an_added_mass_on_the_bar`), the liquid moves as one slug,
+an end mass M = ρ_f L A on the bar. With $\beta_n L \tan \beta_n L = \rho_s A L / M$,
+$\omega_n = \beta_n \sqrt{E/\rho_s}$ and modal masses $m_n$, the interface moves by
+
+$$u(t) = -p_0 A \sum_n \frac{\sin^2 \beta_n L}{m_n \omega_n^2} (1 - \cos \omega_n t)$$
+
+whose first period is 0.231 s (0.199 s without the liquid). On 50 mm hexahedra with
+BDF2 at 1 ms to 0.3 s, measured (2026-12-10): within 0.60 % of the static shortening
+throughout; the test holds 0.7 %. MOOSE's Newmark form of the interface condition drove
+the liquid at twice the bar's speed (a period of 0.30 s), so the bar's velocity is a
+variable of its own and the interface a penalty on the velocities' jump.
 
 ## Sources
 
