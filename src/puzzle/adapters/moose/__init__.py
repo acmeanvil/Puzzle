@@ -15,7 +15,8 @@ Rayleigh damping, plastic materials included (`test_dynamics.py`, `test_plastici
 Body loads: gravity, linear acceleration and rotation (`test_body_loads.py`).
 Navier-Stokes (`flow.py`): steady laminar flow, with heat carried in it, by MOOSE's
 finite-volume Physics (`test_channel_flow.py`, `test_heated_channel.py`,
-`test_cfd_shootout.py`).
+`test_cfd_shootout.py`), and k-epsilon with wall functions by SIMPLE
+(`test_turbulent_channel.py`).
 
 It runs from Puzzle's thin image over the official one (`containers/moose`, pinned by
 digest: the login shell its entrypoint gives is what puts MOOSE on the path), or a
@@ -48,7 +49,8 @@ class MooseAdapter(SolverAdapter):
             # and steady heat in a flow: tests/integration/test_heated_channel.py
             "heat_transfer": frozenset({"stationary", "transient"}),
             "electric_currents": frozenset({"stationary"}),
-            # Navier-Stokes (flow.py): steady laminar, tests/integration/test_channel_flow.py
+            # Navier-Stokes (flow.py): steady laminar, tests/integration/test_channel_flow.py;
+            # k-epsilon, test_turbulent_channel.py
             "fluid_flow": frozenset({"stationary"}),
         },
         features=inputfile.FEATURES,

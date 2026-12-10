@@ -63,15 +63,43 @@ def test_the_input_holds_the_inlet_velocity_and_the_boundaries(channel, tmp_path
     assert "FluidHeatTransfer" not in text
 
 
-def test_turbulence_and_second_order_meshes_are_refused(channel, tmp_path):
+def test_k_epsilon_is_written_for_simple(channel, tmp_path):
+    """k-epsilon on the segregated path: the inlet's k and epsilon from its intensity
+    and hydraulic diameter, wall functions on the no-slip walls, SIMPLE's iterations."""
     root, p, comp, mesh = channel
     study = p.of_type(Study)[0]
     comp.physics[0].settings["turbulence_model"] = "k-epsilon"
     try:
-        with pytest.raises(InputError, match="laminar flow so far"):
+        inputfile.write(p, study, mesh, tmp_path, study.steps[0])
+    finally:
+        comp.physics[0].settings.pop("turbulence_model")
+    text = (tmp_path / "job.i").read_text(encoding="utf-8")
+    inlet = _feature(comp, "velocity_inlet")
+    from puzzle.adapters.common import hydraulic_diameter
+
+    k = 1.5 * (inlet.values["U"].to_si() * 0.05) ** 2
+    eps = 0.09**0.75 * k**1.5 / (0.07 * hydraulic_diameter(mesh.groups[inlet.selection], mesh))
+    assert "[TurbulenceSegregated]" in text and "type = SIMPLE" in text
+    assert f"initial_tke = {k:.12g}" in text and f"initial_tked = {eps:.12g}" in text
+    assert "wall_treatment_eps = eq_newton" in text
+    assert "momentum_wall_types = 'noslip symmetry'" in text
+    assert "type = LinearFVAdvectionDiffusionOutflowBC" in text
+
+
+def test_sst_tolerances_and_second_order_meshes_are_refused(channel, tmp_path):
+    root, p, comp, mesh = channel
+    study = p.of_type(Study)[0]
+    comp.physics[0].settings["turbulence_model"] = "k-omega-SST"
+    try:
+        with pytest.raises(InputError, match="is k-epsilon, not k-omega-SST"):
+            inputfile.write(p, study, mesh, tmp_path, study.steps[0])
+        comp.physics[0].settings["turbulence_model"] = "k-epsilon"
+        study.steps[0].settings["tolerance"] = 1e-6
+        with pytest.raises(InputError, match="SIMPLE, which takes no tolerance"):
             inputfile.write(p, study, mesh, tmp_path, study.steps[0])
     finally:
         comp.physics[0].settings.pop("turbulence_model")
+        study.steps[0].settings.pop("tolerance", None)
     raised = [replace(b, element="hex20") if b.dim == 3 else b for b in mesh.blocks]
     with pytest.raises(InputError, match="first-order mesh"):
         flow.outer_faces(replace(mesh, blocks=raised))

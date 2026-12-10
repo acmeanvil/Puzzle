@@ -1,4 +1,5 @@
-"""Fully developed turbulent channel flow (Code_Saturne, OpenFOAM; RANS, wall functions).
+"""Fully developed turbulent channel flow (Code_Saturne, OpenFOAM, MOOSE's k-epsilon; RANS,
+wall functions).
 
 Water at 5 m/s mean in a 20 mm channel (Re = 100,000 on the full height), 1 m long,
 side faces symmetry planes; the first cells sit at y+ ~ 200, where wall functions
@@ -10,7 +11,8 @@ belong. Against Dean's correlations for plane channels (1978):
 RANS with wall functions is good to a few per cent on these; the test allows 10% on
 the friction and 3% on the velocity ratio. Measured (Code_Saturne 9.2, 2 mm cells):
 k-epsilon -7.0% / -0.3%, k-omega SST -3.2% / -1.9%; OpenFOAM v2412, the same mesh:
-k-epsilon -6.5% / -1.6%, k-omega SST -8.2% / -2.6%. At Re = 13,300 (Re_tau ~ 390, air)
+k-epsilon -6.5% / -1.6%, k-omega SST -8.2% / -2.6%; MOOSE (2026-12-09, k-epsilon by
+SIMPLE, equilibrium wall functions) -1.66% / -1.82%. At Re = 13,300 (Re_tau ~ 390, air)
 both under-predicted the friction by 13-16% on 2 mm and 1.25 mm meshes alike: wall
 functions need a developed log layer.
 """
@@ -45,7 +47,8 @@ RE = RHO * U * H / MU
 # The mean turbulent viscosity against the log law's κ u_τ δ / 6 (ADR 0090 CS-2). The
 # models' own ν_t differ near the centre, where the log law is only a mixing length's
 # guess. Measured 2026-11-17: Code_Saturne k-epsilon −9.8 %, SST +16.9 %; OpenFOAM
-# k-epsilon −0.2 %, SST +22.7 %.
+# k-epsilon −0.2 %, SST +22.7 %; 2026-12-09 MOOSE k-epsilon +15.7 % (+5.0 % at 3000
+# iterations: its ν_t is still settling at 1500).
 TURBULENT_VISCOSITY = 0.3
 # dp/dx against Dean's correlation: wall functions at Re 1e5 read the friction low
 # (CLAUDE.md's adapter table). Measured 2026-11-18 (ADR 0090 package 15): Code_Saturne
@@ -55,6 +58,9 @@ DEAN_FRICTION = {
     ("code_saturne", "k-omega-SST"): 0.035,
     ("openfoam", "k-epsilon"): 0.07,
     ("openfoam", "k-omega-SST"): 0.087,
+    # MOOSE's k-epsilon by SIMPLE (ADR 0111), measured 2026-12-09: -1.66 % at these 1500
+    # iterations (16 min), -1.35 % at 3000
+    ("moose", "k-epsilon"): 0.02,
 }
 
 
@@ -138,9 +144,11 @@ def _project(tmp_path, model, solver):
     return p, study
 
 
-@over("code_saturne", "openfoam")
+@over("code_saturne", "openfoam", "moose")
 @pytest.mark.parametrize("model", ["k-epsilon", "k-omega-SST"])
 def test_turbulent_channel(tmp_path, model, solver):
+    if (solver, model) not in DEAN_FRICTION:
+        pytest.skip(f"{solver} has no {model}")
     project, study = _project(tmp_path, model, solver)
     run = run_study(project, study.id, tmp_path, tmp_path / "run", timeout_s=3600)
     velocity, pressure = run.results.last("velocity"), run.results.last("pressure")

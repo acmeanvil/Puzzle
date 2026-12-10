@@ -1295,3 +1295,40 @@ with the same features and values (`adapters/moose/flow.py`).
 
 Next for flow on MOOSE: its k-ε turbulence (`Physics/NavierStokes/Turbulence`) on the
 turbulent channel at Re 1e5, a convection wall, and transients.
+
+### k-ε turbulence on MOOSE (2026-12-09)
+
+MOOSE has one RANS model, k-ε (no k-ω SST: `turbulence_handling` is mixing-length,
+k-epsilon or none), so `turbulence_model = "k-epsilon"` is written and SST refused
+(`flow._turbulent`).
+
+- **On SIMPLE, not Newton.** MOOSE validates its turbulent channels on the linear
+  segregated form (`FlowSegregated`, `TurbulenceSegregated`, the `SIMPLE` executioner;
+  its `channel_ERCOFTAC` tests), and its Newton k-ε inputs are lid-driven cavities
+  without wall functions. So a turbulent flow is written that way, with MOOSE's own
+  test's relaxations (momentum 0.7, pressure 0.3, k and ε 0.2) and BoomerAMG on each
+  linear system; the step's `iterations` are SIMPLE's (default 2000, as OpenFOAM's),
+  and `tolerance`, `max_iterations` and `linear_solver`, Newton's, are refused there.
+  Laminar flow stays on Newton.
+- **Boundaries.** The inlet's k = 1.5 (U I)² and ε = C_μ^0.75 k^1.5 / (0.07 D_h), as
+  OpenFOAM and Code_Saturne take them from the intensity and hydraulic diameter; MOOSE's
+  Physics write no k or ε conditions, so the inlet values are Dirichlet and the outlets
+  outflow conditions (`LinearFVBCs`), symmetry planes left at zero gradient. No-slip
+  walls are its `turbulence_walls` with the equilibrium wall functions (`eq_newton`, no
+  bulk treatment), as MOOSE's channel; the flow starts from the first inlet's velocity,
+  k and ε.
+- **The turbulence on the flow's block.** MOOSE pairs a flow with its turbulence by
+  block: left on every block while the flow was on the fluid's, the turbulence solved
+  (its μ_t was right) but the momentum flux kept the laminar viscosity alone: a plug
+  flow at a ninth of Dean's friction. `DumpObjectsProblem` showed it (`mu = 0.001002`,
+  then `mu = mu_eff`).
+- **Results** add `turbulent_kinetic_energy`, `turbulent_dissipation` and
+  `turbulent_viscosity` (μ_t, Pa·s) per cell.
+- **Refused** still: heat in a turbulent flow (the segregated heat physics' wall
+  functions are untested here), k-ω SST, and the rest the laminar flow refuses.
+
+**Measured** (2026-12-09, `test_turbulent_channel.py`: water at 5 m/s, Re 1e5, 2 mm
+hexahedra, 1500 iterations, 16 minutes): dp/dx −1.66 % of Dean, Uc/U −1.82 %, the mean
+turbulent viscosity +15.7 % of the log law's; at 3000 iterations −1.35 %, −1.37 % and
++5.0 %. Held to 2 %, 3 % and 30 % (the last two the others' too). The friction is the
+nearest to Dean's of the three codes' k-ε (Code_Saturne −7.0 %, OpenFOAM −6.5 %).

@@ -9,7 +9,8 @@ adrs: 0012, 0016, 0111
 
 Puzzle solves steady incompressible flow, laminar or turbulent (RANS), on Code_Saturne
 and OpenFOAM, and flow that changes in time on Code_Saturne. MOOSE solves steady
-laminar flow, with or without a temperature. A temperature can ride on the flow:
+laminar flow, with or without a temperature, and steady k-epsilon flow without one. A
+temperature can ride on the flow:
 forced convection from heated walls into a fluid whose properties don't change with
 it. The solvers run in their containers, so Docker or Podman must be installed;
 Settings > Solvers says whether they can run here.
@@ -35,7 +36,7 @@ Settings > Solvers says whether they can run here.
      Code_Saturne and OpenFOAM; MOOSE refuses it, so there give every boundary face a
      condition.
 5. Choose laminar or turbulent on the physics in Properties: Turbulence model is
-   Laminar, k-epsilon or k-omega SST (with wall functions).
+   Laminar, k-epsilon or k-omega SST (with wall functions; MOOSE has k-epsilon only).
 6. For a temperature, add Heat transfer to the same component: a Temperature on the
    inlet (needed) and on walls, a Heat flux into the fluid on a wall, or Convection
    (Code_Saturne only). Other walls are adiabatic.
@@ -74,10 +75,12 @@ channel benchmark agrees to 0.16 %. See [Studies and solvers](help:guides/studie
 - Mass flow inlet is in the list but neither solver writes it yet: use a velocity inlet
   with U = ṁ / (ρ A).
 - OpenFOAM has no convection wall and no transient flow yet: use Code_Saturne.
-- MOOSE solves laminar steady flow on a first-order 3D mesh with flat velocity inlets.
-  Turbulence, flow in time, convection walls, 2D models and unselected boundary faces
-  are refused there. It solves the equations by Newton, so the step's iterations and
-  pseudo time step don't apply; its tolerance is Newton's.
+- MOOSE solves steady flow on a first-order 3D mesh with flat velocity inlets. k-omega
+  SST, a temperature in turbulent flow, flow in time, convection walls, 2D models and
+  unselected boundary faces are refused there. Laminar flow is solved by Newton, so the
+  step's iterations and pseudo time step don't apply and its tolerance is Newton's;
+  k-epsilon flow is solved by SIMPLE, whose iterations are the step's (2000 by
+  default), and a tolerance is refused there.
 - Two selections whose names differ only in case or punctuation are refused: the
   solvers' boundary names would meet.
 

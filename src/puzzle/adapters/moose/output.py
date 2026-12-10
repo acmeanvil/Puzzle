@@ -201,8 +201,9 @@ def _cells(path: Path, known) -> tuple[np.ndarray, dict[str, np.ndarray]]:
 
 
 def _flow(workdir: Path, known) -> Results:
-    """A steady flow's velocity and pressure per cell (`flow.py`)."""
-    from puzzle.adapters.moose.flow import PRESSURE, TEMPERATURE, VELOCITY
+    """A steady flow's velocity and pressure per cell (`flow.py`); k-epsilon's k,
+    epsilon and turbulent viscosity (Pa s) where solved."""
+    from puzzle.adapters.moose.flow import MU_T, PRESSURE, TEMPERATURE, TKE, TKED, VELOCITY
 
     ids, data = _cells(workdir / "job_out.e", known)
     velocity = np.column_stack([data[n] for n in VELOCITY])
@@ -212,6 +213,10 @@ def _flow(workdir: Path, known) -> Results:
     if TEMPERATURE in data:  # heat in the flow
         fields["temperature"] = Field("temperature", "element", [""], ids,
                                       data[TEMPERATURE][:, None])  # fmt: skip
+    for own, name in ((TKE, "turbulent_kinetic_energy"), (TKED, "turbulent_dissipation"),
+                      (MU_T, "turbulent_viscosity")):  # fmt: skip
+        if own in data:
+            fields[name] = Field(name, "element", [""], ids, data[own][:, None])
     return Results("moose", [StepResult(1, "stationary", 1.0, fields=fields)])
 
 

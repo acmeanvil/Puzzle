@@ -12,7 +12,7 @@ balance and developed profile between uniformly heated plates, and Dean's correl
 for turbulent channels. Every benchmark runs on both of the main CFD solvers,
 Code_Saturne and OpenFOAM, which also run as a shoot-out pair on one mesh. MOOSE (ADR
 0111) runs the laminar ones: the channel, the pipe on hexahedra and the heated channel,
-and a shoot-out against OpenFOAM. All are steady but the temperature front, a time march on Code_Saturne.
+and a shoot-out against OpenFOAM, and the turbulent channel with k-ε. All are steady but the temperature front, a time march on Code_Saturne.
 
 | Benchmark | Reference | Solvers | Test tolerance | Measured |
 | --- | --- | --- | --- | --- |
@@ -21,7 +21,8 @@ and a shoot-out against OpenFOAM. All are steady but the temperature front, a ti
 | Laminar shoot-out | each other, one mesh | MOOSE and OpenFOAM | 0.35 %, 0.02 %, 0.28 % | 0.31 %, 0.017 %, 0.25 % |
 | Heated channel | energy balance; Nu = 8.235 | Code_Saturne, OpenFOAM, MOOSE | 1 %; 2 % of the profile | −0.5 %; 0.03 % and 0.02 %; MOOSE −0.5 %, 0.02 % |
 | Turbulent channel, Re 1e5 | Dean (1978) | Code_Saturne, OpenFOAM; k-ε and k-ω SST | dp/dx 10 %, Uc/U 3 % | −3.2 % to −8.2 %; −0.3 % to −2.6 % |
-| Turbulent viscosity, Re 1e5 | the log law's mean, κ u_τ δ / 6 | Code_Saturne, OpenFOAM; k-ε and k-ω SST | 30 % | −9.8 % to +22.7 % |
+| Turbulent channel, Re 1e5 | Dean (1978) | MOOSE; k-ε | dp/dx 2 %, Uc/U 3 % | −1.66 %; −1.82 % |
+| Turbulent viscosity, Re 1e5 | the log law's mean, κ u_τ δ / 6 | Code_Saturne, OpenFOAM, MOOSE; k-ε and k-ω SST | 30 % | −9.8 % to +22.7 % |
 | Laminar pipe on hexahedra | Hagen–Poiseuille | Code_Saturne, OpenFOAM, MOOSE | dp/dz 4 %, profile 4 % | −2.0 %, −1.7 %, −2.5 %; 1.9 %, 1.8 %, 2.0 % |
 | Outlet pressure level | the outlet's 100 and −50 Pa | Code_Saturne, OpenFOAM | 1 mPa | exact |
 | Turbulent heated plates, Re 2e4 | energy balance | OpenFOAM, Code_Saturne; k-ε and k-ω SST | 1 % | −0.07 %, −0.06 %; +0.10 %, −0.07 % |
@@ -134,7 +135,7 @@ $$\frac{dp}{dx} = -\frac{C_f \rho U^2}{H}$$
 $$\frac{U_c}{U} = 1.28 Re^{-0.0116}$$
 
 `tests/integration/test_turbulent_channel.py` `test_turbulent_channel` runs k-ε and
-k-ω SST with wall functions on Code_Saturne and OpenFOAM, and holds the pressure
+k-ω SST with wall functions on Code_Saturne and OpenFOAM (and k-ε on MOOSE), and holds the pressure
 gradient between 0.6 and 0.9 m to 10 % and the centreline ratio at 0.85 m to 3 %.
 Measured (the test's docstring, ADR 0016):
 
@@ -149,13 +150,19 @@ Re = 13,300 ($Re_\tau$ ≈ 390, air) both under-predicted the friction by 13-16 
 and 1.25 mm meshes alike: wall functions need a developed log layer, so the benchmark is
 run at Re = 1e5.
 
+MOOSE (ADR 0111) runs k-ε on its segregated finite-volume form, solved by SIMPLE with
+equilibrium wall functions, held to 2 % on the gradient. Measured 2026-12-09 at the
+test's 1500 iterations (16 minutes): dp/dx −1.66 %, Uc/U −1.82 %; at 3000, −1.35 % and
+−1.37 %.
+
 The same runs check the turbulent viscosity (ADR 0090 CS-2: Code_Saturne 9.2 names it
 `TurbVisc`, which was never read): its mean over the section at 0.85 m against the log
 law with the stress linear across the half height δ, $\nu_t = \kappa u_\tau y (1 - y/\delta)$,
 whose mean is $\kappa u_\tau \delta / 6$ ($u_\tau$ from Dean's friction), within 30 %:
 the models' own $\nu_t$ differ near the centre, where the log law is a mixing length's
 guess. Measured 2026-11-17: Code_Saturne k-ε −9.8 %, SST +16.9 %; OpenFOAM k-ε −0.2 %,
-SST +22.7 %.
+SST +22.7 %; 2026-12-09 MOOSE k-ε +15.7 % (+5.0 % at 3000 iterations: its turbulent
+viscosity is still settling at 1500).
 
 ## Turbulent heated plates
 

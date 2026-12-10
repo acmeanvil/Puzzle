@@ -298,8 +298,8 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     inp = Input()
     inp["Mesh"].block("file", type="FileMeshGenerator", file="mesh.msh")
     if fluid:
-        flow.write(inp, project, comp, step, mesh, names, heat="heat_transfer" in solved)
-        _executioner(inp["Executioner"], step, True, settings=_settings(study, step, []))
+        if not flow.write(inp, project, comp, step, mesh, names, heat="heat_transfer" in solved):
+            _executioner(inp["Executioner"], step, True, settings=_settings(study, step, []))
         return _finish(inp, study, workdir, step, solved, processes, flow=True)
     if length != 1.0:
         inp["Mesh"].block("scaled", type="TransformGenerator", input="file", transform="SCALE",

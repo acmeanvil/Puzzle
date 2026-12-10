@@ -4,9 +4,10 @@ MOOSE's finite-volume Navier–Stokes (`Physics/NavierStokes/Flow`, its
 WCNSFVFlowPhysics: Rhie–Chow, the momentum and mass solved together by Newton) as a
 third CFD solver beside Code_Saturne and OpenFOAM, the same features and values:
 velocity_inlet U (the inflow speed across the face, `flux-velocity`), pressure_outlet p
-(Pa), wall (no slip), symmetry. Steady and laminar so far. Results are per cell
-(`velocity`, `pressure`), matched to Puzzle's elements by their node-average centres,
-as Code_Saturne's.
+(Pa), wall (no slip), symmetry. Steady so far, laminar or k-epsilon with wall functions
+(`_turbulent`: MOOSE's segregated form solved by SIMPLE). Results are per cell
+(`velocity`, `pressure`; k, epsilon and `turbulent_viscosity` when turbulent), matched
+to Puzzle's elements by their node-average centres, as Code_Saturne's.
 """
 
 from __future__ import annotations
@@ -30,6 +31,12 @@ VELOCITY = ("vel_x", "vel_y", "vel_z")
 PRESSURE = "pressure"
 TEMPERATURE = "T_fluid"  # FluidHeatTransfer's own name
 FLAT = 1e-6
+# k-epsilon (`_turbulent`): its variables, the segregated solve's linear systems (u, v,
+# w, p, then k and epsilon) and SIMPLE's absolute tolerance on each normalised residual
+CMU = 0.09
+TKE, TKED, MU_T = "TKE", "TKED", "mu_t"
+SYSTEMS = ("u_system", "v_system", "w_system", "pressure_system", "TKE_system", "TKED_system")
+SIMPLE_TOLERANCE = 1e-8
 
 
 def _faces(mesh: Mesh, group) -> list[np.ndarray]:
@@ -96,19 +103,25 @@ def inward_normal(mesh: Mesh, f, outer: dict[tuple, np.ndarray]) -> np.ndarray:
     return mean
 
 
-def write(inp, project, comp, step, mesh: Mesh, names: dict[str, str], heat: bool) -> None:
+def write(inp, project, comp, step, mesh: Mesh, names: dict[str, str], heat: bool) -> bool:
     """The flow's physics, its boundaries and the fluid's properties into `inp`; `heat`:
-    the temperature carried and conducted in it (`_heat`)."""
+    the temperature carried and conducted in it (`_heat`). True when it wrote its own
+    executioner (k-epsilon's SIMPLE, `_turbulent`)."""
     features = [f for p in comp.physics if p.type == "fluid_flow" for f in p.features]
     if step.type != "stationary":
         raise InputError("MOOSE solves steady flow so far", code="unsupported")
-    if step.settings.get("linear_solver") == "iterative":  # a saddle point: AMG won't take it
-        raise InputError("MOOSE solves flow with the direct linear solver so far",
-                         code="unsupported")  # fmt: skip
     flow = next(p for p in comp.physics if p.type == "fluid_flow")
     model = str(flow.settings.get("turbulence_model", "laminar"))
-    if model != "laminar":
-        raise InputError(f"MOOSE solves laminar flow so far, not {model}", code="unsupported")
+    if model not in ("laminar", "k-epsilon"):
+        raise InputError(f"MOOSE's turbulence model is k-epsilon, not {model}",
+                         code="unsupported")  # fmt: skip
+    if model == "k-epsilon" and heat:
+        raise InputError("MOOSE solves turbulent flow without heat in it so far",
+                         code="unsupported")  # fmt: skip
+    if model == "laminar" and step.settings.get("linear_solver") == "iterative":
+        # a saddle point: AMG won't take it
+        raise InputError("MOOSE solves laminar flow with the direct linear solver so far",
+                         code="unsupported")  # fmt: skip
     if len(comp.materials) != 1:
         raise InputError("MOOSE's flow takes one fluid material", code="unsupported")
     m = project.get(comp.materials[0].material, Material)
@@ -132,6 +145,9 @@ def write(inp, project, comp, step, mesh: Mesh, names: dict[str, str], heat: boo
             walls.append((names[f.selection], "noslip" if f.type == "wall" else "symmetry"))
     if not outlets:  # an incompressible flow with no pressure set has none of its level
         raise InputError("MOOSE's flow needs a pressure outlet", code="invalid_input")
+    if model == "k-epsilon":
+        _turbulent(inp, comp, step, mesh, names, props, features, inlets, outlets, walls)
+        return True
     physics = inp["Physics"].section("NavierStokes").section("Flow").section("flow")
     physics.set(compressibility="incompressible", block=names[comp.materials[0].selection],
                 density=float(props["density"]),
@@ -153,6 +169,99 @@ def write(inp, project, comp, step, mesh: Mesh, names: dict[str, str], heat: boo
     if heat:
         _heat(physics, comp, features, names, props, inlets, walls)
     physics.close()
+    return False
+
+
+def _turbulent(inp, comp, step, mesh, names, props, features, inlets, outlets, walls) -> None:
+    """k-epsilon with wall functions on MOOSE's linear segregated path
+    (`FlowSegregated`, `TurbulenceSegregated`, solved by SIMPLE), where its turbulent
+    channels are validated; Newton on the coupled k-epsilon system is not. Each inlet's
+    k = 1.5 (U I)² and epsilon = C_mu^0.75 k^1.5 / (0.07 D_h), as on OpenFOAM and
+    Code_Saturne (I default 0.05, D_h default 4A/P); the outlets let k and epsilon out;
+    no-slip walls take the equilibrium wall functions (`eq_newton`), symmetry planes
+    nothing (zero gradient). The step's `iterations` are SIMPLE's (default 2000)."""
+    from puzzle.adapters.common import hydraulic_diameter
+
+    given = [s for s in ("tolerance", "max_iterations", "linear_solver") if s in step.settings]
+    if given:  # Newton's settings; SIMPLE is held by its iterations
+        raise InputError(f"MOOSE's turbulent flow is solved by SIMPLE, which takes no "
+                         f"{', '.join(given)}: set iterations", code="unsupported")  # fmt: skip
+    states = []
+    for f in features:
+        if f.type != "velocity_inlet":
+            continue
+        v = {k: q.to_si() for k, q in f.values.items()}
+        k = 1.5 * (v["U"] * v.get("intensity", 0.05)) ** 2
+        d = v.get("hydraulic_diameter") or hydraulic_diameter(mesh.groups[f.selection], mesh)
+        states.append((names[f.selection], k, CMU**0.75 * k**1.5 / (0.07 * d)))
+    if not states:
+        raise InputError("MOOSE's turbulent flow needs a velocity inlet", code="invalid_input")
+    nav = inp["Physics"].section("NavierStokes")
+    physics = nav.section("FlowSegregated").section("flow")
+    start = inlets[0][1]
+    physics.set(block=names[comp.materials[0].selection],
+                density=float(props["density"]),
+                dynamic_viscosity=float(props["dynamic_viscosity"]),
+                initial_velocity=[float(c) for c in start], initial_pressure=0.0,
+                inlet_boundaries=[b for b, _ in inlets],
+                momentum_inlet_types=["fixed-velocity"] * len(inlets),
+                momentum_inlet_functors="'" + "; ".join(
+                    " ".join(f"{c:.12g}" for c in u) for _b, u in inlets) + "'",
+                outlet_boundaries=[b for b, _ in outlets],
+                momentum_outlet_types=["fixed-pressure"] * len(outlets),
+                pressure_functors=[float(p) for _, p in outlets],
+                include_symmetrized_viscous_stress=True, orthogonality_correction=False,
+                pressure_two_term_bc_expansion=False, momentum_two_term_bc_expansion=False,
+                momentum_advection_interpolation="upwind",
+                system_names=list(SYSTEMS[:4]), rhie_chow_uo_name="rc")  # fmt: skip
+    if walls:
+        physics.set(wall_boundaries=[b for b, _ in walls],
+                    momentum_wall_types=[t for _, t in walls])  # fmt: skip
+    physics.close().close()
+    k0, eps0 = states[0][1], states[0][2]
+    turbulence = nav.section("TurbulenceSegregated").section("k-epsilon")
+    # on the flow's block: the flow finds its turbulence by block, and one left on every
+    # block was never found (the momentum took the laminar viscosity alone: a plug flow
+    # at a ninth of Dean's friction)
+    turbulence.set(turbulence_handling="k-epsilon", coupled_flow_physics="flow",
+                   block=names[comp.materials[0].selection],
+                   tke_name=TKE, tked_name=TKED,
+                   system_names=list(SYSTEMS[4:]), initial_tke=k0, initial_tked=eps0,
+                   C_mu=CMU, sigma_k=1.0, sigma_eps=1.3, C1_eps=1.44, C2_eps=1.92,
+                   mu_t_ratio_max=1e20, C_pl=1e10,
+                   turbulence_walls=[b for b, t in walls if t == "noslip"] or "''",
+                   wall_treatment_eps="eq_newton", bulk_wall_treatment=False,
+                   use_nonorthogonal_correction=False)  # fmt: skip
+    turbulence.close().close()
+    nav.close()
+    bcs = inp["LinearFVBCs"]
+    for var, at in ((TKE, 1), (TKED, 2)):
+        for b, *values in states:
+            bcs.block(f"inlet_{var}_{b}", type="LinearFVAdvectionDiffusionFunctorDirichletBC",
+                      boundary=b, variable=var, functor=float(values[at - 1]))  # fmt: skip
+        for b, _p in outlets:
+            bcs.block(f"outlet_{var}_{b}", type="LinearFVAdvectionDiffusionOutflowBC",
+                      boundary=b, variable=var, use_two_term_expansion=False)  # fmt: skip
+    inp["Problem"].set(linear_sys_names=list(SYSTEMS), previous_nl_solution_required=True)
+    n = int(step.settings.get("iterations", 2000))
+    ex = inp["Executioner"]
+    ex.set(type="SIMPLE", rhie_chow_user_object="rc",
+           momentum_systems=list(SYSTEMS[:3]), pressure_system=SYSTEMS[3],
+           turbulence_systems=list(SYSTEMS[4:]),
+           momentum_l_abs_tol=1e-14, pressure_l_abs_tol=1e-14, turbulence_l_abs_tol=1e-14,
+           momentum_l_tol=1e-14, pressure_l_tol=1e-14, turbulence_l_tol=1e-14,
+           momentum_equation_relaxation=0.7, pressure_variable_relaxation=0.3,
+           turbulence_equation_relaxation=[0.2, 0.2], turbulence_field_relaxation=[0.2, 0.2],
+           num_iterations=n, pressure_absolute_tolerance=SIMPLE_TOLERANCE,
+           momentum_absolute_tolerance=SIMPLE_TOLERANCE,
+           turbulence_absolute_tolerance=[SIMPLE_TOLERANCE] * 2,
+           momentum_petsc_options_iname="'-pc_type -pc_hypre_type'",
+           momentum_petsc_options_value="'hypre boomeramg'",
+           pressure_petsc_options_iname="'-pc_type -pc_hypre_type'",
+           pressure_petsc_options_value="'hypre boomeramg'",
+           turbulence_petsc_options_iname="'-pc_type -pc_hypre_type'",
+           turbulence_petsc_options_value="'hypre boomeramg'",
+           print_fields=False, continue_on_max_its=True)  # fmt: skip
 
 
 def _heat(physics, comp, flow_features, names, props, inlets, walls) -> None:
