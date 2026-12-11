@@ -104,9 +104,19 @@ triangles (the solver setting *Facet angle*, 1° by default; the run reports eac
 faceted volume against the CAD's), and tallies on the tetrahedral mesh. Every body needs
 a material with a composition, or the library's **Vacuum (void)** for empty space (a
 plasma chamber, a gap): nothing to transport through, so no data needed. The outside is vacuum: a particle that leaves never comes
-back (*Vacuum boundary* on faces says so; a reflective boundary is not written yet). A
+back (*Vacuum boundary* on faces says so). A *Reflective boundary* mirrors particles
+back instead: one cell of an infinite lattice, a fuel pin among its neighbours. It must
+cover every outer face (a mirror on some faces and vacuum on the rest is refused). A
 point source is a vertex, so it sits on a face; Puzzle moves it a few micrometres into
 the body.
+
+**Temperatures and bound atoms.** Cross sections are read at 294 K unless a body has a
+*Temperature (cross sections at)*: then at its temperature, interpolated between the
+library's (250 to 2500 K). A hot fuel absorbs more in its resonances (Doppler
+broadening), so k falls as it heats. Hydrogen in water (and carbon in graphite, and so
+on) scatters slow neutrons as a bound atom: name the thermal scattering table on the
+material's composition (`c_H_in_H2O` for light water; the assistant can set it), or a
+thermal reactor's k is far off.
 
 The study's **nuclear data** is a library by name: FENDL-3.2c for a fusion source,
 ENDF/B-VII.1 otherwise, unless you choose (and a fill for what the library lacks).
@@ -165,6 +175,18 @@ components on the same geometry. The run reports how uncertain the heat is, in t
 and element by element: conduction smooths element noise, so a temperature can be good
 while most elements are noisy, but a steep gradient over a few elements needs more
 particles.
+
+**Solved together, on Cardinal.** One component with radiation transport and heat
+transfer joined by the *Neutronics feedback* coupling, solved by **Cardinal**: each pass
+OpenMC tallies the heating on the mesh, the heat solve takes it, and the temperatures go
+back into the transport, each body at its average. With solid mechanics too, joined to
+the heat by *Thermal expansion*, the structure is solved with the heat each pass. An
+eigenvalue step needs its *power* (the heating is scaled to it); a fixed source is
+scaled by its strength. Settings: OpenMC's, then *Passes* (4), *Relaxation* (1: below 1
+damps a coupling that swings between passes) and *Temperature feedback* (off: one pass,
+the heating one way, the bodies at their given temperatures). Results: temperature
+(displacement and stress with the structure), the last pass's nuclear heating with its
+relative error, and k with its standard deviation. Cardinal runs from Puzzle's own image.
 
 OpenMC runs from Puzzle's image (Docker or Podman), the library read where it is
 installed. How the answers were checked: [Radiation transport](help:verification/radiation-transport).

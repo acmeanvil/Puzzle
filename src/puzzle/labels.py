@@ -68,6 +68,7 @@ VALUES = {
     "non_isothermal_flow": "Non-isothermal flow",  # ADR 0111: a coupling
     "poroelasticity": "Poroelasticity",  # ADR 0111: Biot's coupling, consolidation
     "fluid_structure_interaction": "Fluid–structure interaction",  # ADR 0111
+    "neutronics_feedback": "Neutronics feedback",  # ADR 0112 step 6: Cardinal
     # ADR 0111: a phase field's equation
     "allen_cahn": "Allen–Cahn (order parameter, not conserved)",
     "cahn_hilliard": "Cahn–Hilliard (concentration, conserved)",

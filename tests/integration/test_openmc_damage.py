@@ -147,7 +147,7 @@ def test_dpa_helium_and_hydrogen_in_a_thin_iron_target(tmp_path):
     p, study, library = _project(tmp_path, dilute=1e-6, threshold=False)
     run = run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=3600)
     fields = run.results.steps[0].fields
-    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text())
+    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text(encoding="utf-8"))
     volume = sum(v["faceted_m3"] for v in facets["volumes"]) * 1e6  # cm^3
     track = (3 * volume / (4 * np.pi)) ** (1 / 3)  # cm: the faceted sphere's radius
     sigma = _sigma(library)
@@ -171,7 +171,7 @@ def test_the_elements_sum_to_the_body_in_solid_iron(tmp_path):
     p, study, _ = _project(tmp_path, dilute=1.0, threshold=True)
     run = run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=3600)
     fields = run.results.steps[0].fields
-    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text())
+    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text(encoding="utf-8"))
     faceted = sum(v["faceted_m3"] for v in facets["volumes"])
     mesh = run.mesh
     vol = {}

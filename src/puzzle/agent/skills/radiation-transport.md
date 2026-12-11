@@ -36,8 +36,15 @@ composition and a density, and the study a library.
   in the fissionable bodies); one given is the first guess.
 - **Geometry**: OpenMC tracks on the bodies themselves, faceted (DAGMC): the run reports
   each body's faceted volume against the CAD's (`openmc.json`). Outer faces are vacuum:
-  particles leaving never come back. `vacuum_boundary` says so on faces; a
-  `reflective_boundary` is refused (not written yet). Every body needs a material.
+  particles leaving never come back. `vacuum_boundary` says so on faces;
+  `reflective_boundary` mirrors them (a lattice cell), and must then cover every outer
+  face (partial mirrors are refused: OpenMC 0.15.3 loses particles at DAGMC mirrors
+  inside a bounding cell, so the DAGMC model is the root). Every body needs a material.
+- **Temperatures**: `transport_temperature` on a body (`T`, K) reads its cross sections
+  at that temperature (interpolated between the library's 250, 294, 600, 900, 1200 and
+  2500 K); 294 K otherwise. **Bound atoms**: `Composition.thermal_scattering`, a list of
+  S(α,β) table names (`c_H_in_H2O`, `c_Graphite`, `c_H_in_ZrH`, ...), on the material;
+  any water-moderated or graphite system needs it.
   A point source sits on a vertex, so on a face: Puzzle moves it a few micrometres into
   the body (DAGMC loses particles started on a surface); half its particles leave at
   once if it is on the outside.
@@ -148,7 +155,8 @@ transmuted further. The neutron transport runs twice
 The heating heats a thermal study through a transfer, as eddy-current losses do: a
 `Transfer` with `field: "nuclear_heating"`, `role: "load"` and `target_selection` the
 body it heats (a heat study's component: OpenMC refuses a component that also has
-heat transfer, so the heat and the transport are two components on one geometry). It
+heat transfer, so the heat and the transport are two components on one geometry; to
+solve them together with the temperature fed back, use Cardinal, below). It
 becomes a `heat_generation` there, the body's power kept exactly; the temperature then
 goes on to a structural study through a temperature transfer, as from any thermal
 study. Any of the thermal solvers takes it. The run says how noisy the heat is: the
@@ -156,6 +164,23 @@ body total's uncertainty and the share of its elements above 10 % relative error
 warning past 5 % on the total or half the elements). Conduction smooths element noise,
 so a temperature can be good while most elements are noisy; a temperature gradient
 or a peak in a small region is what needs more particles.
+
+## Solved together: Cardinal
+
+Solver `cardinal`: one component with `radiation_transport` and `heat_transfer` and the
+coupling `neutronics_feedback` (and `solid_mechanics` with `thermal_expansion` to solve
+the structure with the heat). One step, `stationary` (a fixed source, scaled by its
+strength) or `eigenvalue` (`power` in W required: the heating is scaled to it). OpenMC is
+the main application on the tally mesh, MOOSE's heat (and structure) input the
+sub-application; each pass the heating goes to the heat and each body's mean temperature
+comes back as its cell's. Settings: OpenMC's plus `iterations` (passes, 4),
+`relaxation` (1.0; below 1 damps oscillating passes), `temperature_feedback` (true; false:
+one pass, one way). Results: MOOSE's fields (temperature; displacement and stress with
+the structure), the last pass's `nuclear_heating` and its rel. error, `k_eff` and
+`k_eff_std_dev`; `cardinal.json` `by_pass` has each pass's heating, hottest cell, worst
+relative error and k. Its features are OpenMC's (no dosimetry) and MOOSE's heat and
+structural boundary conditions; give the heat its own materials' conductivity (a gap
+body needs a material for both: helium, not the vacuum).
 
 ## Benchmarks
 
@@ -196,6 +221,19 @@ steel slab held cold on one face; its far face's mean temperature within 0.2 % o
 exact T0 + ∫q x dV/(kA), Code_Aster within 7e-5 of the rise of CalculiX, and the thermal
 growth of the far face within 4e-8 of α∫ΔT dV/A.
 
+`tests/integration/test_openmc_doppler.py`: Mosteller's Doppler-defect pin cell (UO2
+3.1 %, borated water, all faces mirrors) on ENDF/B-VII.1: k 1.17718 ± 29 pcm at hot zero
+power and 1.16747 ± 26 pcm at full power against MCNP6.2's 1.17705 and 1.16759, the fuel
+temperature coefficient −2.355 ± 0.094 pcm/K against −2.29 ± 0.03.
+
+`tests/integration/test_cardinal.py`: step 3's slab on Cardinal, one way (+0.00 % of the
+closed form), with feedback (two passes, the same), and with the structure by thermal
+expansion (the far face's growth +5e-15 of α∫ΔT dV/A); Mosteller's pin at 26 W with the
+fuel temperature fed back: fuel 909.6 K, k 1.16768 ± 80 pcm against OpenMC alone at
+those temperatures 1.16800 ± 31 pcm, FTC −2.273 ± 0.201 pcm/K against −2.29. Cardinal's
+DAGMC has no Double-Down: about 4.4M particles an hour on four threads, so keep its
+settings small (the pin test is 2½ hours).
+
 ## Mistakes
 
 - Reading a peak without its error: on fine meshes most elements are noisy while the
@@ -206,5 +244,7 @@ growth of the far face within 4e-8 of α∫ΔT dV/A.
 - Photon transport off for heating in steel or anything thin: the photons carry much
   of the heat away from where they are born.
 - Too few inactive batches in an eigenvalue run: the fission source must settle first.
+- A light-water or graphite system without its thermal scattering table, or a hot fuel
+  without its `transport_temperature`: k is wrong by far more than its statistics.
 - A point source meant to be in empty space: it must be a vertex of a body; model the
   space around (air or a void material) and put the source on a vertex there.

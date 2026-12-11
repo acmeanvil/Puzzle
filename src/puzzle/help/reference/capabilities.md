@@ -47,6 +47,25 @@ An adapter claims a capability only once a benchmark for it passes; a study that
 
 Solve steps per job: any.
 
+<!-- key: solver:cardinal, capability:cardinal -->
+## Cardinal
+
+| Physics | Analyses |
+| --- | --- |
+| Heat transfer | eigenvalue, stationary |
+| Radiation transport | eigenvalue, stationary |
+| Solid mechanics | eigenvalue, stationary |
+
+| Capability | Written |
+| --- | --- |
+| features | acceleration, convection, displacement, fixed, force, gravity, heat_flux, plasma_source, point_source, pressure, reflective_boundary, rotation, temperature, transport_temperature, vacuum_boundary, volume_source |
+| contacts | bonded_conformal |
+| couplings | neutronics_feedback, thermal_expansion |
+| dimensions | 3d |
+| time schemes | backward_euler |
+
+Solve steps per job: 1.
+
 <!-- key: solver:code_aster, capability:code_aster -->
 ## Code_Aster
 
@@ -229,7 +248,7 @@ Solve steps per job: 1.
 
 | Capability | Written |
 | --- | --- |
-| features | dosimetry_reaction, plasma_source, point_source, vacuum_boundary, volume_source |
+| features | dosimetry_reaction, plasma_source, point_source, reflective_boundary, transport_temperature, vacuum_boundary, volume_source |
 | contacts | bonded_conformal, bonded_nonconformal |
 | dimensions | 3d |
 | time schemes | backward_euler |

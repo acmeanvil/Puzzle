@@ -28,6 +28,8 @@ TEXT = {
     "squeezing drives the fluid (Biot): consolidation, the settlement of a wet soil",
     "fluid_structure_interaction": "The flow's pressure and friction load the structure, "
     "and the structure's motion moves the fluid's boundary with it",
+    "neutronics_feedback": "The neutrons and photons heat the bodies, and the bodies' "
+    "temperature goes back into the transport (Doppler broadening): solved until both agree",
 }
 # The field that passes from the first physics to the second: a coupling wire's colour.
 CARRIES = {
@@ -38,6 +40,7 @@ CARRIES = {
     "non_isothermal_flow": "velocity",
     "poroelasticity": "pore_pressure",
     "fluid_structure_interaction": "pressure",
+    "neutronics_feedback": "nuclear_heating",
 }
 
 

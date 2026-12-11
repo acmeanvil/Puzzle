@@ -446,7 +446,7 @@ def generate_mesh(
 def _write_assembly(folder: Path) -> None:
     """The Gmsh model as it stands (assembled, fragmented, grouped): its B-rep, and each
     volume's physical groups, centre of mass and volume (m), to find it again by position
-    in the B-rep re-read (tags may differ)."""
+    in the B-rep re-read (tags may differ); each grouped face's likewise, by its area."""
     import json
 
     folder.mkdir(parents=True, exist_ok=True)
@@ -458,7 +458,16 @@ def _write_assembly(folder: Path) -> None:
         volumes.append({"tag": tag, "groups": sorted(g for g in groups if g),
                         "center": list(gmsh.model.occ.getCenterOfMass(dim, tag)),
                         "volume": gmsh.model.occ.getMass(dim, tag)})  # fmt: skip
-    text = json.dumps({"units": "m", "volumes": volumes}, indent=1)
+    # faces in a named group (a reflective boundary's, ADR 0112 step 6): found again the same way
+    faces = []
+    for dim, tag in gmsh.model.getEntities(2):
+        groups = [gmsh.model.getPhysicalName(2, g)
+                  for g in gmsh.model.getPhysicalGroupsForEntity(dim, tag)]  # fmt: skip
+        if any(groups):
+            faces.append({"tag": tag, "groups": sorted(g for g in groups if g),
+                          "center": list(gmsh.model.occ.getCenterOfMass(dim, tag)),
+                          "area": gmsh.model.occ.getMass(dim, tag)})  # fmt: skip
+    text = json.dumps({"units": "m", "volumes": volumes, "faces": faces}, indent=1)
     (folder / "volumes.json").write_text(text, encoding="utf-8")
 
 

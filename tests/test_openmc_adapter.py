@@ -155,8 +155,9 @@ def test_what_it_refuses(tmp_path, library):
                                 {"batches": 10, "inactive": 10})  # fmt: skip
     assert any("inactive batches" in p for p in OpenMCAdapter().check(project, study))
     reflect = Feature(type="reflective_boundary", selection="Bar/Tip")
-    project, comp, study = _bar(tmp_path / "f", [point, reflect])
-    assert any("reflective_boundary" in p for p in OpenMCAdapter().check(project, study))
+    project, comp, study = _bar(tmp_path / "f", [point, reflect])  # step 6: all, or none
+    with pytest.raises(InputError, match="must cover every outer face"):
+        _write(tmp_path / "f", project, comp, study)
 
 
 def test_the_library_is_part_of_the_run_key(tmp_path, library):
@@ -226,7 +227,7 @@ def test_tritons_become_rates_per_element_and_body_and_a_breeding_ratio(tmp_path
     np.savez(tmp_path / "elements.npz", ids=ids, centroids=centroids)
     (tmp_path / "spec.json").write_text(json.dumps({"materials": {
         "v1": {"body": "Ball/Breeder"}, "v2": {"body": "Ball/Shell, Ball/All"},
-        "v3": {"body": "Ball/Breeder"}}}))  # fmt: skip
+        "v3": {"body": "Ball/Breeder"}}}), encoding="utf-8")  # fmt: skip
     zero = np.zeros(2)
     np.savez(
         tmp_path / "results.npz", rate=np.array([1e18]),
@@ -265,7 +266,7 @@ def test_damage_and_gas_become_dpa_and_appm_per_atom_of_each_material(tmp_path):
              material=np.array(["v1", "v2", ""]))  # fmt: skip
     (tmp_path / "spec.json").write_text(json.dumps({"materials": {
         "v1": {"body": "Wall", "volume_cm3": 10.0},
-        "v2": {"body": "Breeder", "volume_cm3": 5.0}}}))  # fmt: skip
+        "v2": {"body": "Breeder", "volume_cm3": 5.0}}}), encoding="utf-8")  # fmt: skip
     z3, z2 = np.zeros(3), np.zeros(2)
     np.savez(
         tmp_path / "results.npz", rate=np.array([1e18]), body_names=np.array(["v1", "v2"]),
@@ -346,7 +347,7 @@ def test_dosimetry_tallies_become_rates_per_target_atom(tmp_path):
     np.savez(tmp_path / "elements.npz", ids=ids, centroids=centroids)
     (tmp_path / "spec.json").write_text(json.dumps({"materials": {}, "dosimetry": [
         {"label": "Ni-58(n,p) in Ball/Foil", "volume_cm3": 4.0},
-        {"label": "Au-197(n,γ) in Ball/Foil", "volume_cm3": 4.0}]}))  # fmt: skip
+        {"label": "Au-197(n,γ) in Ball/Foil", "volume_cm3": 4.0}]}), encoding="utf-8")  # fmt: skip
     one = np.zeros(1)
     np.savez(
         tmp_path / "results.npz", rate=np.array([1e12]), body_names=np.array(["v1"]),
@@ -420,7 +421,7 @@ def test_an_irradiation_becomes_a_step_per_time(tmp_path):
              material=np.array(["v1", ""]))  # fmt: skip
     (tmp_path / "spec.json").write_text(json.dumps({"materials": {"v1": {"body": "Wall"}},
         "irradiation": {"timesteps_s": [100.0, 50.0], "shares": [1.0, 0.0],
-                        "cooling_indices": [2]}}))  # fmt: skip
+                        "cooling_indices": [2]}}), encoding="utf-8")  # fmt: skip
     one, two = np.zeros(1), np.zeros(2)
     np.savez(
         tmp_path / "results.npz", rate=np.array([1e12]), body_names=np.array(["v1"]),
@@ -667,7 +668,7 @@ def test_activation_fields_cover_the_activation_mesh_alone(tmp_path):
              material=np.array(["v1", "v1"]))  # fmt: skip
     (tmp_path / "spec.json").write_text(json.dumps({"materials": {"v1": {"body": "Wall"}},
         "irradiation": {"timesteps_s": [100.0, 50.0], "shares": [1.0, 0.0],
-                        "cooling_indices": [2]}}))  # fmt: skip
+                        "cooling_indices": [2]}}), encoding="utf-8")  # fmt: skip
     one, two = np.zeros(1), np.zeros(2)
     np.savez(
         tmp_path / "results.npz", rate=np.array([1e12]), body_names=np.array(["v1"]),
@@ -684,3 +685,43 @@ def test_activation_fields_cover_the_activation_mesh_alone(tmp_path):
     assert cooled["activity"].ids.tolist() == [1]
     assert cooled["dose_rate"].ids.tolist() == [1]
     assert cooled["neutron_fluence"].ids.tolist() == [1, 2]
+
+
+def test_mirrors_temperatures_and_bound_atoms_are_written(tmp_path, library):
+    """Step 6: reflective faces as DAGMC surfaces (all the outer ones, else refused), a
+    body's temperature on its material, a material's S(alpha, beta) tables."""
+    hot = Feature(type="transport_temperature", selection="Bar/Body",
+                  values={"T": Quantity(value=900.0, unit="K")})  # fmt: skip
+    ends = Feature(type="reflective_boundary", selection="Bar/Root")
+    project, comp, study = _bar(tmp_path, [_source("volume_source", "Bar/Body", spectrum=1,
+                                                   E=14.1, strength=1e10), hot, ends])  # fmt: skip
+    steel = project.get(comp.materials[0].material, Material)
+    steel.composition.thermal_scattering = ["c_Fe56"]
+    with pytest.raises(InputError, match="must cover every outer face"):
+        _write(tmp_path, project, comp, study)
+    geo = project.get(comp.parts[0].geometry, Geometry)
+    faces = [f.name for f in import_step(tmp_path / "bar.step").of_dim(2)]
+    geo.selections.append(NamedSelection(name="Outside", entity="face", members=faces))
+    ends.selection = "Bar/Outside"
+    _, _, run = _write(tmp_path, project, comp, study)
+    spec = json.loads((run.parent / "spec.json").read_text(encoding="utf-8"))
+    facets = json.loads((run.parent / "dagmc" / "facets.json").read_text(encoding="utf-8"))
+    assert sorted(spec["reflecting"]) == sorted(int(s) for s in facets["surfaces"])
+    assert len(spec["reflecting"]) == 6
+    (m,) = spec["materials"].values()
+    assert m["temperature_K"] == 900.0 and m["thermal_scattering"] == ["c_Fe56"]
+    hot.values["T"] = Quantity(value=-1.0, unit="K")
+    with pytest.raises(InputError, match="above 0 K"):
+        _write(tmp_path, project, comp, study)
+
+
+def test_no_bound_atoms_keep_older_hashes():
+    from puzzle.project.graph import _own
+
+    with_none = Material(name="Steel", composition={"fractions": {"Fe": 1.0}})
+    assert "thermal_scattering" not in _own(with_none)["composition"]
+    bound = Material(
+        name="Water",
+        composition={"fractions": {"H1": 2.0, "O16": 1.0}, "thermal_scattering": ["c_H_in_H2O"]},
+    )
+    assert _own(bound)["composition"]["thermal_scattering"] == ["c_H_in_H2O"]

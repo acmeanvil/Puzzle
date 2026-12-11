@@ -383,6 +383,14 @@ CATALOG: dict[str, list[FeatureSpec]] = {
         ),  # fmt: skip
         FeatureSpec("vacuum_boundary", "Vacuum boundary (particles leave)"),
         FeatureSpec("reflective_boundary", "Reflective boundary (mirror)"),
+        # step 6: a body's temperature, the cross sections' (Doppler broadening, S(a,b));
+        # bodies without one at 294 K
+        FeatureSpec(
+            "transport_temperature",
+            "Temperature (cross sections at)",
+            entity="body",
+            values={"T": (294.0, "K")},
+        ),
     ],
     # ADR 0111: one fluid filling a porous medium (MOOSE's PorousFlow), Darcy's law; the
     # pressure is the pore pressure above hydrostatic. A face left alone is impermeable.

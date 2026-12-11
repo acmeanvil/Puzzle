@@ -38,9 +38,10 @@ def _component_study(project, name, physics, steps, solver, **component):
     return project.add(Study(name=name, component=comp.id, solver=solver, steps=steps))
 
 
-def test_all_eleven_solvers_are_registered():
+def test_all_twelve_solvers_are_registered():
     assert set(available_adapters()) == {
         "openmc",  # ADR 0112: radiation transport
+        "cardinal",  # ADR 0112 step 6: OpenMC with MOOSE's heat and structure
         "moose",  # ADR 0111: coupled multiphysics
         "palace",  # ADR 0111: electromagnetic waves
         "opencourant",  # ADR 0085: explicit dynamics

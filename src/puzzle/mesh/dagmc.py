@@ -14,7 +14,8 @@ checked closed: every edge of its faces belongs to exactly two of its triangles.
 
 The `.h5m` itself is written by MOAB in OpenMC's runtime (`adapters/openmc`), from what
 `write` leaves here: `facets.npz` (vertices in cm, each surface's triangles) and
-`facets.json` (surfaces' senses, volumes' groups and volumes).
+`facets.json` (surfaces' senses, volumes' groups and volumes; named faces' groups, for a
+reflective boundary).
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ class Facets:
     senses: dict[int, tuple[int, int]] = field(default_factory=dict)  # id -> (forward, reverse)
     volumes: dict[int, Volume] = field(default_factory=dict)
     facet_angle: float = 1.0
+    surface_groups: dict[int, list[str]] = field(default_factory=dict)  # named faces' groups
 
     @property
     def triangles(self) -> int:
@@ -68,7 +70,8 @@ def facets(folder: Path, facet_angle: float = 1.0) -> Facets:
     from puzzle.geometry import gmsh_session
 
     folder = Path(folder)
-    saved = json.loads((folder / "volumes.json").read_text(encoding="utf-8"))["volumes"]
+    assembly = json.loads((folder / "volumes.json").read_text(encoding="utf-8"))
+    saved = assembly["volumes"]
     if not saved:
         raise FacetError("the component has no solid volumes to transport through")
     with gmsh_session("dagmc"):
@@ -98,6 +101,7 @@ def facets(folder: Path, facet_angle: float = 1.0) -> Facets:
             tri = np.vectorize(row.get)(np.asarray(nodes[0]).reshape(-1, 3))
             out.surfaces[surface] = tri
             out.senses[surface] = (owners[0], owners[1] if len(owners) > 1 else 0)
+        out.surface_groups = _match_faces(assembly.get("faces", []), set(out.surfaces))
     _orient(out)
     _volumes_and_closure(out)
     return out
@@ -124,6 +128,30 @@ def _match_volumes(saved: list[dict]) -> dict[int, list[str]]:
         out[tag] = saved[int(found[0])]["groups"]
     if len(out) != len(saved):
         raise FacetError(f"{len(saved)} volumes assembled, {len(out)} re-read")
+    return out
+
+
+def _match_faces(saved: list[dict], surfaces: set[int]) -> dict[int, list[str]]:
+    """Each re-read face in a named group (ADR 0112 step 6), found by centre of mass and
+    area together; faces no volume holds are left out."""
+    import gmsh
+
+    if not saved:
+        return {}
+    centers = np.array([f["center"] for f in saved])
+    areas = np.array([f["area"] for f in saved])
+    scale = max(float(np.ptp(centers, axis=0).max()) if len(saved) > 1 else 0.0,
+                float(areas.max()) ** 0.5)  # fmt: skip
+    out: dict[int, list[str]] = {}
+    for _, tag in gmsh.model.getEntities(2):
+        if tag not in surfaces:
+            continue
+        c = np.array(gmsh.model.occ.getCenterOfMass(2, tag))
+        a = gmsh.model.occ.getMass(2, tag)
+        near = np.linalg.norm(centers - c, axis=1) <= 1e-6 * scale
+        found = np.flatnonzero(near & np.isclose(areas, a, rtol=1e-6, atol=0.0))
+        if len(found):
+            out[tag] = saved[int(found[0])]["groups"]
     return out
 
 
@@ -234,15 +262,18 @@ def write(out: Facets, folder: Path) -> dict:
         ],  # fmt: skip
         "worst_volume_error": out.worst_error(),
     }
+    if out.surface_groups:
+        report["surface_groups"] = {str(s): g for s, g in out.surface_groups.items()}
     (folder / "facets.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     return report
 
 
 def build_h5m(folder: Path, materials: dict[int, str], runner=None, check: bool = True,
-              volumes: int = 0, say=None) -> dict:  # fmt: skip
+              volumes: int = 0, say=None, reflecting=()) -> dict:  # fmt: skip
     """dagmc.h5m in `folder` (beside facets.npz/json), written by MOAB in OpenMC's runtime;
     `check`: DAGMC's watertightness check; `volumes`: OpenMC's own estimate of each cell's
-    volume from that many points. Returns the job's result; FacetError if not watertight."""
+    volume from that many points; `reflecting`: surfaces made mirrors. Returns the job's
+    result; FacetError if not watertight."""
     import shutil
 
     from puzzle.nuclear_data import process
@@ -257,6 +288,8 @@ def build_h5m(folder: Path, materials: dict[int, str], runner=None, check: bool 
         args.append("--check")
     if volumes:
         args += ["--volumes", str(volumes)]
+    if reflecting:
+        args += ["--reflecting", json.dumps([int(s) for s in reflecting])]
     result = process.run_script(run, job, args, folder, say)
     if check and result.get("watertight") is False:
         raise FacetError(f"DAGMC finds the geometry leaky: {result.get('check')}")

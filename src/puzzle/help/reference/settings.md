@@ -117,6 +117,72 @@ An increment taking more iterations than this is converged, but the next one is 
 
 From this iteration on, residuals growing in two iterations running cut the increment back; larger is more patient with contact.
 
+<!-- key: setting:cardinal -->
+## Cardinal
+
+<!-- key: setting:cardinal:particles -->
+### Particles per batch
+
+`particles`, the solver's `settings.particles`; an integer; default 100000; for every step.
+
+Histories followed in each batch. The relative error of a tally falls as one over the square root of all the histories run.
+
+<!-- key: setting:cardinal:batches -->
+### Batches
+
+`batches`, the solver's `settings.batches`; an integer; default 20; for every step.
+
+Batches run; statistics come from the spread between them. An eigenvalue run counts its inactive batches among them.
+
+<!-- key: setting:cardinal:inactive -->
+### Inactive batches
+
+`inactive`, the solver's `settings.inactive`; an integer; default 5; for eigenvalue.
+
+Eigenvalue runs: the first batches, run only to converge the fission source, tallying nothing. Must be fewer than the batches.
+
+<!-- key: setting:cardinal:seed -->
+### Random seed
+
+`seed`, the solver's `settings.seed`; an integer; default 1; for every step; shown at the power-user level.
+
+The same seed, model and settings give the same answer.
+
+<!-- key: setting:cardinal:photon_transport -->
+### Follow photons
+
+`photon_transport`, the solver's `settings.photon_transport`; a bool; default True; for every step.
+
+Follow the photons neutrons make, so their energy is deposited where they go. Off, it is deposited where they are born: faster, wrong in thin or light parts.
+
+<!-- key: setting:cardinal:facet_angle -->
+### Facet angle
+
+`facet_angle`, the solver's `dagmc facet angle`; a number; default 1.0; in deg; for every step; shown at the power-user level.
+
+How far each triangle of a curved face may turn: the geometry OpenMC tracks on is faceted, and smaller angles keep its volume closer to the CAD's (each volume's difference is reported). A sphere loses about 1e-4 of its volume at 1 degree.
+
+<!-- key: setting:cardinal:iterations -->
+### Passes
+
+`iterations`, the solver's `Executioner/num_steps`; an integer; default 4; for every step.
+
+Transport, then heat, then the temperatures back into the transport: how many times. Without temperature feedback, one.
+
+<!-- key: setting:cardinal:relaxation -->
+### Relaxation
+
+`relaxation`, the solver's `Problem/relaxation_factor`; a number; default 1.0; for every step; shown at the power-user level.
+
+Each pass's share of the new heating, the rest the last pass's: below 1 damps a coupling that swings between passes.
+
+<!-- key: setting:cardinal:temperature_feedback -->
+### Temperature feedback
+
+`temperature_feedback`, the solver's `temperature transfer`; a bool; default True; for every step.
+
+The temperatures solved go back into the transport (Doppler broadening). Off: the transport at the bodies' given temperatures, its heating into the heat solve once.
+
 <!-- key: setting:code_aster -->
 ## Code_Aster
 

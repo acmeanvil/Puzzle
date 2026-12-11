@@ -143,7 +143,7 @@ FEATURES = {
     # radiation transport (ADR 0112): sources as sources, vacuum where particles leave
     "point_source": "heat", "volume_source": "heat", "vacuum_boundary": "outlet",
     "reflective_boundary": "mirror", "plasma_source": "heat",
-    "dosimetry_reaction": "probe",
+    "dosimetry_reaction": "probe", "transport_temperature": "temperature",
     # porous flow (ADR 0111): a held pressure where water leaves, a flux where it comes in
     "pore_pressure": "outlet", "fluid_flux": "inlet",
     # a phase field (ADR 0111): its starting state on bodies, a value held on faces

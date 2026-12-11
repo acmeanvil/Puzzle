@@ -33,10 +33,20 @@ statistical error, so each check allows for it as well as a fixed tolerance.
 | The same: H*(10) rate an hour on, one sphere removed, 1,575 elements in the spheres' box alone | A Σ y h10(E) ⟨1/(4πd²)⟩, d from the one left, ICRP-74 | the same | 8 % + 4σ each; mean 2 % | −0.84 % (by error), spread 8.1 % (5 mm voxels) |
 | FNG-ITER dose experiment, campaign 1 (SINBAD NEA-1553/55): H*(10) in the counter at 1, 7, 15, 30, 60 days | measured (Geiger-Müller) | ENDF/B-VIII.0, its chain cut 4 deep | C/E 0.75–1.5 | 0.936, 1.093, 1.155, 1.164, 1.196 |
 | The same, against Peterson et al.'s cell-based OpenMC R2S on the same model | their Table 5 | the same | 15 % | 1.066, 0.941, 0.873, 0.890, 1.022 |
+| FNG-ITER, campaign 2: H*(10) in the NE105 scintillator at 19 times, 1.2 hours to 20 days | measured (UKAEA-CCFE-PR(19)76, Table 5) | the same | C/E 0.6–1.6 | 0.73–0.94, mean 0.838 |
+| The same, against UKAEA's OpenMC R2S | their C/E | the same | (printed) | 0.92–1.03 of theirs, mean 0.980 |
 | The same: Ni-58(n,p) in the six foils | measured | IRDFF-II on the same | 15 % + 3σ each; mean within 5 % + 3σ of theirs (0.946) | C/E 0.965, 0.836, 0.998, 1.000, 0.840, 0.726 (σ 6–14 %); mean 0.907 ± 0.036 |
 | Slab heated by a 14.1 MeV point source: far face's mean temperature | T0 + ∫q x dV/(kA) | FENDL-3.2c | 2 % | +0.20 % (CalculiX) |
 | The same, Code_Aster against CalculiX | one mesh | | 1e-3 of the rise | 7.3e-5 |
 | The same, thermal growth of the far face | α ∫(T − T0) dV / A | | 1e-3 | +3.5e-8 |
+| Mosteller's Doppler-defect pin cell (3.1 % UO2, borated water, mirrored): k at hot zero power, fuel 600 K | MCNP6.2, 1.17705 ± 9 pcm | ENDF/B-VII.1 | 200 pcm + 3σ | 1.17718 ± 29 pcm (+13) |
+| The same, hot full power, fuel 900 K | MCNP6.2, 1.16759 ± 9 pcm | the same | 200 pcm + 3σ | 1.16747 ± 26 pcm (−12) |
+| The same: fuel temperature coefficient | MCNP6.2, −2.29 ± 0.03 pcm/K | the same | 0.15 pcm/K + 3σ | −2.355 ± 0.094 pcm/K |
+| Cardinal: the slab one way (feedback off), far face's mean temperature | T0 + ∫q x dV/(kA) | FENDL-3.2c | 2 % | +0.00 % |
+| Cardinal: the same, the temperature fed back (two passes) | the same; the first pass's heating | the same | 2 %; 3 % | +0.00 %; 494.2 → 496.0 W |
+| Cardinal: heat, structure and transport together, far face's growth | α ∫(T − T0) dV / A | the same | 1e-3 | +5e-15 |
+| Cardinal: Mosteller's pin at 26 W, the fuel's temperature fed back (three passes): k | OpenMC alone at the temperatures Cardinal solved | ENDF/B-VII.1 | 50 pcm + 3σ | 1.16768 ± 80 pcm (−32); fuel 909.6 K |
+| The same: fuel temperature coefficient, pass 1 (600 K) to the last | MCNP6.2, −2.29 pcm/K | the same | 0.4 pcm/K + 3σ | −2.273 ± 0.201 pcm/K |
 
 **The absorber.** A 4 cm cube of boron-10 thinned to 2.16 kg/m³ (Σ about 0.5 /cm), a
 0.0253 eV point source of 10¹² n/s at a corner. B-10 absorbs some 3840 b at that energy
@@ -192,7 +202,40 @@ neutrons leave them at 6–14 %). The counter's 1 mm aluminium shell is left out
 the test reads the deposit's `r2s` folder from `PUZZLE_FNG_DATA` (download
 `research_data.tar.xz` from doi.org/10.5281/zenodo.10660030 and extract `r2s/`), and needs
 `endf-b-viii.0`, `chain-endf-b8.0-pwr` and `irdff-ii`; it runs about two and a half hours.
-`tests/integration/test_openmc_fng_iter.py`.
+
+**FNG-ITER, campaign 2.** A second irradiation of the same block in 2000, five pulses
+over two days, read by a tissue-equivalent plastic scintillator (NE105, a 46 mm cylinder)
+in the cavity at 19 times from 1.2 hours to 20 days. The same model with that history and
+detector gives 0.73–0.94 of the measured dose (mean 0.84), within 8 % of UKAEA's OpenMC
+analysis at every time (0.92–1.03 of it): a little above it right after shutdown and a
+little below at long cooling, as campaign 1 sits against Peterson et al.'s. It runs about
+seven hours. `tests/integration/test_openmc_fng_iter.py`.
+
+**Doppler.** Mosteller's benchmark (LA-UR-07-1000, Appendix A) is a PWR pin cell, 3.1 %
+enriched UO2 in pure zirconium cladding with a void gap, in water with 1400 ppm
+boron at 600 K, every face a mirror (an infinite lattice), at hot zero power (the fuel at
+600 K) and hot full power (900 K, its radius grown by thermal expansion). It exercises
+three things a reactor model needs: mirrors (*Reflective boundary* on every outer face),
+each body's cross sections at its temperature (*Temperature (cross sections at)*), and
+water's hydrogen bound (`c_H_in_H2O` on the water's composition). Both k values are within
+13 pcm of MCNP6.2 on the same library (Brown, LA-UR-19-24824: 1.17705 and 1.16759) and the
+fuel temperature coefficient is −2.355 ± 0.094 pcm/K against its −2.29 (the 44 solutions
+Mosteller gathered averaged −2.30). `tests/integration/test_openmc_doppler.py`, about an
+hour.
+
+**Cardinal.** The same slab, solved on Cardinal in one run, OpenMC and MOOSE together:
+with the feedback off its far face is step 3's closed form on the heating Cardinal
+tallied, to the digits printed; with it on, the second pass runs at the temperatures the
+heat solve found (3.6 K above the first) and the heating moves by its statistics alone
+(iron's resonances barely broaden over a few kelvin). With solid mechanics joined by
+thermal expansion, the far face grows by exactly α∫(T − T0) dV/A (the slab's cold face held
+along x, its faces y = 0 and z = 0 on rollers: each ∫σ dV is then zero).
+Mosteller's pin at 26 W in a 10 cm slice, the fuel's conduction solved by MOOSE and its
+temperature fed back to OpenMC: the first pass runs at 600 K, the next at the fuel's
+909.6 K mean (clad and water stay near 600 K), and k falls by Doppler alone, 1.17789 to
+1.16768, a coefficient of −2.273 ± 0.201 pcm/K against the benchmark's −2.29. OpenMC
+alone, with each body set to the temperature Cardinal solved, gives k within 32 pcm.
+`tests/integration/test_cardinal.py`.
 
 `tests/integration/test_openmc_benchmarks.py`. `tests/integration/test_openmc.py` checks
 the plumbing: a steel block's heating summed over the mesh equals OpenMC's own total

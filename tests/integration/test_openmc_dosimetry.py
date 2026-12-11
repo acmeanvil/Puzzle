@@ -115,7 +115,7 @@ def _project(tmp_path, reactions: list[int], spectrum: int, energy_ev: float = 0
 def _run(tmp_path, p, study):
     run = run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=3600)
     fields = run.results.steps[0].fields
-    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text())
+    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text(encoding="utf-8"))
     volume = sum(v["faceted_m3"] for v in facets["volumes"]) * 1e6  # cm^3
     track = (3 * volume / (4 * np.pi)) ** (1 / 3)  # cm: the faceted sphere's radius
     rate = dict(zip(fields["dosimetry_rate"].components, fields["dosimetry_rate"].values[0],

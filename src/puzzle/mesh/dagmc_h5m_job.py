@@ -22,7 +22,8 @@ from pathlib import Path
 import numpy as np
 
 
-def write_h5m(folder, materials, filename="dagmc.h5m"):
+def write_h5m(folder, materials, filename="dagmc.h5m", reflecting=()):
+    """`reflecting`: surface ids in DAGMC's "boundary:Reflecting" group (a mirror)."""
     from pymoab import core, types
 
     data = np.load(folder / "facets.npz")
@@ -42,7 +43,7 @@ def write_h5m(folder, materials, filename="dagmc.h5m"):
     t_sense = tag("GEOM_SENSE_2", 2, types.MB_TYPE_HANDLE, types.MB_TAG_SPARSE)
     t_tol = tag("FACETING_TOL", 1, types.MB_TYPE_DOUBLE, types.MB_TAG_SPARSE)
     verts = mb.create_vertices(data["vertices"].ravel())
-    volume_sets = {}
+    volume_sets, surface_sets = {}, {}
     for v in meta["volumes"]:
         vs = mb.create_meshset()
         mb.tag_set_data(t_dim, vs, 3)
@@ -55,6 +56,7 @@ def write_h5m(folder, materials, filename="dagmc.h5m"):
         mb.tag_set_data(t_dim, s, 2)
         mb.tag_set_data(t_cat, s, "Surface")
         mb.tag_set_data(t_gid, s, int(sid))
+        surface_sets[int(sid)] = s
         conn = np.array([verts[int(i)] for i in tri.ravel()]).reshape(tri.shape)
         mb.add_entities(s, mb.create_elements(types.MBTRI, conn))
         mb.add_entities(s, [verts[int(i)] for i in np.unique(tri)])
@@ -73,6 +75,12 @@ def write_h5m(folder, materials, filename="dagmc.h5m"):
         mb.tag_set_data(t_name, g, f"mat:{name}")
         mb.tag_set_data(t_gid, g, i)
         mb.add_entities(g, members)
+    if reflecting:
+        g = mb.create_meshset()
+        mb.tag_set_data(t_cat, g, "Group")
+        mb.tag_set_data(t_name, g, "boundary:Reflecting")
+        mb.tag_set_data(t_gid, g, len(groups) + 1)
+        mb.add_entities(g, [surface_sets[int(s)] for s in reflecting])
     root = mb.create_meshset()
     mb.add_entities(root, mb.get_entities_by_type(0, types.MBENTITYSET))
     mb.tag_set_data(t_tol, root, 1.0e-4)
@@ -152,9 +160,10 @@ def main(argv=None):
     ap.add_argument("--materials", default="{}")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--volumes", type=int, default=0)
+    ap.add_argument("--reflecting", default="[]")  # surface ids, a JSON list
     a = ap.parse_args(argv)
     folder = Path(a.folder)
-    h5m = write_h5m(folder, json.loads(a.materials))
+    h5m = write_h5m(folder, json.loads(a.materials), reflecting=json.loads(a.reflecting))
     result = {"h5m": h5m.name, "bytes": h5m.stat().st_size}
     if a.check:
         result.update(check(h5m))

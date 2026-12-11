@@ -90,6 +90,10 @@ def material(name, m):
         else:
             mat.add_element(comp, fraction, percent_type=kind)
     mat.set_density("g/cm3", m["density_g_cm3"])
+    for table in m.get("thermal_scattering", ()):  # step 6: bound atoms' S(alpha, beta)
+        mat.add_s_alpha_beta(table)
+    if m.get("temperature_K"):
+        mat.temperature = m["temperature_K"]
     return mat
 
 
@@ -333,15 +337,15 @@ def fast_collapse(info):
     mx.MicroXS.from_multigroup_flux = from_multigroup_flux
 
 
-def irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling_geometry=None):
-    """An irradiation (step 5) through OpenMC's R2S manager: a regular voxel mesh over
-    the model (or the activated bodies' box), a neutron transport for each (voxel,
-    material)'s flux in CCFE-709's groups (the cross sections collapsed with it,
-    `fast_collapse`), the activation of each
-    (voxel, material) under the history then its cooling, and with the shutdown dose a
-    decay-photon transport at each cooling time (on `cooling_geometry`, the removed
-    bodies void, when there is one), the photon fluence on the voxels weighted by the
-    dose function (`dose_function`). Returns arrays for results.npz, prefixed "irr_"."""
+PHOTON_BATCH = 4  # cooling times per decay-photon process
+R2S_IDS = 9001  # the dose tally's and the voxel mesh's: the same in every process
+
+
+def r2s_models(spec, work, geometry, mats, settings, lo, hi, cooling_geometry=None,
+               reuse=False):  # fmt: skip
+    """The R2S manager's models: the voxel mesh, the neutron model and the photon model
+    with its dose tally (`irradiate`, and each decay-photon process with `reuse`, the
+    chain cut already written)."""
     import openmc
     import openmc.deplete
 
@@ -349,7 +353,10 @@ def irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling_geomet
     irr["chain"] = next(
         p for p in (irr["chain_host"], irr["chain_container"]) if Path(p).is_file()
     )  # this machine's path, else the mount
-    irr["chain"], cut = reduced_chain(irr["chain"], mats, irr.get("chain_depth", 0), work)
+    if reuse and irr.get("chain_depth") and (work / "chain_reduced.xml").is_file():
+        irr["chain"], cut = str(work / "chain_reduced.xml"), None
+    else:
+        irr["chain"], cut = reduced_chain(irr["chain"], mats, irr.get("chain_depth", 0), work)
     irr.setdefault("photon_particles", spec["particles"])
     openmc.config["chain_file"] = irr["chain"]  # decay photons read their data there
     if irr.get("box_cm"):  # the activated bodies' box, a hair wider
@@ -359,7 +366,7 @@ def irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling_geomet
     size = hi - lo
     voxel = irr["voxel_cm"] or float(size.max()) / 20.0
     dims = [max(1, int(np.ceil(x / voxel))) for x in size]
-    mesh = openmc.RegularMesh()
+    mesh = openmc.RegularMesh(mesh_id=R2S_IDS)
     mesh.lower_left, mesh.upper_right, mesh.dimension = lo.tolist(), hi.tolist(), dims
     total = float(sum(s["strength"] for s in spec["sources"]))  # n/s at full strength
     neutron = openmc.Model(geometry, openmc.Materials(mats.values()), copy_settings(settings))
@@ -370,7 +377,7 @@ def irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling_geomet
     # A voxel's decay photons are sampled across it and kept where its material is: a thin
     # wall fills a small share of a voxel, below OpenMC's default 5 % acceptance
     photon_settings.source_rejection_fraction = 1e-6
-    dose = openmc.Tally(name="dose")
+    dose = openmc.Tally(tally_id=R2S_IDS, name="dose")
     energies, coefficients = dose_function(irr.get("dose", "effective"))  # eV, pSv cm2
     dose.filters = [openmc.MeshFilter(mesh), openmc.ParticleFilter(["photon"]),
                     openmc.EnergyFunctionFilter(energies, coefficients)]  # fmt: skip
@@ -379,6 +386,38 @@ def irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling_geomet
     # material) missing from it, and the photons fly through the space left
     photon = openmc.Model(cooling_geometry or geometry, openmc.Materials(mats.values()),
                           photon_settings, openmc.Tallies([dose]))  # fmt: skip
+    return irr, mesh, dims, voxel, size, cut, total, neutron, photon
+
+
+def ray_samples(irr, dims):
+    """Each (voxel, material)'s volume by ray tracing: some 20 rays across a voxel each
+    way, so a thin wall's share of a voxel (what its activity is divided by) is good."""
+    return irr["ray_samples"] or 3 * (20 * max(dims)) ** 2
+
+
+def irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling_geometry=None):
+    """An irradiation (step 5) through OpenMC's R2S manager: a regular voxel mesh over
+    the model (or the activated bodies' box), a neutron transport for each (voxel,
+    material)'s flux in CCFE-709's groups (the cross sections collapsed with it,
+    `fast_collapse`), the activation of each
+    (voxel, material) under the history then its cooling, and with the shutdown dose a
+    decay-photon transport at each cooling time (on `cooling_geometry`, the removed
+    bodies void, when there is one), the photon fluence on the voxels weighted by the
+    dose function (`dose_function`). Returns arrays for results.npz, prefixed "irr_".
+
+    The decay photons run `PHOTON_BATCH` cooling times to a process of their own
+    (`photons`, this script with `--photons=`): OpenMC 0.15.3's loop over them grows by
+    some 5.6 GB a time at 35,000 regions and keeps it, past 97 GB at FNG-ITER campaign
+    2's 19 times."""
+    import gc
+    import subprocess
+
+    import openmc
+    import openmc.deplete
+
+    irr, mesh, dims, voxel, size, cut, total, neutron, photon = r2s_models(
+        spec, work, geometry, mats, settings, lo, hi, cooling_geometry)  # fmt: skip
+    lo, hi = np.asarray(mesh.lower_left, float), np.asarray(mesh.upper_right, float)  # the box's
     fast_collapse(info)
     r2s = openmc.deplete.R2SManager(neutron, mesh, photon)
     steps, shares = irr["timesteps_s"], irr["shares"]
@@ -386,16 +425,30 @@ def irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling_geomet
           f"{len(steps)} steps, chain {Path(irr['chain']).name}", flush=True)  # fmt: skip
     out = r2s.run(
         steps, [share * total for share in shares], timestep_units="s",
-        photon_time_indices=irr["cooling_indices"] if irr["shutdown_dose"] else [],
+        photon_time_indices=[],  # each batch of cooling times in its own process, below
         output_dir=work / "r2s", chain_file=irr["chain"],
         # each region's flux in CCFE-709's groups, the cross sections collapsed with it
         # (`fast_collapse`): "direct" tallies every chain nuclide's reactions in every
         # region, past 100 GB (and many hours) at FNG-ITER's 30,000 regions
         micro_kwargs={"energies": "CCFE-709", "reaction_rate_mode": "flux"},
-        # each (voxel, material)'s volume by ray tracing: some 20 rays across a voxel each
-        # way, so a thin wall's share of a voxel (what its activity is divided by) is good
-        mat_vol_kwargs={"n_samples": irr["ray_samples"] or 3 * (20 * max(dims)) ** 2},
+        mat_vol_kwargs={"n_samples": ray_samples(irr, dims)},
     )  # fmt: skip
+    cooling = list(irr["cooling_indices"]) if irr["shutdown_dose"] else []
+    if cooling:
+        del r2s
+        gc.collect()
+        for at in range(0, len(cooling), PHOTON_BATCH):
+            batch = cooling[at : at + PHOTON_BATCH]
+            print(f"PROGRESS decay photons: cooling times {at + 1}-{at + len(batch)} of "
+                  f"{len(cooling)}", flush=True)  # fmt: skip
+            done = subprocess.run([sys.executable, str(Path(__file__).resolve()),
+                                   str(work / "spec.json"),
+                                   "--photons=" + ",".join(str(t) for t in batch)])  # fmt: skip
+            if done.returncode != 0:
+                raise SystemExit(f"ERROR: the decay photons at cooling steps {batch} failed "
+                                 f"(exit {done.returncode})")  # fmt: skip
+        r2s = openmc.deplete.R2SManager(neutron, mesh, photon)
+        r2s.load_results(work / "r2s")
     mmv = r2s.results["mesh_material_volumes"]
     act_mats = r2s.results["activation_materials"]
     results = r2s.results["depletion_results"]
@@ -440,6 +493,27 @@ def irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling_geomet
     return arrays
 
 
+def photons(spec, work, geometry, mats, settings, lo, hi, cooling_geometry, indices):
+    """The decay-photon transports at cooling steps `indices`, in this process alone
+    (`irradiate`): R2S's saved neutron and activation results loaded, the photon model's
+    volume fractions the first process's (`r2s/photon_transport/mesh_material_volumes.npz`),
+    each time's statepoint in `r2s/photon_transport/time_<n>`."""
+    import openmc
+    import openmc.deplete
+
+    irr, mesh, dims, *_, neutron, photon = r2s_models(
+        spec, work, geometry, mats, settings, lo, hi, cooling_geometry, reuse=True)  # fmt: skip
+    openmc.config["chain_file"] = irr["chain"]
+    r2s = openmc.deplete.R2SManager(neutron, mesh, photon)
+    r2s.load_results(work / "r2s")
+    saved = work / "r2s" / "photon_transport" / "mesh_material_volumes.npz"
+    if saved.is_file():  # removed bodies: worked out once, by the first process
+        volumes = openmc.MeshMaterialVolumes.from_npz(saved)
+        mesh.material_volumes = lambda *args, **kwargs: volumes
+    r2s.step3_photon_transport(indices, None, work / "r2s" / "photon_transport",
+                               mat_vol_kwargs={"n_samples": ray_samples(irr, dims)})  # fmt: skip
+
+
 def copy_settings(settings):
     import copy
 
@@ -457,10 +531,31 @@ def padding(spec, lo, hi):
     return pad
 
 
+def cooling_geometry(spec, work, lo, hi, reflecting, reuse=False):
+    """Removed bodies void for the cooling: a second .h5m without them (written once; a
+    decay-photon process `reuse`s it), or None when nothing is removed."""
+    import openmc
+
+    volumes = spec["irradiation"].get("volumes_cooling")
+    if not volumes:
+        return None
+    h5m = work / "dagmc" / "dagmc_cooling.h5m"
+    if not (reuse and h5m.is_file()):
+        import dagmc_h5m_job
+
+        h5m = dagmc_h5m_job.write_h5m(work / "dagmc", volumes, filename="dagmc_cooling.h5m",
+                                      reflecting=reflecting)  # fmt: skip
+    dag = openmc.DAGMCUniverse(str(h5m), auto_geom_ids=True)
+    pad = padding(spec, lo, hi)
+    return openmc.Geometry(dag if reflecting else dag.bounded_universe(padding_distance=pad))
+
+
 def main(argv):
     import openmc
 
     spec_path = Path(argv[0]).resolve()
+    xml_only = "--xml" in argv[1:]  # step 6: the model for Cardinal, which runs it itself
+    batch = next((a.split("=", 1)[1] for a in argv[1:] if a.startswith("--photons=")), None)
     work = spec_path.parent
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     sys.path.insert(0, str(work))
@@ -468,12 +563,16 @@ def main(argv):
 
     libraries = [{k: lib[k] for k in ("id", "checksum")} for lib in spec["libraries"]]
     info = {"openmc": openmc.__version__, "facets": spec["facets"], "libraries": libraries}
-    h5m = dagmc_h5m_job.write_h5m(work / "dagmc", spec["volumes"])
-    sealed = dagmc_h5m_job.check(h5m)
-    info["watertight"] = sealed
-    if sealed["watertight"] is False:
-        raise SystemExit(f"ERROR: DAGMC finds the geometry leaky: {sealed['check']}")
-    print("PROGRESS DAGMC model written and watertight", flush=True)
+    reflecting = spec.get("reflecting", ())
+    if xml_only or batch is not None:  # Cardinal's image has no pymoab: the .h5m was built
+        h5m = work / "dagmc" / "dagmc.h5m"  # and checked beside (or by the first process)
+    else:
+        h5m = dagmc_h5m_job.write_h5m(work / "dagmc", spec["volumes"], reflecting=reflecting)
+        sealed = dagmc_h5m_job.check(h5m)
+        info["watertight"] = sealed
+        if sealed["watertight"] is False:
+            raise SystemExit(f"ERROR: DAGMC finds the geometry leaky: {sealed['check']}")
+        print("PROGRESS DAGMC model written and watertight", flush=True)
 
     xs = cross_sections(spec, work)
     openmc.config["cross_sections"] = str(xs)  # before elements expand: on this library
@@ -481,8 +580,10 @@ def main(argv):
     built = plasmas(spec, info)
     dag = openmc.DAGMCUniverse(str(h5m), auto_geom_ids=True)
     lo, hi = (np.asarray(b) for b in dag.bounding_box)
-    root = dag.bounded_universe(padding_distance=padding(spec, lo, hi))
-    geometry = openmc.Geometry(root)
+    if reflecting:  # every outer face a mirror (spec._reflecting): nothing leaves
+        geometry = openmc.Geometry(dag)
+    else:
+        geometry = openmc.Geometry(dag.bounded_universe(padding_distance=padding(spec, lo, hi)))
 
     settings = openmc.Settings()
     settings.run_mode = spec["mode"]
@@ -494,6 +595,24 @@ def main(argv):
     settings.photon_transport = spec["photon_transport"]
     settings.source = sources(spec, mats, lo, hi, built, work)
     settings.output = {"tallies": False}
+    if any(m.get("temperature_K") for m in spec["materials"].values()):
+        # step 6: bodies' temperatures, the library's between them interpolated
+        settings.temperature = {"method": "interpolation", "default": 294.0}
+    if xml_only:  # Cardinal sets the temperatures, adds the tallies and runs it
+        settings.temperature = {"method": "interpolation", "default": 294.0,
+                                "range": [250.0, 2500.0]}  # fmt: skip
+        materials = openmc.Materials(mats.values())
+        materials.cross_sections = str(xs)
+        openmc.Model(geometry, materials, settings).export_to_xml(work)
+        (work / "openmc.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+        print("RESULT " + json.dumps(info), flush=True)
+        return 0
+
+    if batch is not None:  # a batch of decay-photon transports (`irradiate`)
+        cooling = cooling_geometry(spec, work, lo, hi, reflecting, reuse=True)
+        photons(spec, work, geometry, mats, settings, lo, hi, cooling,
+                [int(t) for t in batch.split(",")])  # fmt: skip
+        return 0
 
     umesh = openmc.UnstructuredMesh(
         str(work / spec["tally_mesh"]), library="libmesh", length_multiplier=100.0
@@ -586,13 +705,7 @@ def main(argv):
     arrays["material_Ed_eV"] = np.array([per[n][1] for n in order])
     info["displacement_eV"] = {n: (None if np.isnan(per[n][1]) else per[n][1]) for n in order}
     if spec.get("irradiation"):
-        cooling = None
-        if spec["irradiation"].get("volumes_cooling"):  # removed bodies: void for the cooling
-            h5m_c = dagmc_h5m_job.write_h5m(work / "dagmc", spec["irradiation"]["volumes_cooling"],
-                                            filename="dagmc_cooling.h5m")  # fmt: skip
-            dag_c = openmc.DAGMCUniverse(str(h5m_c), auto_geom_ids=True)
-            pad = padding(spec, lo, hi)
-            cooling = openmc.Geometry(dag_c.bounded_universe(padding_distance=pad))
+        cooling = cooling_geometry(spec, work, lo, hi, reflecting)
         arrays.update(irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling))
     np.savez(work / "results.npz", rate=np.array([rate]), body_names=np.array(order), **arrays)
     (work / "openmc.json").write_text(json.dumps(info, indent=1), encoding="utf-8")

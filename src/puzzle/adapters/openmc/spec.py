@@ -110,6 +110,7 @@ def _composition(project: Project, material_id, where: str) -> dict:
         "enrichment": c.enrichment,
         "enrichment_target": c.enrichment_target,
         "enrichment_type": c.enrichment_type,
+        "thermal_scattering": list(c.thermal_scattering),
     }
 
 
@@ -127,6 +128,50 @@ def check_coverage(materials: dict, entries: list) -> None:
     raise InputError(f"{libs} has no neutron data for {', '.join(missing)}: choose another "
                      "library, or a fill (tendl-2025) for what it lacks",
                      code="nuclear_data_missing")  # fmt: skip
+
+
+def _features(comp: Component, kind: str) -> list:
+    return [f for p in comp.physics if p.type == "radiation_transport"
+            for f in p.features if f.type == kind]  # fmt: skip
+
+
+def _temperatures(comp: Component, facets, materials: dict) -> None:
+    """Each body's temperature (K) from its `transport_temperature` feature, on its material."""
+    for f in _features(comp, "transport_temperature"):
+        ids = [v.id for v in facets.volumes.values() if f.selection in v.groups]
+        if not ids:
+            raise InputError(f"temperature on {f.selection}: no body there", code="invalid")
+        t = f.values["T"].to_si()
+        if not t > 0:
+            raise InputError(f"temperature on {f.selection} must be above 0 K, not {t}",
+                             code="invalid")  # fmt: skip
+        for vid in ids:
+            if vid in materials:
+                materials[vid]["temperature_K"] = t
+
+
+def _reflecting(comp: Component, facets) -> list[int]:
+    """The DAGMC surfaces of the reflective boundaries' faces (mirrors): every outer face
+    of the model, so the DAGMC universe is OpenMC's root (in the bounding box's universe
+    OpenMC 0.15.3 loses particles at a reflecting DAGMC surface)."""
+    out = []
+    for f in _features(comp, "reflective_boundary"):
+        ids = [s for s, groups in facets.surface_groups.items() if f.selection in groups]
+        if not ids:
+            raise InputError(f"reflective boundary on {f.selection}: no face of the model "
+                             "there", code="invalid")  # fmt: skip
+        outer = [s for s in ids if 0 in facets.senses[s]]
+        if len(outer) != len(ids):
+            raise InputError(f"reflective boundary on {f.selection}: a mirror goes on the "
+                             "model's outer faces, not between bodies", code="invalid")  # fmt: skip
+        out += ids
+    outer = {s for s, sense in facets.senses.items() if 0 in sense}
+    if out and set(out) != outer:
+        raise InputError("a reflective boundary must cover every outer face of the model "
+                         f"so far ({len(outer) - len(set(out))} left): OpenMC loses particles "
+                         "at a mirror beside a vacuum boundary on DAGMC geometry",
+                         code="unsupported")  # fmt: skip
+    return sorted(set(out))
 
 
 def _volume_materials(project: Project, comp: Component, facets) -> dict[int, dict | None]:
@@ -511,6 +556,8 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     if not materials:
         raise InputError("every body is a void: radiation transport needs some material",
                          code="invalid")  # fmt: skip
+    _temperatures(comp, facets, materials)
+    reflecting = _reflecting(comp, facets)
     entries = libraries(project, study)
     check_coverage(materials, entries)
     sources = [_source(f, mesh, facets, void) for f in _sources(comp)]
@@ -566,6 +613,8 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         "facets": {k: report[k] for k in ("facet_angle_deg", "triangles", "worst_volume_error")},
         "tally_mesh": "tally_mesh.e",
     }
+    if reflecting:  # step 6: as before without
+        spec["reflecting"] = reflecting
     (workdir / SPEC).write_text(json.dumps(spec, indent=1), encoding="utf-8")
     shutil.copy2(Path(__file__).with_name(JOB), workdir / JOB)
     shutil.copy2(Path(dagmc.__file__).with_name("dagmc_h5m_job.py"), workdir / "dagmc_h5m_job.py")

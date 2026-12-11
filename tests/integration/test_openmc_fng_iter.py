@@ -1,6 +1,6 @@
-"""The FNG-ITER shutdown dose rate experiment, campaign 1 (SINBAD NEA-1553/55), on OpenMC
-through Puzzle (ADR 0112 step 5): Puzzle's mesh-based R2S against the measured dose and
-Peterson et al.'s cell-based R2S on the same model.
+"""The FNG-ITER shutdown dose rate experiment, campaigns 1 and 2 (SINBAD NEA-1553/55), on
+OpenMC through Puzzle (ADR 0112 step 5): Puzzle's mesh-based R2S against the measured dose
+and, for campaign 1, Peterson et al.'s cell-based R2S on the same model.
 
 In 2000 the Frascati Neutron Generator irradiated a 1 m block of stainless steel and
 water-equivalent Perspex, a mock-up of ITER's vacuum vessel, for 18 hours over three days
@@ -38,6 +38,22 @@ Checks:
    of theirs on the same library (C/E 0.89-0.99, mean 0.946, at 1e9 neutrons).
 2. The dose at 1, 7, 15, 30 and 60 days within 0.75-1.5 of the measured (theirs: C/E
    0.88-1.31, MCR2S's 1.13-1.48) and within 15 % of theirs.
+
+Campaign 2 (2000, a second irradiation of the same block: five pulses over two days,
+then 19 readings from 1.2 hours to 20 days) is the same model with its own history and
+detector:
+
+- the history: their r2s.py's (each pulse's neutrons over its time); UKAEA-CCFE-PR(19)76's
+  Table 1 gives the same times at 2/3 of these rates throughout, which scales any dose by
+  2/3 alone;
+- the detector: an NE105 plastic scintillator, tissue-equivalent, a cylinder 46 mm across
+  and 46 mm high (52.34 at-% H, 47.66 at-% C, 1.037 g/cm^3: UKAEA-CCFE-PR(19)76), centred
+  where the counter was with its axis vertical (the cavity is 11.6 cm high), there during
+  the irradiation as well (it is not activated);
+- the measured dose: UKAEA-CCFE-PR(19)76's Table 5 (from SINBAD), H*(10) from ICRP-74's
+  coefficients as theirs; checked within 0.6-1.6 at each time (the analyses: FLUKA's
+  0.80-1.55, Lorenzon et al. 2026; MCNP, OpenMC and Serpent 2 at 2/3 of this history,
+  0.6-1.0).
 
 Measured 2026-12-10: see the verification page, Radiation transport.
 """
@@ -99,6 +115,19 @@ ACTIVATED = [160, 161, 173, 174, 175, 176, 177, 178, 179, 226, 228, 230, 239, 24
              180, 181, 231, 232, 243, 244, 254, 255, 256, 274, 275, 276, 277, 278, 102, 103,
              104, 105, 106, 107, 119, 142, 165, 114, 115, 116, 117, 118, 141, 164, 182, 233,
              245]  # fmt: skip
+# Campaign 2: each pulse's neutrons and seconds (their r2s.py), the readings' cooling
+# times (s) and the scintillator's dose (uSv/h; UKAEA-CCFE-PR(19)76 Table 5, and their
+# OpenMC's at 2/3 of this history on FENDL-3.1d)
+PULSES_2 = [(5.31e14, 17480), (3.35e14, 7820), (0, 54140), (9.50e14, 22140), (0, 900),
+            (1.29e14, 3820), (0, 420), (4.0e12, 140)]  # fmt: skip
+COOLING_2 = [4380, 6180, 7488, 11580, 17280, 24480, 34080, 45780, 57240, 72550, 90720,
+             132000, 212400, 345600, 479300, 708500, 1050000, 1670000, 1710000]  # fmt: skip
+MEASURED_2 = [4.88e2, 4.15e2, 3.75e2, 2.68e2, 1.73e2, 1.01e2, 5.06e1, 2.30e1, 1.17e1, 5.80,
+              3.56, 2.43, 1.78, 1.22, 0.952, 0.759, 0.667, 0.613, 0.614]  # fmt: skip
+UKAEA_OPENMC_2 = [3.50e2, 3.06e2, 2.80e2, 2.06e2, 1.36e2, 80.7, 40.9, 19.0, 9.59, 4.85, 3.02,
+                  2.12, 1.60, 1.16, 0.940, 0.757, 0.660, 0.592, 0.586]  # fmt: skip
+NE105 = (1037.0, {"H1": 0.5234, "C12": 0.4766 * 0.9893, "C13": 0.4766 * 0.0107})
+SCINTILLATOR = 2.3  # cm: its radius and half height
 DETECTOR, SHELL, AIR = 651, 652, "4"
 CAVITY, SHELL_INNER, SHELL_OUTER = 227, 499, 500  # the cell round the counter; spheres
 NI58_NP = 69  # IRDFF-II's shipped list
@@ -133,7 +162,7 @@ def _materials(xml: Path) -> dict[str, tuple[float, str, dict]]:
     return out
 
 
-def _project(tmp_path: Path, data: Path):
+def _project(tmp_path: Path, data: Path, campaign: int = 1):
     surfaces, cells = fng_iter.load(data / "fng_photon.xml")
     _, irradiated = fng_iter.load(data / "fng_neutron.xml")
     # The counter's 1 mm shell is air here: one with the cavity round it (its region
@@ -142,7 +171,17 @@ def _project(tmp_path: Path, data: Path):
                   if c.get("id") == str(CAVITY))  # fmt: skip
     tokens = cavity.get("region").split()
     assert tokens.count(str(SHELL_OUTER)) == 1
-    region = " ".join(str(SHELL_INNER) if t == str(SHELL_OUTER) else t for t in tokens)
+    if campaign == 1:
+        outside = str(SHELL_INNER)
+    else:  # the scintillator: a vertical cylinder where the counter was
+        x, y, z, _ = surfaces[SHELL_INNER].coeffs
+        r = SCINTILLATOR
+        surfaces[9001] = fng_iter.Surface("z-cylinder", (x, y, r))
+        surfaces[9002] = fng_iter.Surface("z-plane", (z - r,))
+        surfaces[9003] = fng_iter.Surface("z-plane", (z + r,))
+        cells[DETECTOR] = ("NE105", fng_iter.parse("-9001 9002 -9003"))
+        outside = "(9001 | -9002 | 9003)"
+    region = " ".join(outside if t == str(SHELL_OUTER) else t for t in tokens)
     cells[CAVITY] = (cells[CAVITY][0], fng_iter.parse(region))
     del cells[SHELL]
     lo, hi = fng_iter.bounds(data / "fng_photon.xml")
@@ -153,6 +192,8 @@ def _project(tmp_path: Path, data: Path):
           f"split at the source: {at_source}")  # fmt: skip
     # each cell's material in the irradiation; the counter (absent then) and its shell air
     material = {cid: irradiated[cid][0] if cid in irradiated else AIR for cid in cells}
+    if campaign == 2:
+        material[DETECTOR] = "NE105"  # there through the irradiation too
     removed = sorted(cid for cid in cells if cid in irradiated and cid not in (DETECTOR, SHELL)
                      and irradiated[cid][0] != cells[cid][0])  # fmt: skip
     print(f"fng: removed for the measurements (steel, then air): {removed}")
@@ -177,6 +218,7 @@ def _project(tmp_path: Path, data: Path):
     p = Project(name="fng-iter")
     geo = p.add(Geometry(name="FNG", source="fng.step", selections=selections))
     comps = _materials(data / "fng_neutron.xml")
+    comps["NE105"] = (NE105[0], "atom", NE105[1])
     assign = []
     for m in by_material:
         if m == "void":
@@ -195,7 +237,7 @@ def _project(tmp_path: Path, data: Path):
         extensions={"openmc": {"source_table": str(data / "source_data.h5")}})  # fmt: skip
     foils = [Feature(type="dosimetry_reaction", selection=f"FNG/Foil {i + 1}",
                      values={"reaction": Quantity(value=NI58_NP, unit=one)})
-             for i in range(len(FOILS))]  # fmt: skip
+             for i in range(len(FOILS))] if campaign == 1 else []  # fmt: skip
     mesh = p.add(MeshRecipe(name="Tets", element_order=1, global_size=Quantity(value=60,
                             unit="mm"), controls=[SizeControl(selection="FNG/Detector",
                             size=Quantity(value=4, unit="mm"))]))  # fmt: skip
@@ -204,12 +246,18 @@ def _project(tmp_path: Path, data: Path):
         materials=assign, physics=[Physics(type="radiation_transport",
                                            features=[source, *foils])],
     ))  # fmt: skip
-    history = "; ".join(f"{t} s at {rate / S:g}" for rate, t in PULSES)
+    if campaign == 1:
+        history = "; ".join(f"{t} s at {rate / S:g}" for rate, t in PULSES)
+        cooling = ", ".join(f"{d} d" for d in DAYS)
+    else:
+        history = "; ".join(f"{t} s at {n / t / S:.6g}" for n, t in PULSES_2)
+        cooling = ", ".join(f"{t} s" for t in COOLING_2)
     step = SolveStep(type="irradiation", settings={
-        "history": history, "cooling": ", ".join(f"{d} d" for d in DAYS),
+        "history": history, "cooling": cooling,
         "shutdown_dose": True, "voxel": Quantity(value=20, unit="mm"), "dose": "ambient",
         "activated": "FNG/Activated", "removed": "FNG/Removed", "chain_depth": 4})  # fmt: skip
-    study = p.add(Study(name="Campaign 1", component=comp.id, solver="openmc", steps=[step],
+    study = p.add(Study(name=f"Campaign {campaign}", component=comp.id, solver="openmc",
+                        steps=[step],
                         nuclear_data=NuclearDataChoice(library=LIBRARY, chain=CHAIN),
                         solver_settings={"openmc": {"particles": 500_000, "batches": 20,
                                                     "photon_transport": False}}))  # fmt: skip
@@ -268,3 +316,37 @@ def test_campaign_1_dose_and_nickel_foils(tmp_path):
               f"(C/E {dose / meas:.3f}), Peterson {theirs:.3e} ({dose / theirs:.3f})")  # fmt: skip
         assert 0.75 < dose / meas < 1.5
         assert dose == pytest.approx(theirs, rel=0.15)
+
+
+def _volumes(mesh) -> dict[int, float]:
+    vol = {}
+    for b in (b for b in mesh.blocks if b.dim == 3):
+        xyz = mesh.node_coords(b.connectivity[:, :4].ravel()).reshape(-1, 4, 3)
+        vol.update(zip(b.ids.tolist(), np.abs(np.linalg.det(xyz[:, 1:] - xyz[:, :1])) / 6,
+                       strict=True))  # fmt: skip
+    return vol
+
+
+def test_campaign_2_dose_in_the_scintillator(tmp_path):
+    data = _data()
+    p, study = _project(tmp_path, data, campaign=2)
+    run = run_study(p, study.id, tmp_path, tmp_path / "run", timeout_s=8 * 3600)
+    info = json.loads((tmp_path / "run" / "openmc.json").read_text(encoding="utf-8"))
+    print(f"fng: {info['irradiation']}")
+    vol = _volumes(run.mesh)
+    detector = {int(i) for b in run.mesh.groups["FNG/Detector"].blocks(run.mesh) for i in b.ids}
+    print(f"fng: scintillator {sum(vol[i] for i in detector) * 1e6:.2f} cm^3 (cylinder "
+          f"{np.pi * SCINTILLATOR**3 * 2:.2f})")  # fmt: skip
+    cooling = run.results.steps[-len(COOLING_2) :]
+    end = sum(t for _, t in PULSES_2)
+    assert [s.value for s in cooling] == pytest.approx([end + t for t in COOLING_2])
+    for t, step, meas, ukaea in zip(COOLING_2, cooling, MEASURED_2, UKAEA_OPENMC_2,
+                                    strict=True):  # fmt: skip
+        f, e = step.fields["dose_rate"], step.fields["dose_rate_rel_error"]
+        w = np.array([vol[int(i)] if int(i) in detector else 0.0 for i in f.ids])
+        dose = float((f.values[:, 0] * w).sum() / w.sum()) * 1e6  # uSv/h
+        err = float(np.median(e.values[w > 0, 0]))
+        print(f"fng: {t:8d} s: {dose:.3e} uSv/h (voxels +/- {err:.1%}), measured {meas:.3e} "
+              f"(C/E {dose / meas:.3f}; at UKAEA's history {dose / meas / 1.5:.3f}), UKAEA's "
+              f"OpenMC C/E {ukaea / meas:.3f}")  # fmt: skip
+        assert 0.6 < dose / meas < 1.6

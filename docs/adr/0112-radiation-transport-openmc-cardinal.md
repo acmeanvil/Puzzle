@@ -342,8 +342,99 @@ activated on 2 cm voxels (35,718 regions) with ENDF/B-VIII.0 and its chain cut f
 | Puzzle / Peterson | 1.066 | 0.941 | 0.873 | 0.890 | 1.022 |
 
 The Ni-58(n,p) foils: 0.907 ± 0.036 of the measured on average (theirs 0.946, the same
-library; 6–14 % each at 10⁷ neutrons). Campaign 2 (19 measurements from 1.2 h to 20 d)
-reuses all of it with its own history and detector.
+library; 6–14 % each at 10⁷ neutrons).
+
+Campaign 2 (the same test file, about seven hours) reuses all of it with its own history
+(five pulses over two days, their `r2s.py`'s neutrons per pulse) and detector (the NE105
+scintillator, a 46 mm cylinder, 76.17 cm³ meshed of 76.45), H*(10) at 19 times from 1.2 h
+to 20 d:
+
+| Cooling | 1.2 h | 3.2 h | 6.8 h | 12.7 h | 25.2 h | 2.5 d | 8.2 d | 19.8 d |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C/E (measured) | 0.732 | 0.784 | 0.811 | 0.822 | 0.828 | 0.878 | 0.937 | 0.886 |
+| UKAEA's OpenMC C/E | 0.717 | 0.769 | 0.799 | 0.826 | 0.848 | 0.899 | 0.997 | 0.954 |
+| Puzzle / UKAEA | 1.021 | 1.020 | 1.015 | 0.995 | 0.976 | 0.977 | 0.940 | 0.929 |
+
+(eight of the 19; all 19: C/E 0.73–0.94, mean 0.838; Puzzle / UKAEA 0.92–1.03, mean
+0.980, the same drift from slightly above to below a cell-based R2S with cooling as
+campaign 1 against Peterson's). UKAEA-CCFE-PR(19)76's Table 1 lists these pulses at 2/3
+of `r2s.py`'s rates; at those Puzzle's C/E would be 0.49–0.63, a third below every
+published analysis including UKAEA's own OpenMC, so the table's rates and their
+calculation can't both hold, and the test uses `r2s.py`'s (and prints both).
+
+The 19 decay-photon runs exposed a leak in OpenMC 0.15.3's R2S: in one process each
+cooling time keeps about 5.6 GB at 35,750 regions, and the run died of memory at the
+14th. `openmc_job.py` now runs the neutron and activation steps in the job's process
+(`photon_time_indices=[]`), then the photon transport in batches of four cooling times,
+each a fresh `openmc_job.py --photons=…` process that reloads the R2S results
+(`R2SManager.load_results`) and the photon mesh's material volumes from the first batch;
+the step 5 benchmarks give the same numbers to the digits printed.
+
+## Step 6 results (2026-12-10)
+
+**Route A first: what a reactor needs.** Three things went into route A, each general:
+
+- **`reflective_boundary`** is written: DAGMC's `boundary:Reflecting` group from the
+  selection's faces (`mesh/dagmc.py` matches the mesher's faces to the facets' surfaces by
+  centre and area; `dagmc_h5m_job.py --reflecting`). OpenMC 0.15.3 loses particles at a
+  reflecting DAGMC surface when the DAGMC universe sits inside the bounding box's cell
+  (`bounded_universe`), so a mirrored model is the DAGMC universe as the root, and the
+  mirror must cover every outer face (partial mirrors are refused; a vacuum face beside a
+  mirror would need the nested universe).
+- **`transport_temperature`** on a body (K): the materials' `temperature`, OpenMC's
+  `temperature = {"method": "interpolation"}` between the library's temperatures (250 to
+  2500 K), 294 K where none is given.
+- **`Composition.thermal_scattering`**: S(α,β) tables by OpenMC's names
+  (`add_s_alpha_beta`); an empty list leaves a material's hash as it was.
+
+Mosteller's Doppler-defect benchmark (LA-UR-07-1000 Appendix A: a 3.1 % UO2 pin cell in
+borated water at 600 K, every face a mirror; `tests/integration/test_openmc_doppler.py`,
+100,000 × 100 active batches each, about an hour), on ENDF/B-VII.1, against MCNP6.2 on
+the same library (Brown, LA-UR-19-24824 Table 1):
+
+| | Puzzle (OpenMC 0.15.3) | MCNP6.2 | Difference |
+| --- | --- | --- | --- |
+| k, hot zero power (fuel 600 K) | 1.17718 ± 29 pcm | 1.17705 ± 9 pcm | +13 pcm |
+| k, hot full power (fuel 900 K) | 1.16747 ± 26 pcm | 1.16759 ± 9 pcm | −12 pcm |
+| Fuel temperature coefficient | −2.355 ± 0.094 pcm/K | −2.29 ± 0.03 pcm/K | 0.7σ |
+
+**Cardinal: a solver of its own** (decision 8 amended). `cardinal` subclasses the
+`openmc` adapter: OpenMC is the main application (`OpenMCCellAverageProblem` on route A's
+tally mesh, `scaling = 100`, every block's temperature coupled, `cell_level` 1, or 0 when
+mirrors make the DAGMC universe the root, `initial_properties = xml`), its model the XML
+that route A's own `openmc_job.py --xml` writes in Cardinal's image at the run's start
+(the `.h5m` built beforehand in OpenMC's image: Cardinal's Python has no pymoab), the
+heating a `MeshTally` (`heating`, or `heating_local` without photons) normalised to the
+step's `power` (eigenvalue, required) or the sources' strength. The heat is
+`moose.inputfile`'s own input, untouched, as a `FullSolveMultiApp` at each time step's end,
+its command line adding the `heat_source` variable, a `CoupledForce` on the temperature
+and its integral, which the transfer conserves (`MultiAppGeneralFieldShapeEvaluationTransfer`
+both ways). Each time step is a pass. With `solid_mechanics` and `thermal_expansion` the
+sub-application is MOOSE's thermo-mechanical input: the structure solved with the heat
+each pass. Settings: OpenMC's, `iterations` (4), `relaxation` (1; constant relaxation
+below), `temperature_feedback` (off: one pass, one way). Results: MOOSE's fields, the last
+pass's `nuclear_heating` and its relative error on Puzzle's elements (matched by centroid:
+Cardinal renumbers), `k_eff` and its standard deviation, and `cardinal.json`'s pass-by-pass
+totals. The skinner wasn't needed: each body is one DAGMC cell at its mean temperature,
+which is what a lumped fuel temperature is; a body hot on one side and cold on the other
+needs the skinner or a finer body split (not done).
+
+| Benchmark (`tests/integration/test_cardinal.py`) | Reference | Measured |
+| --- | --- | --- |
+| Step 3's shield slab, one way (feedback off): far face's mean temperature | T0 + ∫q x dV/(kA), q as Cardinal tallied it | 7.0525 K against 7.0525 K (+0.00 %), 70 s |
+| The same, feedback on, two passes | the one-way run's statistics | 494.2 W at 294 K, then 496.0 W at the solved 297.6 K; far face +0.00 % |
+| The same with the structure (thermal expansion), cold face and two faces on rollers: far face's mean displacement | α ∫(T − T0) dV / A | 2.7001 µm against 2.7001 µm (+5e-15), 122 s |
+| Mosteller's pin cell at 26 W (10 cm tall), feedback on, three passes of 40k × 60: k at the temperatures Cardinal solved | route A (OpenMC alone) with every body at Cardinal's cell temperature | 1.16768 ± 80 pcm against 1.16800 ± 31 pcm (−32 pcm); fuel 909.6 K, gap 683.9 K, clad 606.7 K, water 602.4 K |
+| The same: fuel temperature coefficient from pass 1 (all at 600 K) to the last | Mosteller's MCNP6.2, −2.29 pcm/K | −2.273 ± 0.201 pcm/K over the fuel's 310 K rise; pass 1's k 1.17789 against route A's 1.17735 at 600 K; 2 h 36 min |
+
+Cardinal ran DAGMC without Double-Down (Embree), about 4.4 million particles an hour on
+four threads, a fifth of route A's CSG speed on the same pin: the pin test takes 2½ hours
+where route A's two pins take one. Building Double-Down into Puzzle's image is the first
+thing to do if Cardinal runs get long.
+
+Not in this step: a vertex selection in a MOOSE input (Puzzle's mesh export writes no
+point elements, so MOOSE gets an empty node set; the slab's supports are rollers on faces
+instead); the skinner; density feedback (no fluid density as a function of temperature).
 
 ## Decision
 
@@ -639,8 +730,14 @@ relative error (`<name>_rel_error`), and global values with their standard devia
     `malloc(): corrupted top size` instead of exiting.
   - The energy check reads the convective boundary integral (exact in the block), not
     k∇T·n from linear elements (9 % low on the block's 10 mm tets).
-- The `moose` adapter picks `cardinal-opt` for a study with `neutronics_feedback` and the
-  stock image otherwise; Capabilities are claimed per executable.
+- ~~The `moose` adapter picks `cardinal-opt` for a study with `neutronics_feedback` and
+  the stock image otherwise; Capabilities are claimed per executable.~~ **Amended in step
+  6**: Cardinal is a solver of its own, `cardinal` (an `OpenMCAdapter` subclass), and
+  OpenMC is the main application, not a sub-application: the tally mesh, the DAGMC
+  model and the normalisation are route A's, written by route A's own code, and MOOSE's
+  heat (and structure) input is `moose.inputfile`'s, unchanged, run as a
+  `FullSolveMultiApp` with the heating added on its command line. Capabilities are
+  claimed by the `cardinal` adapter alone; the `moose` adapter never runs `cardinal-opt`.
 - NekRS (fluid flow in Cardinal) is not part of this ADR.
 
 ### 9. Runtimes for OpenMC (route A)

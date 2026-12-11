@@ -570,7 +570,9 @@ class Composition(BaseModel):
     element (U-235 in "U" by weight, the default; Li-6 or Li-7 in a breeder's or a molten
     salt's "Li", usually by atom), as OpenMC's add_element takes it; `source`: where the
     numbers come from (a specification's nominal values, a certificate). Density is the
-    material's `density` property."""
+    material's `density` property. `thermal_scattering`: the library's S(alpha, beta)
+    tables for bound atoms (ADR 0112 step 6), by OpenMC's names ("c_H_in_H2O" for water's
+    hydrogen, "c_Graphite"), without which slow neutrons scatter as off free atoms."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -580,6 +582,7 @@ class Composition(BaseModel):
     enrichment_target: str = "U235"
     enrichment_type: Literal["weight", "atom"] = "weight"
     source: str = ""
+    thermal_scattering: list[str] = Field(default_factory=list)
 
     @field_validator("fractions")
     @classmethod
@@ -1450,7 +1453,7 @@ class Physics(BaseModel):
 Coupling = Literal[
     "thermal_expansion", "temperature_dependent_elasticity", "joule_heating",
     "electromagnetic_force", "non_isothermal_flow", "poroelasticity",
-    "fluid_structure_interaction",
+    "fluid_structure_interaction", "neutronics_feedback",
 ]  # fmt: skip
 # The two physics each coupling joins: a coupling is refused on a component without both
 COUPLED_PHYSICS = {
@@ -1466,6 +1469,9 @@ COUPLED_PHYSICS = {
     # the flow's traction on the structure, the structure's motion moving the fluid's
     # boundary: each on its own bodies (ADR 0111)
     "fluid_structure_interaction": ("fluid_flow", "solid_mechanics"),
+    # the transport's heating heats the bodies, their temperature (and the cross sections'
+    # Doppler broadening) goes back into the transport (ADR 0112 step 6, Cardinal)
+    "neutronics_feedback": ("radiation_transport", "heat_transfer"),
 }
 
 

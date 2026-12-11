@@ -23,8 +23,10 @@ from puzzle.adapters.openmc import output, spec
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Component, Project, Study
 
+# step 6: mirrors and bodies' temperatures (tests/integration/test_openmc_doppler.py)
 FEATURES = frozenset({"point_source", "volume_source", "plasma_source", "vacuum_boundary",
-                      "dosimetry_reaction"})  # fmt: skip
+                      "dosimetry_reaction", "reflective_boundary",
+                      "transport_temperature"})  # fmt: skip
 
 
 class OpenMCAdapter(SolverAdapter):

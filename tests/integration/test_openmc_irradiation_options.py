@@ -194,7 +194,7 @@ def test_a_cone_activates_two_spheres_and_the_one_left_gives_the_dose(tmp_path):
     assert irr["chain_reduced"]["nuclides"] < irr["chain_reduced"]["of"]
     steps = run.results.steps
     assert [s.value for s in steps] == pytest.approx([0.0, 3600.0, 7200.0])
-    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text())
+    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text(encoding="utf-8"))
 
     def radius(k):  # cm: the faceted sphere's
         v = sum(x["faceted_m3"] for x in facets["volumes"] if f"Room/{k}" in x["groups"])

@@ -57,6 +57,7 @@ opencourant = "puzzle.adapters.opencourant:OpenCourantAdapter"
 moose = "puzzle.adapters.moose:MooseAdapter"
 palace = "puzzle.adapters.palace:PalaceAdapter"
 openmc = "puzzle.adapters.openmc:OpenMCAdapter"
+cardinal = "puzzle.adapters.cardinal:CardinalAdapter"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/puzzle"]

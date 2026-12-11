@@ -17,12 +17,12 @@ Add one from a physics' right-click menu in the model tree (Add feature), or fro
 <!-- key: feature:fixed, feature:solid_mechanics:fixed -->
 ### Fixed support
 
-Type `fixed`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
+Type `fixed`, on a face selection. Written by CalculiX, Cardinal, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
 
 <!-- key: feature:displacement, feature:solid_mechanics:displacement -->
 ### Prescribed displacement
 
-Type `displacement`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
+Type `displacement`, on a face selection. Written by CalculiX, Cardinal, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Type `antisymmetry`, on a face selection. Written by CalculiX, Code_Aster, Elmer
 <!-- key: feature:force, feature:solid_mechanics:force -->
 ### Force (total over the face)
 
-Type `force`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
+Type `force`, on a face selection. Written by CalculiX, Cardinal, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Type `force`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniC
 <!-- key: feature:pressure, feature:solid_mechanics:pressure -->
 ### Pressure
 
-Type `pressure`, on a face selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
+Type `pressure`, on a face selection. Written by CalculiX, Cardinal, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -212,7 +212,7 @@ Type `initial_stress`, on a body selection. Written by CalculiX, Code_Aster.
 <!-- key: feature:gravity, feature:solid_mechanics:gravity -->
 ### Gravity
 
-Type `gravity`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
+Type `gravity`, on a body selection. Written by CalculiX, Cardinal, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant, PyNite.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -260,7 +260,7 @@ Type `rigid_wall`, on a body selection. Written by OpenCourant.
 <!-- key: feature:acceleration, feature:solid_mechanics:acceleration -->
 ### Linear acceleration (inertia)
 
-Type `acceleration`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant.
+Type `acceleration`, on a body selection. Written by CalculiX, Cardinal, Code_Aster, Elmer, FEniCSx, MOOSE, OpenCourant.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -271,7 +271,7 @@ Type `acceleration`, on a body selection. Written by CalculiX, Code_Aster, Elmer
 <!-- key: feature:rotation, feature:solid_mechanics:rotation -->
 ### Rotation (centrifugal)
 
-Type `rotation`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FEniCSx, MOOSE.
+Type `rotation`, on a body selection. Written by CalculiX, Cardinal, Code_Aster, Elmer, FEniCSx, MOOSE.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -289,7 +289,7 @@ Type `rotation`, on a body selection. Written by CalculiX, Code_Aster, Elmer, FE
 <!-- key: feature:temperature, feature:heat_transfer:temperature -->
 ### Temperature
 
-Type `temperature`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx, MOOSE, OpenFOAM.
+Type `temperature`, on a face selection. Written by CalculiX, Cardinal, Code_Aster, Code_Saturne, Elmer, FEniCSx, MOOSE, OpenFOAM.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -303,7 +303,7 @@ Type `symmetry`, on a face selection. Written by CalculiX, Code_Aster, Code_Satu
 <!-- key: feature:heat_flux, feature:heat_transfer:heat_flux -->
 ### Heat flux (into the body)
 
-Type `heat_flux`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx, MOOSE, OpenFOAM.
+Type `heat_flux`, on a face selection. Written by CalculiX, Cardinal, Code_Aster, Code_Saturne, Elmer, FEniCSx, MOOSE, OpenFOAM.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -312,7 +312,7 @@ Type `heat_flux`, on a face selection. Written by CalculiX, Code_Aster, Code_Sat
 <!-- key: feature:convection, feature:heat_transfer:convection -->
 ### Convection
 
-Type `convection`, on a face selection. Written by CalculiX, Code_Aster, Code_Saturne, Elmer, FEniCSx, MOOSE.
+Type `convection`, on a face selection. Written by CalculiX, Cardinal, Code_Aster, Code_Saturne, Elmer, FEniCSx, MOOSE.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -564,7 +564,7 @@ Type `neumann`, on a face selection. Written by FEniCSx.
 <!-- key: feature:point_source, feature:radiation_transport:point_source -->
 ### Point source
 
-Type `point_source`, on a vertex selection. Written by OpenMC.
+Type `point_source`, on a vertex selection. Written by Cardinal, OpenMC.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -579,7 +579,7 @@ Type `point_source`, on a vertex selection. Written by OpenMC.
 <!-- key: feature:volume_source, feature:radiation_transport:volume_source -->
 ### Volume source
 
-Type `volume_source`, on a body selection. Written by OpenMC.
+Type `volume_source`, on a body selection. Written by Cardinal, OpenMC.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -594,7 +594,7 @@ Type `volume_source`, on a body selection. Written by OpenMC.
 <!-- key: feature:plasma_source, feature:radiation_transport:plasma_source -->
 ### Plasma source (tokamak)
 
-Type `plasma_source`, on a body selection. Written by OpenMC.
+Type `plasma_source`, on a body selection. Written by Cardinal, OpenMC.
 
 | Value | Default | Unit |
 | --- | --- | --- |
@@ -630,12 +630,21 @@ Type `dosimetry_reaction`, on a body selection. Written by OpenMC.
 <!-- key: feature:vacuum_boundary, feature:radiation_transport:vacuum_boundary -->
 ### Vacuum boundary (particles leave)
 
-Type `vacuum_boundary`, on a face selection. Written by OpenMC.
+Type `vacuum_boundary`, on a face selection. Written by Cardinal, OpenMC.
 
 <!-- key: feature:reflective_boundary, feature:radiation_transport:reflective_boundary -->
 ### Reflective boundary (mirror)
 
-Type `reflective_boundary`, on a face selection. No solver writes it yet.
+Type `reflective_boundary`, on a face selection. Written by Cardinal, OpenMC.
+
+<!-- key: feature:transport_temperature, feature:radiation_transport:transport_temperature -->
+### Temperature (cross sections at)
+
+Type `transport_temperature`, on a body selection. Written by Cardinal, OpenMC.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `T` | 294.0 | K |
 
 <!-- key: physics:porous_flow -->
 ## Porous flow

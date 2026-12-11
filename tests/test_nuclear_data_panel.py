@@ -102,15 +102,20 @@ def test_one_install_at_a_time(app):
 
 
 def test_openmc_and_cardinal_rows(monkeypatch):
-    from puzzle import solver_builds
+    from puzzle import adapters, solver_builds
     from puzzle.jobs import runtime
 
     monkeypatch.setattr(runtime.ContainerRuntime, "available", lambda self, exe: False)
     monkeypatch.setenv("PUZZLE_OPENMC_RUNTIME", "docker")
     monkeypatch.setenv("PUZZLE_CARDINAL_RUNTIME", "docker")
+    # both adapters (ADR 0112 steps 2 and 6) list them with the solvers
+    assert solver_builds.runtime_rows() == []
+    every = adapters.available_adapters()
+    monkeypatch.setattr(adapters, "available_adapters",
+                        lambda: {k: v for k, v in every.items() if k != "cardinal"})  # fmt: skip
     rows = {r.solver: r for r in solver_builds.runtime_rows()}
     assert rows["cardinal"].how == "missing" and "containers/cardinal" in rows["cardinal"].where
-    assert "openmc" not in rows  # its adapter (ADR 0112 step 2) lists it with the solvers
+    assert "openmc" not in rows
     monkeypatch.setattr(runtime.ContainerRuntime, "available", lambda self, exe: True)
     rows = {r.solver: r for r in solver_builds.runtime_rows()}
     assert rows["cardinal"].how == "container" and "puzzle-cardinal" in rows["cardinal"].where

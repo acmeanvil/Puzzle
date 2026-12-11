@@ -157,7 +157,7 @@ def test_mn56_activity_and_its_dose_after_an_hour(tmp_path):
     times = [s.value for s in steps]
     print(f"openmc: steps at {times} s")
     assert times == pytest.approx([0.0, 3600.0, 7200.0])
-    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text())
+    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text(encoding="utf-8"))
     volume = sum(v["faceted_m3"] for v in facets["volumes"] if "Room/Iron" in v["groups"])
     track = (3 * volume / (4 * np.pi)) ** (1 / 3) * 100  # cm
     n = RHO / 1000 / FE56 * AVOGADRO  # atoms per cm^3 (g/cm^3: kg/m^3 / 1000)

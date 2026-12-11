@@ -181,6 +181,8 @@ def _own(obj: ProjectObject, *, drop: frozenset[str] = frozenset()) -> dict:
                 data.pop(key)
     if obj.kind == "material" and data.get("composition") is None:  # ADR 0112: as before
         data.pop("composition", None)
+    elif obj.kind == "material" and not data["composition"].get("thermal_scattering"):
+        data["composition"].pop("thermal_scattering", None)  # step 6: none, as before
     if obj.kind == "result" and data.get("error_target") == 0.02:  # ADR 0066's default
         data.pop("error_target")
     for key in ("hidden", "hidden_bodies", "colour", "body_colours"):

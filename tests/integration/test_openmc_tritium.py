@@ -186,7 +186,7 @@ def test_tritium_in_lithium_samples_through_a_lithium_deuteride_sphere(tmp_path)
     rel = fields["body_tritium_production_rel_error"]
     rate = dict(zip(body.components, body.values[0], strict=True))  # tritons/s at 1 n/s
     err = dict(zip(rel.components, rel.values[0], strict=True))
-    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text())
+    facets = json.loads((tmp_path / "run" / "dagmc" / "facets.json").read_text(encoding="utf-8"))
     volume = {g: v["faceted_m3"] * 1e6 for v in facets["volumes"] for g in v["groups"]}  # cm^3
     tbr = fields["tritium_breeding_ratio"].values[0, 0]
     tbr_sd = fields["tritium_breeding_ratio_std_dev"].values[0, 0]

@@ -13,6 +13,7 @@ from puzzle.model.schema import Project, Study
 # Each solver's name as people write it, for every client (the GUI, the schematic, the CLI).
 SOLVER_NAMES = {
     "calculix": "CalculiX",
+    "cardinal": "Cardinal",
     "code_aster": "Code_Aster",
     "code_saturne": "Code_Saturne",
     "elmer": "Elmer",
@@ -32,6 +33,7 @@ BUILT_IN = {
     "moose": "puzzle.adapters.moose:MooseAdapter",  # ADR 0111
     "palace": "puzzle.adapters.palace:PalaceAdapter",  # ADR 0111
     "openmc": "puzzle.adapters.openmc:OpenMCAdapter",  # ADR 0112
+    "cardinal": "puzzle.adapters.cardinal:CardinalAdapter",  # ADR 0112 step 6
 }
 
 
