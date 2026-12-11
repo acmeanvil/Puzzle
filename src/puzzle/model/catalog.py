@@ -386,11 +386,6 @@ CATALOG: dict[str, list[FeatureSpec]] = {
         FeatureSpec("pore_pressure", "Pore pressure", values={"p": (0.0, "Pa")}),
         FeatureSpec("fluid_flux", "Fluid flux into the body", values={"q": (0.0, "m/s")}),
     ],
-}
-# What a new physics of a type starts with, so its settings show in Properties: porous
-# flow's fluid (water at 20 °C) and the pore pressure it starts from (ADR 0111).
-PHYSICS_DEFAULTS = {
-    "porous_flow": {
     # ADR 0111: a phase field (MOOSE's phase_field module): an order parameter (Allen-Cahn)
     # or a concentration (Cahn-Hilliard) between 0 and 1, its starting value per body
     # (with a random spread `noise` about it) and held on faces; a face left alone passes
@@ -400,15 +395,15 @@ PHYSICS_DEFAULTS = {
                     values={"phi": (0.0, "dimensionless"), "noise": (0.0, "dimensionless")}),
         FeatureSpec("phase_value", "Fixed phase", values={"phi": (0.0, "dimensionless")}),
     ],  # fmt: skip
+}
+# What a new physics of a type starts with, so its settings show in Properties: porous
+# flow's fluid (water at 20 °C) and the pore pressure it starts from (ADR 0111).
+PHYSICS_DEFAULTS = {
+    "porous_flow": {
         "fluid_viscosity": (1.002e-3, "Pa*s"),
         "fluid_bulk_modulus": (2.2e9, "Pa"),
         "initial_pressure": (0.0, "Pa"),
     },
-}
-
-# A Floquet port's polarization (ADR 0111) by its stored number: Palace's name and words.
-POLARIZATIONS = {
-    1: ("TE", "TE (s): E parallel to the port's face"),
     # ADR 0111: the phase field's model and its interface in measurable terms: width
     # (about the 10-90 % width), energy per area, and how fast it moves (Allen-Cahn: the
     # interface mobility, v = m sigma H) or how fast the phases' content diffuses
@@ -421,6 +416,11 @@ POLARIZATIONS = {
         "interface_mobility": (1e-12, "m^4/(J*s)"),
         "diffusivity": (1e-12, "m^2/s"),
     },
+}
+
+# A Floquet port's polarization (ADR 0111) by its stored number: Palace's name and words.
+POLARIZATIONS = {
+    1: ("TE", "TE (s): E parallel to the port's face"),
     2: ("TM", "TM (p): H parallel to the port's face"),
     3: ("RHC", "Right-hand circular"),
     4: ("LHC", "Left-hand circular"),
@@ -472,15 +472,15 @@ OUTPUTS = {
     "electric_currents": ["electric_potential", "current_density", "terminal_current"],
     "fluid_flow": ["velocity", "pressure"],
     "porous_flow": ["pore_pressure", "darcy_velocity"],  # ADR 0111
+    # ADR 0111: the phase at the nodes, Cahn-Hilliard's chemical potential, and the
+    # whole model's free energy and phase content (the integral of the phase)
+    "phase_field": ["phase", "chemical_potential", "free_energy", "phase_content"],
     # ADR 0112: each field with its relative error (`<name>_rel_error`); k_eff global;
     # step 4: tritium where it is made, per element and body, and the breeding ratio;
     # damage (dpa) and helium and hydrogen per atom, per element and body average
     "radiation_transport": [
         "nuclear_heating",
         "neutron_flux",
-    # ADR 0111: the phase at the nodes, Cahn-Hilliard's chemical potential, and the
-    # whole model's free energy and phase content (the integral of the phase)
-    "phase_field": ["phase", "chemical_potential", "free_energy", "phase_content"],
         "k_eff",
         "tritium_production",
         "body_tritium_production",
