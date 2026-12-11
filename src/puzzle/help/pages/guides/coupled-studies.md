@@ -3,7 +3,7 @@ title: Coupled studies
 section: guide
 order: 98
 keys: kind:coupled_study, section:coupled studies
-summary: Two heat studies, each on its own component and mesh, solved together on MOOSE: one takes the other's temperature across a joint, the other the heat crossing it, until both agree.
+summary: Two studies solved together on MOOSE until both agree: two heat studies across a joint, or a heat study and a structure study passing the temperature and the contact pressure.
 adrs: 0111
 ---
 
@@ -40,6 +40,24 @@ growing, lower it.
 
 The meshes needn't match at the joint: temperatures are evaluated in the other side's
 elements, heat fluxes taken from the nearest face element.
+
+## A heat study and a structure study
+
+The heat and the structure of one model can also be two studies solved together: each
+study's solve step solves one of them (its Physics list), on one component or on two
+alike. Choosing a heat study and a structure study in New coupled study… needs no faces.
+Each pass the structure takes the heat study's temperature through each of its bodies,
+which drives its thermal expansion (from the structural physics' reference
+temperature), and the heat study takes the structure's contact pressure on each contact
+whose conductance follows it (Conductance per pressure: h = h0 + a p; h0 only where the
+faces touch). The heat study leads.
+
+This gives what one study solving both through the thermal expansion coupling gives (see
+Verification: heat transfer); keep them apart when each should be its own study. So far:
+steady steps, small strain, frictionless contact. Each structure node takes the heat
+study's temperature at the nearest node of the same body: exact when both studies mesh
+alike (one component, or alike components and recipes), within the node spacing times
+the temperature gradient otherwise.
 
 ## Results
 

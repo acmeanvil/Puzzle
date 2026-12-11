@@ -2743,16 +2743,20 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         return out
 
     @tool(
-        description="Two heat studies, each on its own component and mesh, solved together "
-        "across a joint (ADR 0111, MultiApps; MOOSE): a coupled study. Give each study and "
-        "its face where they meet (Part/Name); one side takes the other's temperature, the "
-        "other the heat crossing, chosen so the iteration settles (the less effusive side "
-        "takes the temperature). Both studies: heat alone, one solve step each of one type "
-        "and time step, on MOOSE. Running either runs both. One Create; at 'propose' a "
-        "proposal. For physics of one component, use `couplings` instead."
+        description="Two studies solved together (ADR 0111, MultiApps; MOOSE): a coupled "
+        "study. Two heat studies, each on its own component and mesh, across a joint: give "
+        "each study and its face where they meet (Part/Name); one side takes the other's "
+        "temperature, the other the heat crossing (the less effusive side takes the "
+        "temperature). Or a heat study and a structure study (each step's physics one of "
+        "them, on one component or alike ones), faces not needed: the structure takes the "
+        "temperature through each body (thermal expansion), the heat the contact pressure "
+        "on each contact with a conductance_per_pressure; steady, small strain. One solve "
+        "step each of one type and time step, on MOOSE. Running either runs both. One "
+        "Create; at 'propose' a proposal. For physics of one component in one input, use "
+        "`couplings` instead."
     )
     @guarded
-    def coupled_study(first: str, first_face: str, second: str, second_face: str,
+    def coupled_study(first: str, second: str, first_face: str = "", second_face: str = "",
                       name: str = "", rationale: str = "") -> dict[str, Any]:  # fmt: skip
         from puzzle import coupled
         from puzzle.commands import resolve
@@ -2760,12 +2764,15 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
 
         s = session()
         a, b = resolve(s.project, first, Study), resolve(s.project, second, Study)
-        data = coupled.heat_joint(s.project, a, first_face, b, second_face, name)
-        takes = next(e for e in data["exchanges"] if e["field"] == "temperature")["target"]
+        data = coupled.make(s.project, a, first_face, b, second_face, name)
         result = s.submit({"command": "create", "kind": "coupled_study", "data": data}, actor,
                           rationale=rationale)  # fmt: skip
-        return {"result": result.to_dict(),
-                "takes_temperature": a.name if takes == str(a.id) else b.name}  # fmt: skip
+        out: dict[str, Any] = {"result": result.to_dict(),
+                               "exchanges": [e["field"] for e in data["exchanges"]]}  # fmt: skip
+        takes = [e["target"] for e in data["exchanges"] if e["field"] == "temperature"]
+        if takes:
+            out["takes_temperature"] = a.name if takes[0] == str(a.id) else b.name
+        return out
 
     @tool(
         description="A component's electromagnetic ports (ADR 0111), numbered as Palace "

@@ -220,6 +220,19 @@ its temperature there; the left hands back the heat leaving through it. Measured
   case diverged (each pass's mismatch 1.4 times the last), which is why the coupled
   study's relaxation is 0.5.
 
+A heat study and a structure study can be coupled too: the structure takes the heat's
+temperature through each body, the heat the structure's contact pressure.
+`tests/integration/test_coupled_thermal_stress.py` takes the pressed stack of the
+pressure-dependent conductance tests above (an aluminium cap on a steel base, 20 MPa on
+top, 100 °C and 20 °C at the ends, h = 2000 W/(m²·K) + 1.5e-4 p) and splits it into the
+two studies on its one component. Measured (2026-12-10):
+
+- Without expansion the pressure is 20 MPa everywhere and the jump at the contact is q/h
+  exactly: +1.4e-5 (held to 1e-4), as the stack solved as one input, in two passes.
+- With expansion the cap bends against the base and the pressure varies: against the
+  same project solved as one input, the temperature within 3.8e-8 of the 80 K rise and
+  the displacement within 2.4e-8 of its largest (held to 1e-6), in five passes.
+
 ## Direct current and Joule heating
 
 `tests/integration/test_joule_heating.py`, on MOOSE, Elmer and FEniCSx: the bar in

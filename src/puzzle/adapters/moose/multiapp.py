@@ -11,6 +11,16 @@ step with it). Each exchange `k` is a variable `in<k>` on the face that takes it
 - `heat_flux`: the heat leaving the source's face (`DiffusionFluxAux`, −k ∇T·n, constant
   on each face element, `out<k>`) put into the target's (`CoupledVarNeumannBC`), from the
   nearest source face element (`MultiAppGeneralFieldNearestLocation`).
+- `body_temperature`: a structure study's temperature (an auxiliary variable driving its
+  thermal expansion), each node the heat study's at its nearest node of the body
+  (`MultiAppGeneralFieldNearestLocation`, from and to the body's blocks): exact on the
+  same mesh, the node spacing times the gradient on another. Evaluated in the elements
+  instead (`ShapeEvaluation`), a node on a face two bodies share took the other body's
+  value whatever `from_blocks` said: the pressed stack's cap read the base's 35.8 K
+  lower, and its contact pressure 2.6 to 93 MPa for 20;
+- `contact_pressure`: the structure's normal contact multiplier on a contact's source face
+  (its lower-dimensional block) put at the nearest nodes of the heat study's gap block,
+  where the contact's conductance per pressure reads it (`inputfile._gap_heat`).
 
 The lead's executioner iterates until its residual at a pass's start falls by the
 coupled study's tolerance (`fixed_point_rel_tol`), at most its iterations; a relaxation
@@ -24,27 +34,55 @@ from pathlib import Path
 
 from puzzle.adapters.common import InputError
 
-FIELDS = frozenset({"temperature", "heat_flux"})
+FIELDS = frozenset({"temperature", "heat_flux", "body_temperature", "contact_pressure"})
+# what a study of each kind gives and takes
+HEAT_GIVES = {"temperature", "heat_flux", "body_temperature"}
+HEAT_TAKES = {"temperature", "heat_flux", "contact_pressure"}
+STRUCTURE_GIVES, STRUCTURE_TAKES = {"contact_pressure"}, {"body_temperature"}
+FACES = {"temperature", "heat_flux"}  # held on a face, beside the face's own conditions
 
 
-def check(side, solved: set[str]) -> None:
-    if solved != {"heat_transfer"}:
-        raise InputError("MOOSE couples studies of heat alone so far", code="unsupported")
-    fields = {e.field for _, e in (*side.gives, *side.takes)}
-    if not fields <= FIELDS:
+def check(side, solved: set[str], step) -> None:
+    gives = {e.field for _, e in side.gives}
+    takes = {e.field for _, e in side.takes}
+    unknown = (gives | takes) - FIELDS
+    if unknown:
         raise InputError(f"MOOSE passes {', '.join(sorted(FIELDS))} between studies, not "
-                         f"{', '.join(sorted(fields - FIELDS))}", code="unsupported")  # fmt: skip
+                         f"{', '.join(sorted(unknown))}", code="unsupported")  # fmt: skip
+    if solved == {"heat_transfer"}:
+        ok = gives <= HEAT_GIVES and takes <= HEAT_TAKES
+    elif solved == {"solid_mechanics"}:
+        ok = gives <= STRUCTURE_GIVES and takes <= STRUCTURE_TAKES
+    else:
+        ok = False
+    if not ok:
+        raise InputError("MOOSE couples a study of heat alone with another of heat (across a "
+                         "joint) or of the structure alone (a body's temperature one way, a "
+                         "contact's pressure the other) so far", code="unsupported")  # fmt: skip
+    if "solid_mechanics" in solved or {"body_temperature", "contact_pressure"} & (gives | takes):
+        if step.type != "stationary":
+            raise InputError("MOOSE passes the heat and the structure between studies in "
+                             "steady steps so far", code="unsupported")  # fmt: skip
+        if step.settings.get("geometric_nonlinearity", False):
+            raise InputError("MOOSE passes the heat and the structure between studies under "
+                             "small strain so far: the heat study keeps its undeformed mesh",
+                             code="unsupported")  # fmt: skip
 
 
 def held(side, features) -> None:
-    """A face that takes an exchange takes nothing else: a temperature or heat flux the
-    study gives it too would be written twice."""
-    taken = {e.target_selection for _, e in side.takes}
+    """A face that takes a temperature or heat flux takes nothing else: a temperature or
+    heat flux the study gives it too would be written twice."""
+    taken = {e.target_selection for _, e in side.takes if e.field in FACES}
     for f in features:
         if f.selection in taken:
             raise InputError(f"face '{f.selection}' takes the other study's {_word(side, f)} "
                              f"and a {f.type.replace('_', ' ')} of its own: keep one",
                              code="invalid_input", path=f.selection)  # fmt: skip
+
+
+def pressures(side) -> dict[str, str]:
+    """Each contact source face taking the other study's contact pressure: its variable."""
+    return {e.target_selection: f"in{k}" for k, e in side.takes if e.field == "contact_pressure"}
 
 
 def _word(side, f) -> str:
@@ -63,11 +101,31 @@ def floor(conductivity: float, size: float) -> float:
     return ROUND_OFF * conductivity * size * TEMPERATURE_SCALE
 
 
-def write(inp, side, names: dict[str, str], order: str, step, absolute: float = 1e-12) -> dict:
+STRUCTURE_ROUND_OFF = 1e-12  # of E L²
+
+
+def structure_floor(stiffness: float, size: float) -> float:
+    """Newton's absolute floor in N for a study of the structure in a coupled study, for
+    the same reason as `floor`."""
+    return STRUCTURE_ROUND_OFF * stiffness * size**2
+
+
+def write(inp, side, names: dict[str, str], order: str, step, absolute: float = 1e-12,
+          solved: frozenset = frozenset({"heat_transfer"}), reference: float | None = None,
+          ends: dict | None = None) -> dict:  # fmt: skip
     """The exchanges' variables, conditions and (for the lead) the sub-application and its
-    transfers. Returns what `moose.json` keeps: the faces' names in this input."""
+    transfers. `reference`: a structure's stress-free temperature, its temperature until
+    the first pass; `ends`: exchange index -> {variable, block} this input made itself (a
+    contact's multiplier, a gap's pressure). Returns what `moose.json` keeps: the faces'
+    and bodies' names in this input and each exchange's ends."""
+    ends = {str(k): v for k, v in (ends or {}).items()}
+    if any(e.field == "body_temperature" for _, e in side.takes):
+        inp["AuxVariables"].block("temperature", order=order, family="LAGRANGE",
+                                  initial_condition=reference)  # fmt: skip
     for k, e in side.takes:
         where = names[e.target_selection]
+        if e.field in ("body_temperature", "contact_pressure"):
+            continue  # the temperature above; the pressure's variable is the gap's
         if e.field == "temperature":
             inp["AuxVariables"].block(f"in{k}", order=order, family="LAGRANGE")
             inp["BCs"].block(f"in{k}", type="MatchedValueBC", variable="temperature",
@@ -84,18 +142,23 @@ def write(inp, side, names: dict[str, str], order: str, step, absolute: float = 
                                     diffusivity="thermal_conductivity", component="normal",
                                     boundary=names[e.selection],
                                     execute_on="'initial timestep_end'")  # fmt: skip
-    # heat alone with single values: the same matrix every pass and step, so its
-    # factorisation is kept (a pass 0.95 s against 1.23 s on the tests' bar)
-    inp["Executioner"].set(reuse_preconditioner=True, reuse_preconditioner_max_linear_its=20)
+    if solved == {"heat_transfer"}:
+        # heat alone with single values: the same matrix every pass and step, so its
+        # factorisation is kept (a pass 0.95 s against 1.23 s on the tests' bar); a
+        # conductance following the pressure changes it, and past 20 linear iterations
+        # it is made again
+        inp["Executioner"].set(reuse_preconditioner=True,
+                               reuse_preconditioner_max_linear_its=20)  # fmt: skip
     if side.lead:
-        _lead(inp, side, names, step, absolute)
-    return {"boundaries": {s: names[s] for s in side.selections()}}
+        _lead(inp, side, names, step, absolute, solved, ends)
+    return {"boundaries": {s: names[s] for s in side.selections()},
+            "ends": ends}  # fmt: skip
 
 
-def _lead(inp, side, names: dict[str, str], step, absolute: float) -> None:
+def _lead(inp, side, names: dict[str, str], step, absolute: float, solved, ends) -> None:
     from puzzle.coupled import PARTNER
 
-    theirs = _partner_names(side.partner)
+    theirs, their_ends = _partner_names(side.partner)
     c = side.coupled
     multi = {
         "type": "TransientMultiApp" if step.type == "transient" else "FullSolveMultiApp",
@@ -110,10 +173,24 @@ def _lead(inp, side, names: dict[str, str], step, absolute: float) -> None:
         out = e.source == side.study.id  # from the lead to the other
         here, there = (names, theirs) if out else (theirs, names)
         way = {"to_multi_app": PARTNER} if out else {"from_multi_app": PARTNER}
+        source_end, target_end = (ends, their_ends) if out else (their_ends, ends)
         if e.field == "temperature":
             transfers.block(f"x{k}", type="MultiAppGeneralFieldShapeEvaluationTransfer",
                             source_variable="temperature", variable=f"in{k}",
                             to_boundaries=there[e.target_selection], **way)  # fmt: skip
+        elif e.field == "body_temperature":
+            transfers.block(f"x{k}", type="MultiAppGeneralFieldNearestLocationTransfer",
+                            source_variable="temperature", variable="temperature",
+                            from_blocks=here[e.selection],
+                            to_blocks=there[e.target_selection], **way)  # fmt: skip
+        elif e.field == "contact_pressure":
+            # node to node on the contact's face: the multiplier's nodes are the source
+            # face's, the gap block's the target's (the same where the meshes are)
+            source, target = source_end[str(k)], target_end[str(k)]
+            transfers.block(f"x{k}", type="MultiAppGeneralFieldNearestLocationTransfer",
+                            source_variable=source["variable"], variable=target["variable"],
+                            from_blocks=source["block"], to_blocks=target["block"],
+                            **way)  # fmt: skip
         else:
             transfers.block(f"x{k}", type="MultiAppGeneralFieldNearestLocationTransfer",
                             source_variable=f"out{k}", variable=f"in{k}",
@@ -125,12 +202,14 @@ def _lead(inp, side, names: dict[str, str], step, absolute: float) -> None:
         # the lead's own temperature, which its outgoing values come from: relaxing the
         # other's instead (the MultiApp's relaxation_factor) left the cooled bar at 0.67
         # a pass, here 0.4; MOOSE's secant and Steffensen took 30+ and 24 passes
+        relaxed = ("temperature" if "heat_transfer" in solved
+                   else "'disp_x disp_y disp_z'")  # fmt: skip
         inp["Executioner"].set(relaxation_factor=float(c.relaxation),
-                               transformed_variables="temperature")  # fmt: skip
+                               transformed_variables=relaxed)  # fmt: skip
 
 
-def _partner_names(folder: Path | None) -> dict[str, str]:
+def _partner_names(folder: Path | None) -> tuple[dict[str, str], dict]:
     if folder is None:
         raise InputError("the coupled study's other input isn't written", code="inconsistent")
     record = json.loads((folder / "moose.json").read_text(encoding="utf-8"))
-    return record.get("boundaries", {})
+    return record.get("boundaries", {}), record.get("ends", {})

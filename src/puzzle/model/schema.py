@@ -2573,22 +2573,26 @@ class Transfer(ProjectObject):
         return [self.source]
 
 
-EXCHANGED = ("temperature", "heat_flux")
+EXCHANGED = ("temperature", "heat_flux", "body_temperature", "contact_pressure")
 
 
 class Exchange(BaseModel):
     """What one study of a coupled study hands another at each iteration (ADR 0111,
-    MultiApps): a field on a face of the source's component, applied on a face of the
-    target's. `temperature` holds the target face at the source's temperature there;
-    `heat_flux` puts the heat leaving the source through its face into the target's."""
+    MultiApps): a field on a face (or body) of the source's component, applied on one of
+    the target's. `temperature` holds the target face at the source's temperature there;
+    `heat_flux` puts the heat leaving the source through its face into the target's;
+    `body_temperature` gives a structure study a heat study's temperature through a body
+    (its thermal expansion); `contact_pressure` gives a heat study a structure study's
+    pressure on a contact's source face (its conductance per pressure)."""
 
     model_config = ConfigDict(extra="forbid")
 
     source: UUID
     target: UUID
-    field: Literal["temperature", "heat_flux"]
-    selection: str = Field(description="the face on the source's component, Part/Name")
-    target_selection: str = Field(description="the face on the target's component, Part/Name")
+    field: Literal["temperature", "heat_flux", "body_temperature", "contact_pressure"]
+    selection: str = Field(description="the face or body on the source's component, Part/Name")
+    target_selection: str = Field(description="the face or body on the target's component, "
+                                  "Part/Name")  # fmt: skip
 
 
 class CoupledStudy(ProjectObject):

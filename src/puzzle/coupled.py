@@ -102,6 +102,73 @@ def heat_joint(project: Project, first: Study, first_face: str, second: Study,
     }
 
 
+def solves(project: Project, study: Study) -> set[str]:
+    """The physics a study's (first) solve step solves: its own list, else its component's."""
+    from puzzle.model.schema import Component
+
+    steps = study.solve_steps()
+    if steps and steps[0].physics:
+        return set(steps[0].physics)
+    comp = project.objects.get(study.component)
+    return {ph.type for ph in comp.physics} if isinstance(comp, Component) else set()
+
+
+HEAT, STRUCTURE = {"heat_transfer"}, {"solid_mechanics"}
+
+
+def is_thermal_stress(project: Project, first: Study, second: Study) -> bool:
+    """One study solves heat alone and the other the structure alone."""
+    return sorted(map(frozenset, (solves(project, first), solves(project, second))),
+                  key=sorted) == sorted(map(frozenset, (HEAT, STRUCTURE)), key=sorted)  # fmt: skip
+
+
+def thermal_stress(project: Project, first: Study, second: Study, name: str = "") -> dict:
+    """A coupled study's data for a heat study and a structure study on the same bodies
+    (their components alike, or one component solved a physics per study): the structure
+    takes the heat's temperature through each of its bodies the heat study also has
+    (thermal expansion), and the heat takes the structure's pressure on each contact
+    whose conductance follows it (`conductance_per_pressure`). The heat study leads, so
+    the relaxation is on its temperature, as in a heat joint."""
+    from puzzle.model.schema import Component
+
+    heat, solid = (first, second) if solves(project, first) == HEAT else (second, first)
+    hc, sc = project.get(heat.component, Component), project.get(solid.component, Component)
+    theirs = set(project.selection_names(hc))
+    exchanges = [
+        Exchange(source=heat.id, target=solid.id, field="body_temperature",
+                 selection=body, target_selection=body)
+        for body in dict.fromkeys(a.selection for a in sc.materials)
+        if body in theirs
+    ]  # fmt: skip
+    pressed = {c.source for c in sc.contacts}
+    exchanges += [
+        Exchange(source=solid.id, target=heat.id, field="contact_pressure",
+                 selection=c.source, target_selection=c.source)
+        for c in hc.contacts
+        if c.conductance_per_pressure is not None and c.source in pressed
+    ]  # fmt: skip
+    return {
+        "name": name or f"{heat.name} with {solid.name}",
+        "studies": [str(heat.id), str(solid.id)],
+        "exchanges": [e.model_dump(mode="json") for e in exchanges],
+        # the temperature moves the pressure, so h, only a little: unrelaxed, a pass
+        # shrinks the change by far more than 0.5, which relaxing at 0.5 holds it to
+        # (the pressed stack with expansion: 0.52 a pass at 0.5, past 15 passes; at 1,
+        # five passes to 1e-8)
+        "relaxation": 1.0,
+    }
+
+
+def make(project: Project, first: Study, first_face: str, second: Study, second_face: str,
+         name: str = "") -> dict:  # fmt: skip
+    """The coupled study two studies make: a heat study and a structure study coupled
+    through their bodies (`thermal_stress`, faces unused), else heat across a joint
+    between the faces given (`heat_joint`)."""
+    if is_thermal_stress(project, first, second):
+        return thermal_stress(project, first, second, name)
+    return heat_joint(project, first, first_face, second, second_face, name)
+
+
 def check(project: Project, coupled: CoupledStudy, capabilities: dict) -> list[str]:
     """Whether the pair can be solved together: one solver that exchanges what crosses
     (`capabilities`: solver name -> Capabilities), one solve step each, of one type, at
@@ -118,7 +185,9 @@ def check(project: Project, coupled: CoupledStudy, capabilities: dict) -> list[s
         wanted = {e.field for e in coupled.exchanges}
         if caps is None or not wanted <= caps.exchanges:
             out.append(f"{name}: {s.solver} doesn't pass {', '.join(sorted(wanted))} between "
-                       "studies; MOOSE does (temperature and heat flux)")  # fmt: skip
+                       "studies; MOOSE does (temperature and heat flux across a joint, a "
+                       "body's temperature and a contact's pressure between heat and the "
+                       "structure)")  # fmt: skip
         if s.sweeps() or s.shootout is not None:
             out.append(f"{name}: study '{s.name}' is swept or a shoot-out; a coupled study "
                        "solves one pair")  # fmt: skip

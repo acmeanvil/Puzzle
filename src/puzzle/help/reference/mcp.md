@@ -110,7 +110,7 @@ Arguments: `angle`, `component`, `tolerance`.
 <!-- key: mcp:coupled_study -->
 ### coupled_study
 
-Two heat studies, each on its own component and mesh, solved together across a joint (ADR 0111, MultiApps; MOOSE): a coupled study. Give each study and its face where they meet (Part/Name); one side takes the other's temperature, the other the heat crossing, chosen so the iteration settles (the less effusive side takes the temperature). Both studies: heat alone, one solve step each of one type and time step, on MOOSE. Running either runs both. One Create; at 'propose' a proposal. For physics of one component, use `couplings` instead.
+Two studies solved together (ADR 0111, MultiApps; MOOSE): a coupled study. Two heat studies, each on its own component and mesh, across a joint: give each study and its face where they meet (Part/Name); one side takes the other's temperature, the other the heat crossing (the less effusive side takes the temperature). Or a heat study and a structure study (each step's physics one of them, on one component or alike ones), faces not needed: the structure takes the temperature through each body (thermal expansion), the heat the contact pressure on each contact with a conductance_per_pressure; steady, small strain. One solve step each of one type and time step, on MOOSE. Running either runs both. One Create; at 'propose' a proposal. For physics of one component in one input, use `couplings` instead.
 
 Arguments: `first`, `first_face`, `name`, `rationale`, `second`, `second_face`.
 

@@ -1364,10 +1364,11 @@ def new_transfer(window, source: str | None = None, field: str | None = None,
 
 
 def new_coupled_study(window):
-    """Two heat studies solved together across a joint (ADR 0111, MultiApps), in one form:
-    each study and its face where they meet. Which side takes the other's temperature
-    and which the heat crossing is chosen for the iteration to settle
-    (`coupled.heat_joint`); the rest is in Properties."""
+    """Two studies solved together (ADR 0111, MultiApps), in one form: two heat studies
+    across a joint, each study's face where they meet (which side takes the other's
+    temperature and which the heat crossing is chosen for the iteration to settle,
+    `coupled.heat_joint`), or a heat study and a structure study on the same bodies, no
+    faces asked (`coupled.thermal_stress`); the rest is in Properties."""
     from puzzle import coupled
     from puzzle.gui.quick_form import Ask
 
@@ -1402,7 +1403,9 @@ def new_coupled_study(window):
                 "second_face",
                 "Its face at the joint",
                 choices=faces("second"),
-                help="Heat crosses between the two faces; each study keeps its own mesh",
+                help="Heat crosses between the two faces; each study keeps its own mesh. "
+                "A heat study with a structure study needs no faces: the temperature "
+                "goes through the bodies, the contact pressure back",
             ),
             Ask(
                 "name",
@@ -1416,14 +1419,15 @@ def new_coupled_study(window):
             if v["first"] == v["second"]
             else "Choose a face on each"
             if not (v.get("first_face") and v.get("second_face"))
+            and not coupled.is_thermal_stress(project, studies[v["first"]], studies[v["second"]])
             else None
         ),  # fmt: skip
     )
     if got is None:
         return None
-    data = coupled.heat_joint(project, studies[got["first"]], got["first_face"],
-                              studies[got["second"]], got["second_face"],
-                              got.get("name") or "")  # fmt: skip
+    data = coupled.make(project, studies[got["first"]], got.get("first_face") or "",
+                        studies[got["second"]], got.get("second_face") or "",
+                        got.get("name") or "")  # fmt: skip
     return window.submit(Create(kind="coupled_study", data=data))
 
 

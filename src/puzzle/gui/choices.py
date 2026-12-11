@@ -218,7 +218,8 @@ def _coupled_field(project, obj, owner, field, in_list):
     if field in ("selection", "target_selection"):
         study = project.objects.get(owner.source if field == "selection" else owner.target)
         comp = project.objects.get(study.component) if isinstance(study, Study) else None
-        names = _selections(project, comp, entity="face")
+        kind = "body" if owner.field == "body_temperature" else "face"
+        names = _selections(project, comp, entity=kind)
         return [(n, n) for n in names] if names else None
     return None
 

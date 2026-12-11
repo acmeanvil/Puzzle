@@ -219,7 +219,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         raise InputError("2D models aren't written for MOOSE yet", code="unsupported")
     solved = set(step.physics) or {ph.type for ph in comp.physics}
     if coupling is not None:
-        multiapp.check(coupling, solved)
+        multiapp.check(coupling, solved, step)
     unknown = solved - set(OWN)
     if unknown:
         raise InputError(f"MOOSE doesn't solve {', '.join(sorted(unknown))} yet",
@@ -253,6 +253,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                     "study", code="unsupported")  # fmt: skip
     both = {"solid_mechanics", "heat_transfer"} <= solved
     coupled = both and "thermal_expansion" in comp.couplings
+    # or the temperature from a heat study coupled with this one (ADR 0111, MultiApps)
+    coupled = coupled or (coupling is not None and any(
+        e.field == "body_temperature" for _, e in coupling.takes))  # fmt: skip
     softened = both and SOFTENING in comp.couplings
     joule = {"electric_currents", "heat_transfer"} <= solved
     features = [f for ph in comp.physics if ph.type in solved for f in ph.features]
@@ -273,8 +276,11 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     # heat across an interface at h (ADR 0111): any contact with a conductance
     conducting = [c for c in comp.contacts if c.conducts and c.thread is None
                   ] if "heat_transfer" in solved else []  # fmt: skip
+    # a contact's pressure from a structure study coupled with this one (ADR 0111)
+    pressed = multiapp.pressures(coupling) if coupling is not None else {}
     for c in conducting:
-        if c.conductance_per_pressure is not None and "solid_mechanics" not in solved:
+        if (c.conductance_per_pressure is not None and "solid_mechanics" not in solved
+                and c.source not in pressed):  # fmt: skip
             raise InputError(
                 f"contact '{c.name}': a conductance following the contact pressure needs the "
                 "structure solved with the heat (add solid mechanics and the thermal_expansion "
@@ -402,8 +408,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         _contacts(inp, project, comp, touching, mesh, names, stress / length)
     stiffest = max((_young(project.get(a.material, Material)) for a in comp.materials),
                    default=0.0)  # fmt: skip
-    _gap_heat(inp, conducting, touching, names, order, displaced=large,
-              closed_above=CLOSED * stiffest * stress, units=units)  # fmt: skip
+    ends = _gap_heat(inp, conducting, touching, names, order, displaced=large,
+                     closed_above=CLOSED * stiffest * stress, units=units,
+                     pressures=pressed)  # fmt: skip
     # A floor in newtons from the model's stiffness, as Code_Aster's RESI_GLOB_MAXI
     # (comm._criterion), where the relative test is out of reach: with supports held
     # through the residual an increment's first residual is their mismatch in metres; and
@@ -417,10 +424,26 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     floored = "solid_mechanics" in solved and (large or dynamic
                                                or _held_by_residual(project, comp))  # fmt: skip
     floor = NEWTON_FLOOR * stiffest * stress * size**2 if floored else None
-    if coupling is not None:  # heat alone (multiapp.check): a pass may start at round-off
-        k = max(_properties(project.get(a.material, Material)).get("thermal_conductivity", 0.0)
-                for a in comp.materials)  # fmt: skip
-        floor = multiapp.floor(k, size)
+    if coupling is not None:  # one physics (multiapp.check): a pass may start at round-off
+        if length != 1.0:
+            raise InputError("MOOSE doesn't pass the structure between studies beside "
+                             "frictional contact yet", code="unsupported")  # fmt: skip
+        if "heat_transfer" in solved:
+            k = max(_properties(project.get(a.material, Material)).get(
+                "thermal_conductivity", 0.0) for a in comp.materials)  # fmt: skip
+            floor = multiapp.floor(k, size)
+        else:
+            floor = max(floor or 0.0, multiapp.structure_floor(stiffest, size))
+        for k_, e in coupling.gives:  # the structure's contact multiplier, by its face
+            if e.field == "contact_pressure":
+                mech = next((i for i, c in enumerate(touching, start=1)
+                             if c.source == e.selection), None)  # fmt: skip
+                if mech is None:
+                    raise InputError(f"no contact of the structure on '{e.selection}' to give "
+                                     "its pressure", code="invalid_input",
+                                     path=e.selection)  # fmt: skip
+                ends[str(k_)] = {"variable": f"c{mech}_normal_lm",
+                                 "block": f"c{mech}_secondary_subdomain"}  # fmt: skip
     if not modes:
         _executioner(inp["Executioner"], step,
                      large or bool(touching) or increments > 1 or (dynamic and floored),
@@ -430,7 +453,10 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                      settings=_settings(study, step, touching))  # fmt: skip
     if len(solved) > 1 and not modes:  # each physics' residual, for the Solution panel
         inp["Debug"].set(show_var_residual_norms=True)
-    exchanged = multiapp.write(inp, coupling, names, order, step, floor) if coupling else {}
+    exchanged = (multiapp.write(inp, coupling, names, order, step, floor, frozenset(solved),
+                                reference=reference_temperature(comp) if coupled else None,
+                                ends=ends)
+                 if coupling else {})  # fmt: skip
     return _finish(inp, study, workdir, step, solved, processes, modes=modes, info={
         **exchanged,
         "stepped": increments > 1,
@@ -1176,7 +1202,8 @@ def _contacts(inp: Input, project, comp, touching, mesh, names, scale: float = 1
 
 
 def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
-              closed_above=0.0, units: Units = SI) -> None:  # fmt: skip
+              closed_above=0.0, units: Units = SI,
+              pressures: dict | None = None) -> dict:  # fmt: skip
     """Heat across each contact with a conductance h (ADR 0111): MOOSE's mortar
     `ModularGapConductanceConstraint`, a multiplier (the flux) on the source's face, with
     `GapFluxModelSimple` at k = h in a study of heat alone, plus
@@ -1184,9 +1211,12 @@ def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
     (the structure solved beside it). With the structure, h passes only where the faces
     touch, as CalculiX's: the same pressure model fed a flag, 1 where the pressure passes
     `closed_above`. The faces' lower-dimensional blocks are the mechanical contact's where
-    there is one, else made from the face sets."""
+    there is one, else made from the face sets. `pressures`: a contact source face's
+    pressure variable taken from a structure study (ADR 0111, MultiApps), made here on the
+    gap's block; returns those exchanges' ends (`multiapp.write`)."""
+    ends: dict = {}
     if not conducting:
-        return
+        return ends
     # on the undeformed faces, as the conduction is under small strain (the deformed ones
     # gave +1e-4 from the faces' Poisson growth); deformed under large deflection. MOOSE
     # wants the constraint and its models on one mesh, so it is said on each.
@@ -1207,18 +1237,26 @@ def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
                 last = f"gap{i}_{side}"
         inp["Variables"].block(f"gap{i}_flux", order=order, family="LAGRANGE",
                                block=subdomains["secondary"])  # fmt: skip
+        pressure = f"c{mech}_normal_lm" if mech is not None else None
+        taken = (pressures or {}).get(c.source)
+        if taken is not None:  # set by the coupled study's transfer each pass
+            pressure = taken
+            inp["AuxVariables"].block(taken, order=order, family="LAGRANGE",
+                                      block=subdomains["secondary"])  # fmt: skip
+            ends[taken.removeprefix("in")] = {"variable": taken,
+                                              "block": subdomains["secondary"]}  # fmt: skip
         models = []  # MOOSE sums the fluxes of the models listed
         pressed = dict(temperature="temperature", primary_conductivity=1.0,
                        secondary_conductivity=1.0, primary_hardness=1.0,
                        secondary_hardness=1.0, boundary=names[c.target], **where)  # fmt: skip
-        if c.conductance is not None and mech is not None:
+        if c.conductance is not None and pressure is not None:
             # s k_h P / H_h ΔT with k = H = 1, s = h and P the flag: h ΔT where touching
             flag = f"gap{i}_closed"
             inp["AuxVariables"].block(flag, order=order, family="LAGRANGE",
                                       block=subdomains["secondary"])  # fmt: skip
             inp["AuxKernels"].block(
-                flag, type="ParsedAux", variable=flag, coupled_variables=f"c{mech}_normal_lm",
-                expression=[f"if(c{mech}_normal_lm>{_number(closed_above)},1,0)"],
+                flag, type="ParsedAux", variable=flag, coupled_variables=pressure,
+                expression=[f"if({pressure}>{_number(closed_above)},1,0)"],
                 execute_on=["linear", "nonlinear", "timestep_end"])  # fmt: skip
             models.append(f"gap{i}_touching")
             inp["UserObjects"].block(
@@ -1240,7 +1278,7 @@ def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
             models.append(f"gap{i}_pressed")
             inp["UserObjects"].block(
                 f"gap{i}_pressed", type="GapFluxModelPressureDependentConduction",
-                contact_pressure=f"c{mech}_normal_lm",
+                contact_pressure=pressure,
                 scaling_coefficient=c.conductance_per_pressure.to_si() * units.flux
                 / units.stress, **pressed)  # fmt: skip
         inp["Constraints"].block(
@@ -1251,6 +1289,7 @@ def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
             secondary_subdomain=subdomains["secondary"], **where)  # fmt: skip
     # the multipliers live on faces with no kernel or material of their own
     inp["Problem"].set(kernel_coverage_check=False, material_coverage_check=False)
+    return ends
 
 
 def _heat(inp: Input, project, comp, step, features, names, order, block=None,

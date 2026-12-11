@@ -82,6 +82,27 @@ H0, SLOPE = 2000.0, 1.5e-4  # W/(m²·K), W/(m²·K·Pa): h = 5000 at 20 MPa
 
 def _pressed(tmp_path, solver, h0=H0, slope=SLOPE, open_gap=False, friction=None,
              expand=False, order=2, alike=False):  # fmt: skip
+    """`pressed_project` solved: the joint's temperature jump (the faces' means), the
+    conductivities, the last step and the run."""
+    project, study, k = pressed_project(tmp_path, solver, h0, slope, open_gap, friction,
+                                        expand, order, alike)  # fmt: skip
+    run = run_study(project, study.id, tmp_path, tmp_path / "run", timeout_s=3600)
+    run.component = project.objects[study.component]
+    step = run.results.steps[-1]
+    return jump_of(run, step), k, step, run
+
+
+def jump_of(run, step) -> float:
+    """The cap's contact face's mean temperature less the base's."""
+    T = step.fields["temperature"]
+    values = dict(zip(T.ids.tolist(), T.values[:, 0], strict=True))
+    cap = np.mean([values[n] for n in run.mesh.groups["Cap/Bottom"].node_ids])
+    base = np.mean([values[n] for n in run.mesh.groups["Base/Top"].node_ids])
+    return cap - base
+
+
+def pressed_project(tmp_path, solver, h0=H0, slope=SLOPE, open_gap=False, friction=None,
+                    expand=False, order=2, alike=False):  # fmt: skip
     """test_contact.py's stack (aluminium cap on a steel base, 10 mm cubes meshed apart)
     pressed at 20 MPa, 100 °C on the cap's top and 20 °C under the base, solved as heat and
     structure together. Both materials expand by nothing here unless `expand`: held at its
@@ -136,14 +157,7 @@ def _pressed(tmp_path, solver, h0=H0, slope=SLOPE, open_gap=False, friction=None
         solid.features = [f for f in solid.features if f.type != "pressure"] + [held]
         comp.contacts[0] = contact.model_copy(
             update={"interface": "offset", "offset": Quantity(value=0.01, unit="mm")})  # fmt: skip
-    run = run_study(project, study.id, tmp_path, tmp_path / "run", timeout_s=3600)
-    run.component = comp
-    step = run.results.steps[-1]
-    T = step.fields["temperature"]
-    values = dict(zip(T.ids.tolist(), T.values[:, 0], strict=True))
-    cap = np.mean([values[n] for n in run.mesh.groups["Cap/Bottom"].node_ids])
-    base = np.mean([values[n] for n in run.mesh.groups["Base/Top"].node_ids])
-    return cap - base, k, step, run
+    return project, study, k
 
 
 @over("calculix", "moose")

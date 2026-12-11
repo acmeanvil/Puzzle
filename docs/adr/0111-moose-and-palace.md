@@ -1529,3 +1529,34 @@ meshed at 2.5 and 1.6 mm, five minutes for the three): steady through both, exac
 effusivity mean, the profiles within 0.095 and 0.027 K of erf (BDF2 at 2 s), the heat
 held to 6.7e-4; a cooled side against the bar as one input, 0.52 % of the rise on the
 coarser half, 9.7e-6 on the other.
+
+**A heat study and a structure study (2026-12-10).** A structural joint (displacement
+one way, traction the other) was tried and shelved: Dirichlet–Neumann diverged whenever
+the floating side was the stiffer, stresses read on a face were far off, and Robin and
+Steffensen variants didn't settle it. What was kept is the usual MultiApps use: the
+heat and the structure of one model as two studies (each step's `physics` one of them,
+on one component or alike ones), `coupled.thermal_stress` making the exchanges, chosen
+in New coupled study… or MCP `coupled_study` without faces (`coupled.make`).
+
+- `body_temperature` (heat → structure, per body): an auxiliary `temperature` in the
+  structure (from its reference temperature before the first pass) driving its
+  `ComputeThermalExpansionEigenstrain`, by `MultiAppGeneralFieldNearestLocationTransfer`
+  from and to the body's blocks. `ShapeEvaluation` was tried first: on a face two bodies
+  share, a node of one took the other's value whatever `from_blocks` said (the cap read
+  the base's 35.8 K lower, and the contact pressure came out 2.6 to 93 MPa for 20);
+  mesh divisions with matching indices are refused for shape evaluation. Nearest node
+  is exact on the same mesh, the node spacing times the gradient otherwise.
+- `contact_pressure` (structure → heat, per contact with `conductance_per_pressure`):
+  the structure's `c<i>_normal_lm` from its secondary lower-dimensional block, nearest
+  node, into a variable on the heat study's gap block, which feeds
+  `GapFluxModelPressureDependentConduction` and h0's touching flag as in one input.
+- The heat study leads; the relaxation is 1 (`thermal_stress` sets it): the temperature
+  moves the pressure only a little, and at 0.5 the passes shrank by 0.52, past 15
+  passes. Steady steps, small strain and no frictional contact so far
+  (`multiapp.check`); the structure's Newton has an absolute floor 1e-12 E L²
+  (`multiapp.structure_floor`).
+
+Measured (`test_coupled_thermal_stress.py`, test_gap_conductance.py's pressed stack split
+in two studies): without expansion the jump q/h +1.4e-5 as the one input, two passes;
+with expansion against the one input, temperature 3.8e-8 of the rise, displacement
+2.4e-8, five passes.

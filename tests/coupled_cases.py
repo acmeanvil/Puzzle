@@ -8,6 +8,8 @@ The two metals share a diffusivity, 1e-5 m²/s, and differ fivefold in conductiv
 (10 and 50 W/(m K)), so their effusivities do too: the fixed-point iteration contracts
 by their ratio, 0.2, each pass (the Dirichlet side the less effusive)."""
 
+from uuid import uuid4
+
 from conftest_geometry import BAR, HALF, _half
 
 from puzzle.model import (
@@ -115,4 +117,22 @@ def held(side, face, kelvin):
     return Feature(type="temperature", selection=f"{side}/{face}", values={"T": q(kelvin, "K")})
 
 
-__all__ = ["BAR", "HALF", "halves", "whole", "flux_in", "held", "q", "effusivity"]
+def by_physics(project, study, **coupling):
+    """A study of heat and the structure together split into a heat study and a structure
+    study on its component, solved as a coupled study (`coupled.thermal_stress`): the
+    structure takes the heat's temperature through each body, the heat the structure's
+    contact pressure. Returns the coupled study and the two studies (heat, structure)."""
+    from puzzle import coupled
+
+    step = study.solve_steps()[0]
+    made = []
+    for name, physics in (("Heat", "heat_transfer"), ("Structure", "solid_mechanics")):
+        made.append(project.add(study.model_copy(update={
+            "id": uuid4(), "name": f"{study.name} {name.lower()}",
+            "steps": [step.model_copy(update={"physics": [physics]})]})))  # fmt: skip
+    data = coupled.thermal_stress(project, *made)
+    pair = project.add(CoupledStudy(**{**data, **coupling}))
+    return pair, made[0], made[1]
+
+
+__all__ = ["BAR", "HALF", "halves", "whole", "flux_in", "held", "q", "effusivity", "by_physics"]
