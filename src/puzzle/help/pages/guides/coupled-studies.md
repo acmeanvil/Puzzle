@@ -53,8 +53,15 @@ whose conductance follows it (Conductance per pressure: h = h0 + a p; h0 only wh
 faces touch). The heat study leads.
 
 This gives what one study solving both through the thermal expansion coupling gives (see
-Verification: heat transfer); keep them apart when each should be its own study. So far:
-steady steps, small strain, frictionless contact. Each structure node takes the heat
+Verification: heat transfer); keep them apart when each should be its own study.
+
+In time, give the heat study a transient step and the structure a steady (stationary)
+one: the structure is solved at each of the heat's time steps, inside each step's
+passes, quasi-statically (no inertia: a thermal transient is far slower than the
+structure's own vibration). Its results have a step per time, as the heat's. A structure
+in time (dynamics) beside the heat is refused.
+
+So far: small strain, frictionless contact. Each structure node takes the heat
 study's temperature at the nearest node of the same body: exact when both studies mesh
 alike (one component, or alike components and recipes), within the node spacing times
 the temperature gradient otherwise.

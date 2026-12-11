@@ -1552,7 +1552,7 @@ in New coupled study… or MCP `coupled_study` without faces (`coupled.make`).
   `GapFluxModelPressureDependentConduction` and h0's touching flag as in one input.
 - The heat study leads; the relaxation is 1 (`thermal_stress` sets it): the temperature
   moves the pressure only a little, and at 0.5 the passes shrank by 0.52, past 15
-  passes. Steady steps, small strain and no frictional contact so far
+  passes. Steady steps (in time below), small strain and no frictional contact so far
   (`multiapp.check`); the structure's Newton has an absolute floor 1e-12 E L²
   (`multiapp.structure_floor`).
 
@@ -1560,3 +1560,18 @@ Measured (`test_coupled_thermal_stress.py`, test_gap_conductance.py's pressed st
 in two studies): without expansion the jump q/h +1.4e-5 as the one input, two passes;
 with expansion against the one input, temperature 3.8e-8 of the rise, displacement
 2.4e-8, five passes.
+
+**In time (2026-12-11).** A transient heat study pairs with a structure study whose step
+stays stationary (`coupled.paced`; `coupled.check` lets the step types differ for this
+pair alone): the structure is solved at each of the heat's times, quasi-statically. Its
+executioner is a Transient at the heat's time step and end time (`multiapp.paced`, the
+step handed to `_executioner`), each step a static solve with no time derivative, so the
+lead's `TransientMultiApp` steps it with the heat inside each step's Picard passes; a
+step per time is read back (`stepped`, value the time), its increments the heat's times
+(a path-dependent material's too). A structure in time (dynamics) beside the heat is
+refused: thermal transients are far slower than the structure's periods, and MOOSE's
+one input refuses heat beside dynamics already. Measured: a steel bar on rollers, its end
+stepped 100 K, the far face's mean movement α∫(T − T_ref)dV/A of the heat's own
+temperature to 7.8e-15 at each of ten times; the stack in time without expansion, the
+heat alone across a constant h0 + a p to 4.5e-5 of the rise at every time
+(`test_coupled_thermal_stress.py`).

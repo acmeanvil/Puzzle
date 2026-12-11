@@ -233,6 +233,18 @@ two studies on its one component. Measured (2026-12-10):
   same project solved as one input, the temperature within 3.8e-8 of the 80 K rise and
   the displacement within 2.4e-8 of its largest (held to 1e-6), in five passes.
 
+In time, a transient heat study with a static structure study solved at each of its
+times (measured 2026-12-11):
+
+- A steel bar 50 × 10 × 10 mm on rollers on three faces, its end stepped 100 K: the
+  rollers make each normal stress integrate to zero, so the far face moves out on average
+  by exactly α∫(T − T_ref)dV/A whatever T is. At each of ten times the structure's far
+  face matches that integral of the heat study's own temperature to 7.8e-15 (held to
+  1e-12).
+- The stack above starting at 20 °C, its top stepped to 100 °C, 0.5 s steps to 5 s,
+  without expansion: against the heat alone across a constant h = h0 + a p, the
+  temperatures within 4.5e-5 of the rise at every time (held to 1e-4).
+
 ## Direct current and Joule heating
 
 `tests/integration/test_joule_heating.py`, on MOOSE, Elmer and FEniCSx: the bar in

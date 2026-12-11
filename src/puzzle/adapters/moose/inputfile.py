@@ -397,6 +397,11 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         own = [f for ph in comp.physics if ph.type == "electric_currents" for f in ph.features]
         _currents(inp, project, comp, own, names, order, joule=joule, units=units)
     increments = load_increments(project, comp, step, solved)
+    # a static structure coupled with a transient heat study: solved at each of its times,
+    # which are its increments (a path-dependent material's too)
+    pace = multiapp.paced(project, coupling, step) if "solid_mechanics" in solved else None
+    if pace is not None:
+        increments = 1
     modes = 0
     if step.type == "modal":
         modes = _modes(inp, project, comp, step, solved, features, touching, mesh, names,
@@ -445,7 +450,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                 ends[str(k_)] = {"variable": f"c{mech}_normal_lm",
                                  "block": f"c{mech}_secondary_subdomain"}  # fmt: skip
     if not modes:
-        _executioner(inp["Executioner"], step,
+        _executioner(inp["Executioner"], pace or step,
                      large or bool(touching) or increments > 1 or (dynamic and floored),
                      contact=bool(touching), friction=friction,
                      balanced=friction and len(solved) > 1, increments=increments,
@@ -459,7 +464,8 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                  if coupling else {})  # fmt: skip
     return _finish(inp, study, workdir, step, solved, processes, modes=modes, info={
         **exchanged,
-        "stepped": increments > 1,
+        # a step per increment or, paced by a heat study, per time (its value the time)
+        "stepped": increments > 1 or pace is not None,
         # the structural transient's first, tiny step (`_executioner`), dropped
         "kick": KICK * time_settings(step)[0] if dynamic else 0.0,
         "scale": {"length": length, "stress": stress},

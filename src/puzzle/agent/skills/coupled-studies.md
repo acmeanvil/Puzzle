@@ -43,9 +43,13 @@ coupling) gives the same answer in one input; the pair is for keeping them apart
    `heat_transfer` and `solid_mechanics` physics, materials with conductivity, E, ν and
    thermal expansion, the contact frictionless with its `conductance` and
    `conductance_per_pressure`.
-2. Two studies, solver `moose`, one `stationary` step each, the step's `physics`
-   `["heat_transfer"]` in one and `["solid_mechanics"]` in the other. Small strain (no
-   `geometric_nonlinearity`), no frictional contact: refused so far.
+2. Two studies, solver `moose`, one step each, the step's `physics`
+   `["heat_transfer"]` in one and `["solid_mechanics"]` in the other. Steady: both
+   `stationary`. In time: the heat `transient` (`time_step`, `end_time`) and the
+   structure still `stationary`: it is solved at each of the heat's times,
+   quasi-statically (`coupled.paced`), a result step per time. Small strain (no
+   `geometric_nonlinearity`), no frictional contact, no structure `transient` step
+   (dynamics): refused so far.
 3. MCP `coupled_study(first=<heat study>, second=<structure study>)`, no faces: an
    exchange `body_temperature` per body of the structure the heat also has, and
    `contact_pressure` per contact with a conductance per pressure. The heat study leads.
@@ -54,7 +58,8 @@ coupling) gives the same answer in one input; the pair is for keeping them apart
 ## Mistakes
 
 - A study solving two physics, a structure crossing with another structure, studies on
-  different solvers or step types, the structure in time: refused (`coupled_study` or
+  different solvers or step types (but a transient heat study with a stationary
+  structure), the structure given a transient step: refused (`coupled_study` or
   `unsupported`, with the reason).
 - A study in two coupled studies, a face taking two exchanges, a face name not on the
   study's component: the problem `coupled_study`.

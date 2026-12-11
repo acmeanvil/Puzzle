@@ -159,6 +159,17 @@ def thermal_stress(project: Project, first: Study, second: Study, name: str = ""
     }
 
 
+def paced(project: Project, first: Study, second: Study) -> bool:
+    """A heat study stepping in time with a structure study whose step is static: the
+    structure is solved at each of the heat's times (quasi-static: thermal transients are
+    far slower than the structure's own periods), so the two step types differ."""
+    if not is_thermal_stress(project, first, second):
+        return False
+    heat, solid = (first, second) if solves(project, first) == HEAT else (second, first)
+    h, s = heat.solve_steps(), solid.solve_steps()
+    return bool(h and s) and h[0].type == "transient" and s[0].type == "stationary"
+
+
 def make(project: Project, first: Study, first_face: str, second: Study, second_face: str,
          name: str = "") -> dict:  # fmt: skip
     """The coupled study two studies make: a heat study and a structure study coupled
@@ -172,7 +183,8 @@ def make(project: Project, first: Study, first_face: str, second: Study, second_
 def check(project: Project, coupled: CoupledStudy, capabilities: dict) -> list[str]:
     """Whether the pair can be solved together: one solver that exchanges what crosses
     (`capabilities`: solver name -> Capabilities), one solve step each, of one type, at
-    one time step; no sweeps or shoot-outs (each point or solver would be a pair)."""
+    one time step (or a static structure `paced` by a transient heat study); no sweeps or
+    shoot-outs (each point or solver would be a pair)."""
     studies = [project.get(s, Study) for s in coupled.studies]
     name = f"coupled study '{coupled.name}'"
     out = []
@@ -197,7 +209,9 @@ def check(project: Project, coupled: CoupledStudy, capabilities: dict) -> list[s
     steps = [s.solve_steps()[0] for s in studies if len(s.solve_steps()) == 1]
     if len(steps) == 2:
         a, b = steps
-        if a.type != b.type:
+        if paced(project, *studies):
+            pass  # a static structure solved at each of a transient heat study's times
+        elif a.type != b.type:
             out.append(f"{name}: one study is {a.type}, the other {b.type}; both step alike")
         elif a.type == "transient":
             from puzzle.adapters.common import time_settings

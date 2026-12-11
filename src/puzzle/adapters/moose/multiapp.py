@@ -22,6 +22,10 @@ step with it). Each exchange `k` is a variable `in<k>` on the face that takes it
   (its lower-dimensional block) put at the nearest nodes of the heat study's gap block,
   where the contact's conductance per pressure reads it (`inputfile._gap_heat`).
 
+A structure study with a stationary step coupled with a transient heat study is `paced`:
+its executioner steps at the heat's times, a static solve each, so the TransientMultiApp
+steps it with the heat (quasi-static thermal stress).
+
 The lead's executioner iterates until its residual at a pass's start falls by the
 coupled study's tolerance (`fixed_point_rel_tol`), at most its iterations; a relaxation
 below 1 (0.5 by default) blends the lead's new temperature with its last between passes.
@@ -60,13 +64,38 @@ def check(side, solved: set[str], step) -> None:
                          "joint) or of the structure alone (a body's temperature one way, a "
                          "contact's pressure the other) so far", code="unsupported")  # fmt: skip
     if "solid_mechanics" in solved or {"body_temperature", "contact_pressure"} & (gives | takes):
-        if step.type != "stationary":
+        if step.type not in ("stationary", "transient"):
             raise InputError("MOOSE passes the heat and the structure between studies in "
-                             "steady steps so far", code="unsupported")  # fmt: skip
+                             "steady and transient steps", code="unsupported")  # fmt: skip
+        if "solid_mechanics" in solved and step.type != "stationary":
+            raise InputError("MOOSE passes the heat and the structure between studies with the "
+                             "structure static: give it a stationary step, and it is solved at "
+                             "each of a transient heat study's times (quasi-static, no "
+                             "inertia)", code="unsupported")  # fmt: skip
         if step.settings.get("geometric_nonlinearity", False):
             raise InputError("MOOSE passes the heat and the structure between studies under "
                              "small strain so far: the heat study keeps its undeformed mesh",
                              code="unsupported")  # fmt: skip
+
+
+TIMES = ("time_step", "end_time")
+
+
+def paced(project, side, step):
+    """A structure study's static step coupled with a transient heat study: the times it
+    is solved at, as a transient step of the heat's time step and end time (its
+    executioner steps in time with the heat's, each time a static solve, quasi-static), or
+    None."""
+    if side is None or step.type != "stationary":
+        return None
+    from puzzle.coupled import partner_of
+    from puzzle.model.schema import Study
+
+    other = project.get(partner_of(side.coupled, side.study.id), Study).solve_steps()
+    if not other or other[0].type != "transient":
+        return None
+    times = {k: other[0].settings[k] for k in TIMES if k in other[0].settings}
+    return step.model_copy(update={"type": "transient", "settings": times})
 
 
 def held(side, features) -> None:
