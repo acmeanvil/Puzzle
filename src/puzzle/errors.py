@@ -26,6 +26,9 @@ CODES = {
     "unknown_parameter": "a sweep varies a parameter the project doesn't define",
     "unpinned_transfer": "a transfer from a swept study doesn't say which point it takes "
     "(its source_point)",
+    "coupled_study": "a coupled study's studies or exchanges don't fit together: a study "
+    "missing or in two coupled studies, an exchange between studies it doesn't couple, a "
+    "face it doesn't know, or a face taking two exchanges",
     "operator_input": "an operator's required input isn't wired",
     "operator_failed": "an operator can't be worked out (a formula too large, a text where "
     "a number goes, an input that failed); a study whose model reads it can't run",

@@ -323,6 +323,12 @@ def run_hashes(project: Project, root: Path | None = None) -> dict[UUID, dict[st
         own["steps"] = [s for s in own["steps"] if s["type"] != "parametric_sweep"]
         if graph.reads.get(study.id):
             own["parameters"] = graph.reads[study.id]
+        # ADR 0111, MultiApps: solved with another study, its result is the pair's: the
+        # coupled study's hash covers both studies and what crosses (no cycle: the coupled
+        # study depends on the studies, never the other way)
+        coupled = sorted(hashes.get(c.id, "missing") for c in project.coupled_with(study.id))
+        if coupled:
+            own["coupled"] = coupled
         setup = _digest({"own": own, "inputs": inputs})
         from puzzle.preload import needed
 

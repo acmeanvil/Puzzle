@@ -107,6 +107,13 @@ Find where the parts of a component touch (ADR 0039), and the bodies of a part w
 
 Arguments: `angle`, `component`, `tolerance`.
 
+<!-- key: mcp:coupled_study -->
+### coupled_study
+
+Two heat studies, each on its own component and mesh, solved together across a joint (ADR 0111, MultiApps; MOOSE): a coupled study. Give each study and its face where they meet (Part/Name); one side takes the other's temperature, the other the heat crossing, chosen so the iteration settles (the less effusive side takes the temperature). Both studies: heat alone, one solve step each of one type and time step, on MOOSE. Running either runs both. One Create; at 'propose' a proposal. For physics of one component, use `couplings` instead.
+
+Arguments: `first`, `first_face`, `name`, `rationale`, `second`, `second_face`.
+
 <!-- key: mcp:couplings -->
 ### couplings
 
@@ -755,7 +762,7 @@ Load a group of tools by area (the built-in agent starts with a core set; readin
 - welds: welds: adding, modelled or line, results, fatigue
 - frames: frames of members, section tables, member design, seismic, combinations
 - mesh: mesh quality, element types, convergence, error estimates, adaptivity, mesh shoot-outs
-- physics: symmetry, magnetics and wavelength checks, explicit dynamics estimates, modes and matrices, couplings, electromagnetic ports
+- physics: symmetry, magnetics and wavelength checks, explicit dynamics estimates, modes and matrices, couplings, coupled studies, electromagnetic ports
 - materials: checking materials, exporting the library, fitting rubber constants
 - fields: imported fields: importing and checking them
 - results: more results: derived results, probes and paths, integrals, histories, exports, solver logs

@@ -116,6 +116,8 @@ def test_removing_a_wire_clears_it_and_a_required_one_is_refused():
 WIRED_ELSEWHERE = {
     "operator.inputs{}.source": "an operator's input sockets",
     "transfer.source": "a wire from one study to another", "transfer.target": "the same",
+    "coupled_study.studies[]": "its exchanges' wires between the studies (ADR 0111)",
+    "coupled_study.exchanges[].source": "the same", "coupled_study.exchanges[].target": "the same",
     "optimisation.objective.source": "the optimisation's Objective socket",
     "optimisation.constraints[].source": "its Constraint sockets",
     "mesh_study.quantities[].source": "the mesh study's sockets",

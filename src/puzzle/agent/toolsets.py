@@ -52,9 +52,9 @@ GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
              ("mesh_quality", "mesh_shootout", "mesh_adapt", "error_estimate",
               "mesh_convergence", "elements_list", "element_choose")),
     "physics": ("symmetry, magnetics and wavelength checks, explicit dynamics estimates, "
-                "modes and matrices, couplings, electromagnetic ports",
+                "modes and matrices, couplings, coupled studies, electromagnetic ports",
                 ("symmetry_plane", "symmetry_repeat", "magnetic_check", "wave_check",
-                 "explicit_estimate", "em_results", "couplings", "ports")),
+                 "explicit_estimate", "em_results", "couplings", "coupled_study", "ports")),
     "materials": ("checking materials, exporting the library, fitting rubber constants",
                   ("material_check", "materials_export", "material_fit_hyperelastic")),
     "fields": ("imported fields: importing and checking them",

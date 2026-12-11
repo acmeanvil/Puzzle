@@ -33,6 +33,7 @@ from puzzle.model.schema import (
     Component,
     ConstructionGeometry,
     CoordinateSystem,
+    CoupledStudy,
     Geometry,
     ImportedField,
     Material,
@@ -107,6 +108,7 @@ SECTIONS = [
     ("Bolt types", BoltType),  # before the studies that use them (the maintainer, 2026-11-11)
     ("Studies", Study),
     ("Transfers", Transfer),
+    ("Coupled studies", CoupledStudy),  # ADR 0111, MultiApps
     ("Imported fields", ImportedField),  # ADR 0044
     ("Amplitudes", Amplitude),
     ("Coordinate systems", CoordinateSystem),

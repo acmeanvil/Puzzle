@@ -39,7 +39,7 @@ from puzzle.adapters.common import (
     thermal_tables,
     time_settings,
 )
-from puzzle.adapters.moose import flow, fsi, phasefield, porous
+from puzzle.adapters.moose import flow, fsi, multiapp, phasefield, porous
 from puzzle.mesh.med import safe_names, write_med
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Amplitude, Component, Material, Project, Study
@@ -211,12 +211,15 @@ def _need(m: Material, p: dict[str, float], *keys: str) -> list[float]:
     return [p[k] for k in keys]
 
 
-def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, processes: int = 1
-          ) -> Path:  # fmt: skip
+def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, processes: int = 1,
+          coupling=None) -> Path:  # fmt: skip
+    """`coupling`: the study's `coupled.Side` in a coupled study (`multiapp.py`)."""
     comp = project.get(study.component, Component)
     if mesh.planar:
         raise InputError("2D models aren't written for MOOSE yet", code="unsupported")
     solved = set(step.physics) or {ph.type for ph in comp.physics}
+    if coupling is not None:
+        multiapp.check(coupling, solved)
     unknown = solved - set(OWN)
     if unknown:
         raise InputError(f"MOOSE doesn't solve {', '.join(sorted(unknown))} yet",
@@ -281,10 +284,13 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     check_contacts(SimpleNamespace(contacts=[c for c in comp.contacts if not (
         c.type == "bonded" and c in conducting and "solid_mechanics" not in solved)]),
         CONTACTS, "MOOSE")  # fmt: skip
+    if coupling is not None:
+        multiapp.held(coupling, features)
     groups = list(dict.fromkeys([a.selection for a in comp.materials]
                                 + [f.selection for f in features]
                                 + [s for c in (*touching, *conducting)
-                                   for s in (c.source, c.target)]))  # fmt: skip
+                                   for s in (c.source, c.target)]
+                                + (coupling.selections() if coupling else [])))  # fmt: skip
     for g in groups:
         if g not in mesh.groups:
             raise InputError(f"no selection '{g}' in the mesh")
@@ -411,6 +417,10 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
     floored = "solid_mechanics" in solved and (large or dynamic
                                                or _held_by_residual(project, comp))  # fmt: skip
     floor = NEWTON_FLOOR * stiffest * stress * size**2 if floored else None
+    if coupling is not None:  # heat alone (multiapp.check): a pass may start at round-off
+        k = max(_properties(project.get(a.material, Material)).get("thermal_conductivity", 0.0)
+                for a in comp.materials)  # fmt: skip
+        floor = multiapp.floor(k, size)
     if not modes:
         _executioner(inp["Executioner"], step,
                      large or bool(touching) or increments > 1 or (dynamic and floored),
@@ -420,7 +430,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                      settings=_settings(study, step, touching))  # fmt: skip
     if len(solved) > 1 and not modes:  # each physics' residual, for the Solution panel
         inp["Debug"].set(show_var_residual_norms=True)
+    exchanged = multiapp.write(inp, coupling, names, order, step, floor) if coupling else {}
     return _finish(inp, study, workdir, step, solved, processes, modes=modes, info={
+        **exchanged,
         "stepped": increments > 1,
         # the structural transient's first, tiny step (`_executioner`), dropped
         "kick": KICK * time_settings(step)[0] if dynamic else 0.0,

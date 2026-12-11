@@ -3,7 +3,7 @@ title: Heat transfer and transfers
 section: verification
 order: 40
 keys: verification:heat
-summary: Steady, transient and nonlinear conduction, heat generation, thermal loads passed between studies or solved together (MOOSE), direct current and Joule heating, imported fields and custom PDEs, each checked against a closed form.
+summary: Steady, transient and nonlinear conduction, heat generation, thermal loads passed between studies or solved together (MOOSE), two studies coupled across a joint, direct current and Joule heating, imported fields and custom PDEs, each checked against a closed form.
 adrs: 0009, 0012, 0044, 0047, 0048, 0111
 ---
 
@@ -194,6 +194,31 @@ times the cold bar's. Measured (2026-12-07, tet10 at 2.5 mm, two Newton iteratio
 
 - the stretch, −6.0e-9 from that formula, held to 1e-7;
 - σxx within 4.6e-5 of F/A at every node, held to 1e-4.
+
+## Two studies solved together on MOOSE
+
+A coupled study (ADR 0111) solves two heat studies on their own components and meshes
+by MOOSE's MultiApps. `tests/integration/test_coupled_studies.py` splits a 200 mm bar
+into two 100 mm halves of different metals (k 10 and 50 W/(m·K), α 1e-5 m²/s), meshed
+apart at 2.5 and 1.6 mm, so the joint's nodes don't match. The right half hands the left
+its temperature there; the left hands back the heat leaving through it. Measured
+(2026-12-10):
+
+- Steady, 100 kW/m² in at one end and 300 K at the other: the temperature is linear in
+  each half, so exact on any mesh. The right half within 2.2e-11 K, the left within
+  7.5e-7 K (held to 1e-6 K).
+- Two bars at 400 K and 300 K put end to end, insulated: the joint jumps to the
+  effusivity-weighted mean, 316.667 K, and each side follows erf (Carslaw and Jaeger
+  2.15). Each half starts at its own temperature, which one component can't hold. BDF2
+  at 2 s to 20 s: the joint within 7.7e-4 K on both sides (held to 1e-3), the sides
+  within 8.1e-6 K of each other (1e-4), the profiles within 0.095 K and 0.027 K of erf
+  (0.12 and 0.035), the heat in both halves held to 6.7e-4 of what the left gives up
+  (1e-3).
+- A side of the left half cooled (h 500 W/(m²·K)), so the heat crossing is uneven across
+  the joint, steady, against the bar solved as one input: the left within 0.52 % of the
+  161.5 K rise (held to 0.6 %), the right within 9.7e-6 (2e-5). At relaxation 1 this
+  case diverged (each pass's mismatch 1.4 times the last), which is why the coupled
+  study's relaxation is 0.5.
 
 ## Direct current and Joule heating
 

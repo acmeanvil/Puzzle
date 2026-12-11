@@ -19,6 +19,8 @@ finite-volume Physics (`test_channel_flow.py`, `test_heated_channel.py`,
 (`test_turbulent_channel.py`). Flow in time and fluid-structure interaction by
 MOOSE's finite-element Navier-Stokes on a moving mesh (`fsi.py`, `test_fsi.py`).
 A phase field, Allen-Cahn or Cahn-Hilliard (`phasefield.py`, `test_phase_field.py`).
+Two heat studies on their own meshes solved together by MultiApps, a coupled study
+(`multiapp.py`, `test_coupled_studies.py`).
 
 It runs from Puzzle's thin image over the official one (`containers/moose`, pinned by
 digest: the login shell its entrypoint gives is what puts MOOSE on the path), or a
@@ -34,7 +36,7 @@ from typing import ClassVar
 
 from puzzle.adapters.base import Capabilities, SolverAdapter, refuse_inputs
 from puzzle.adapters.common import InputError
-from puzzle.adapters.moose import inputfile, output
+from puzzle.adapters.moose import inputfile, multiapp, output
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Project, Study
 
@@ -93,6 +95,9 @@ class MooseAdapter(SolverAdapter):
         shared_settings_steps={"linear_solver": frozenset({"stationary", "transient"})},
         # refuse_inputs: transferred and imported fields aren't written yet
         field_features=frozenset(),
+        # a coupled study (multiapp.py): heat in two studies, temperature one way and heat
+        # flux the other, tests/integration/test_coupled_studies.py
+        exchanges=multiapp.FIELDS,
     )
 
     def settings_schema(self) -> list:
@@ -140,7 +145,8 @@ class MooseAdapter(SolverAdapter):
         steps = study.solve_steps()
         if len(steps) != 1:
             raise InputError("MOOSE takes one solve step per run", code="unsupported")
-        return inputfile.write(project, study, mesh, workdir, steps[0], self.processes())
+        return inputfile.write(project, study, mesh, workdir, steps[0], self.processes(),
+                               coupling=self.coupling)  # fmt: skip
 
     def command(self, input_file: Path) -> list[str]:
         return ["sh", input_file.name]

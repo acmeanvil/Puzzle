@@ -199,12 +199,39 @@ def _fatigue_choice(field):
     return [(text, key) for key, text in table.items()] if table else None
 
 
+def _coupled_field(project, obj, owner, field, in_list):
+    """A coupled study's studies by name (ADR 0111, MultiApps), and an exchange's: its
+    studies among the coupled study's, each face among its own study's component's."""
+    from puzzle.model.schema import EXCHANGED, CoupledStudy
+
+    if not isinstance(obj, CoupledStudy):
+        return None
+    studies = [(o.name, str(o.id)) for o in sorted(project.of_type(Study), key=lambda o: o.name)]
+    if field == "studies" and in_list:
+        return studies
+    if type(owner).__name__ != "Exchange" or in_list:
+        return None
+    if field in ("source", "target"):
+        return [(n, i) for n, i in studies if i in {str(s) for s in obj.studies}]
+    if field == "field":
+        return [(label(f), f) for f in EXCHANGED]
+    if field in ("selection", "target_selection"):
+        study = project.objects.get(owner.source if field == "selection" else owner.target)
+        comp = project.objects.get(study.component) if isinstance(study, Study) else None
+        names = _selections(project, comp, entity="face")
+        return [(n, n) for n in names] if names else None
+    return None
+
+
 def _field(project, obj, owner, field, in_list):
     component = _component(project, obj)
     # References by id, labelled by name.
     kind = REFERENCES.get(field)
     if isinstance(owner, Transfer) and field in ("source", "target"):
         kind = Study
+    coupled = _coupled_field(project, obj, owner, field, in_list)  # ADR 0111, MultiApps
+    if coupled is not None:
+        return coupled
     if (
         isinstance(owner, (ResultDefinition, ResultCase, FatigueBlock, FatigueSettings))
         and not in_list

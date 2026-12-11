@@ -153,7 +153,8 @@ FEATURES = {
 SECTIONS = {
     "Project": "project", "Parameters": "parameters", "Geometry": "iso",
     "Materials": "material", "Meshes": "mesh", "Components": "component",
-    "Studies": "study", "Transfers": "transfer", "Imported fields": "import_field",
+    "Studies": "study", "Transfers": "transfer", "Coupled studies": "transfer",
+    "Imported fields": "import_field",
     "Amplitudes": "amplitude", "Coordinate systems": "triad",
     "Construction geometry": "construction", "Operators": "operator",
     "Optimisations": "optimise", "Mesh studies": "convergence", "Bolt types": "bolt",

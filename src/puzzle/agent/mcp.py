@@ -2743,6 +2743,31 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         return out
 
     @tool(
+        description="Two heat studies, each on its own component and mesh, solved together "
+        "across a joint (ADR 0111, MultiApps; MOOSE): a coupled study. Give each study and "
+        "its face where they meet (Part/Name); one side takes the other's temperature, the "
+        "other the heat crossing, chosen so the iteration settles (the less effusive side "
+        "takes the temperature). Both studies: heat alone, one solve step each of one type "
+        "and time step, on MOOSE. Running either runs both. One Create; at 'propose' a "
+        "proposal. For physics of one component, use `couplings` instead."
+    )
+    @guarded
+    def coupled_study(first: str, first_face: str, second: str, second_face: str,
+                      name: str = "", rationale: str = "") -> dict[str, Any]:  # fmt: skip
+        from puzzle import coupled
+        from puzzle.commands import resolve
+        from puzzle.model.schema import Study
+
+        s = session()
+        a, b = resolve(s.project, first, Study), resolve(s.project, second, Study)
+        data = coupled.heat_joint(s.project, a, first_face, b, second_face, name)
+        takes = next(e for e in data["exchanges"] if e["field"] == "temperature")["target"]
+        result = s.submit({"command": "create", "kind": "coupled_study", "data": data}, actor,
+                          rationale=rationale)  # fmt: skip
+        return {"result": result.to_dict(),
+                "takes_temperature": a.name if takes == str(a.id) else b.name}  # fmt: skip
+
+    @tool(
         description="A component's electromagnetic ports (ADR 0111), numbered as Palace "
         "and the S-parameters number them ('2-1': port 2 answering, port 1 excited): "
         "lumped, wave and Floquet ports together in feature order. Lists each port's "

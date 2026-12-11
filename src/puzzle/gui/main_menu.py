@@ -720,6 +720,9 @@ def _model(window, menu: QMenu) -> None:
          "Run a study once per value of its parameters: a list, a range, an operator")  # fmt: skip
     _add(studies, "New transfer…", lambda: menus.new_transfer(window),
          "One study's result into another (a temperature into a structural study)")  # fmt: skip
+    _add(studies, "New coupled study…", lambda: menus.new_coupled_study(window),
+         "Two studies on their own components and meshes solved together, heat crossing "
+         "a joint both ways (MOOSE)")  # fmt: skip
     _add(studies, "Solver settings…", lambda: _solver_settings(window),
          "How each solver solves the study: linear solver, tolerances, output")  # fmt: skip
     _add(studies, "Load combinations…", lambda: _combinations(window),

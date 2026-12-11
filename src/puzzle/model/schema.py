@@ -2573,6 +2573,51 @@ class Transfer(ProjectObject):
         return [self.source]
 
 
+EXCHANGED = ("temperature", "heat_flux")
+
+
+class Exchange(BaseModel):
+    """What one study of a coupled study hands another at each iteration (ADR 0111,
+    MultiApps): a field on a face of the source's component, applied on a face of the
+    target's. `temperature` holds the target face at the source's temperature there;
+    `heat_flux` puts the heat leaving the source through its face into the target's."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source: UUID
+    target: UUID
+    field: Literal["temperature", "heat_flux"]
+    selection: str = Field(description="the face on the source's component, Part/Name")
+    target_selection: str = Field(description="the face on the target's component, Part/Name")
+
+
+class CoupledStudy(ProjectObject):
+    """Two studies, each on its own component and mesh, solved together (ADR 0111,
+    MultiApps): fields cross between them each iteration until both agree, then each
+    study keeps its own results. Where one component's physics can be solved in one
+    input, a coupling (`Component.couplings`) is simpler; this is for what one input can't
+    hold: separate components or meshes affecting each other both ways."""
+
+    kind: ClassVar[str] = "coupled_study"
+
+    studies: list[UUID] = Field(min_length=2, max_length=2, description="the studies solved "
+                                "together; the first leads (MOOSE's main application)")  # fmt: skip
+    exchanges: list[Exchange] = Field(default_factory=list)
+    iterations: int = Field(default=30, ge=1, description="the most passes between the studies "
+                            "in each solve (each time step)")  # fmt: skip
+    tolerance: float = Field(default=1e-8, gt=0, description="relative change between passes "
+                             "at which they agree")  # fmt: skip
+    # 0.5: a pass then shrinks the mismatch whenever the side taking the temperature holds
+    # the joint less than three times as stiffly as the other; at 1 the steady test bar
+    # with a cooled side (1.4 times) diverged, at 0.5 it took 11 passes
+    relaxation: float = Field(default=0.5, gt=0, le=2, description="each pass's share of the "
+                              "lead study's new temperature: below 1 damps a coupling that "
+                              "swings")  # fmt: skip
+
+    def dependencies(self) -> list[UUID]:
+        return list(self.studies)
+
+
 class ResultCase(BaseModel):
     """One input of a derived result: a study's latest run (or one sweep point's), one of
     its result steps, scaled by a coefficient."""
@@ -3527,6 +3572,7 @@ OBJECT_TYPES: tuple[type[ProjectObject], ...] = (
     Component,
     Study,
     Transfer,
+    CoupledStudy,
     ImportedField,
     ResultDefinition,
     ProjectUnits,
@@ -3615,6 +3661,10 @@ class Project:
 
     def transfers_into(self, study_id: UUID) -> list[Transfer]:
         return [t for t in self.of_type(Transfer) if t.target == study_id]
+
+    def coupled_with(self, study_id: UUID) -> list[CoupledStudy]:
+        """The coupled studies a study is solved in (ADR 0111, MultiApps)."""
+        return [c for c in self.of_type(CoupledStudy) if study_id in c.studies]
 
     def parameter_names(self) -> set[str]:
         """The parameter sets' values, and the Numbers and Sliders (ADR 0062) by name."""
@@ -3940,7 +3990,48 @@ class Project:
                     )
                     for p in sorted(unpinned)
                 ]
+        out += self._coupled_problems()
         from puzzle.operators import problems as operator_problems
 
         out += operator_problems(self)
+        return out
+
+    def _coupled_problems(self) -> list[Problem]:
+        """A coupled study's studies and exchanges (ADR 0111, MultiApps): each study there,
+        in no other coupled study, its exchanges between its own studies on faces their
+        components have, each target face taking one."""
+        from puzzle.errors import Problem
+
+        out: list[Problem] = []
+        seen: dict[UUID, str] = {}
+        for c in self.of_type(CoupledStudy):
+
+            def problem(words: str, c=c) -> None:
+                out.append(Problem("coupled_study", c.name, f"coupled study '{c.name}': {words}"))
+
+            studies = [self.objects.get(s) for s in c.studies]
+            if not all(isinstance(s, Study) for s in studies):
+                problem("a study it couples is missing")
+                continue
+            if len(set(c.studies)) != len(c.studies):
+                problem("it couples a study with itself")
+            for s in studies:
+                if s.id in seen:
+                    problem(f"study '{s.name}' is in '{seen[s.id]}' already")
+                seen[s.id] = c.name
+            if not c.exchanges:
+                problem("nothing crosses between its studies: add an exchange")
+            taken: set[tuple[UUID, str]] = set()
+            for e in c.exchanges:
+                if e.source not in c.studies or e.target not in c.studies or e.source == e.target:
+                    problem("an exchange goes between studies it doesn't couple")
+                    continue
+                for sid, sel in ((e.source, e.selection), (e.target, e.target_selection)):
+                    study = self.objects[sid]
+                    comp = self.objects.get(study.component)
+                    if isinstance(comp, Component) and sel not in self.selection_names(comp):
+                        problem(f"study '{study.name}' has no face '{sel}'")
+                if (e.target, e.target_selection) in taken:
+                    problem(f"face '{e.target_selection}' takes two exchanges")
+                taken.add((e.target, e.target_selection))
         return out

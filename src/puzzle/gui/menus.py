@@ -157,6 +157,8 @@ def build_menu(window: MainWindow, node: Node) -> QMenu | None:
             add("New spherical system…", lambda: new_axes(window, "spherical"))
         elif node.label == "Transfers":
             add("New transfer…", lambda: new_transfer(window))
+        elif node.label == "Coupled studies":  # ADR 0111, MultiApps
+            add("New coupled study…", lambda: new_coupled_study(window))
         elif node.label == "Operators":  # ADR 0062
             _operator_menu(window, menu)
         elif node.label == "Optimisations":  # ADR 0063
@@ -1359,6 +1361,70 @@ def new_transfer(window, source: str | None = None, field: str | None = None,
     if got["field"] in BODY_FIELDS and got.get("target_selection"):
         data["target_selection"] = got["target_selection"]
     return window.submit(Create(kind="transfer", data=data))
+
+
+def new_coupled_study(window):
+    """Two heat studies solved together across a joint (ADR 0111, MultiApps), in one form:
+    each study and its face where they meet. Which side takes the other's temperature
+    and which the heat crossing is chosen for the iteration to settle
+    (`coupled.heat_joint`); the rest is in Properties."""
+    from puzzle import coupled
+    from puzzle.gui.quick_form import Ask
+
+    project = window.session.project
+    studies = {s.name: s for s in project.of_type(Study)}
+    if len(studies) < 2:
+        window.statusBar().showMessage("A coupled study joins two studies: make another study "
+                                       "first", 8000)  # fmt: skip
+        return None
+
+    def faces(key):
+        def listed(v) -> list:
+            study = studies.get(v.get(key))
+            comp = project.objects.get(study.component) if study else None
+            if not isinstance(comp, Component):
+                return [("(no faces)", "")]
+            names = [f"{p.name}/{s.name}" for p in comp.parts
+                     for s in getattr(project.objects.get(p.geometry), "selections", [])
+                     if s.entity == "face"]  # fmt: skip
+            return [(n, n) for n in names] or [("(no faces)", "")]
+
+        return listed
+
+    names = list(studies)
+    got = window.ask_form(
+        "New coupled study",
+        [
+            Ask("first", "Study", choices=[(n, n) for n in names], default=names[0]),
+            Ask("first_face", "Its face at the joint", choices=faces("first")),
+            Ask("second", "With study", choices=[(n, n) for n in names], default=names[1]),
+            Ask(
+                "second_face",
+                "Its face at the joint",
+                choices=faces("second"),
+                help="Heat crosses between the two faces; each study keeps its own mesh",
+            ),
+            Ask(
+                "name",
+                "Name",
+                kind="text",
+                follow=lambda v: f"{v.get('first')} with {v.get('second')}",
+            ),
+        ],  # fmt: skip
+        check=lambda v: (
+            "Choose two different studies"
+            if v["first"] == v["second"]
+            else "Choose a face on each"
+            if not (v.get("first_face") and v.get("second_face"))
+            else None
+        ),  # fmt: skip
+    )
+    if got is None:
+        return None
+    data = coupled.heat_joint(project, studies[got["first"]], got["first_face"],
+                              studies[got["second"]], got["second_face"],
+                              got.get("name") or "")  # fmt: skip
+    return window.submit(Create(kind="coupled_study", data=data))
 
 
 def add_part(window, geometry: str, component: str):

@@ -71,6 +71,11 @@ A contact's source face shares nodes with bolt ends.
 
 Nodes of a contact's source face are also held, or the source of another contact.
 
+<!-- key: problem:coupled_study, error:coupled_study -->
+### coupled_study
+
+A coupled study's studies or exchanges don't fit together: a study missing or in two coupled studies, an exchange between studies it doesn't couple, a face it doesn't know, or a face taking two exchanges.
+
 <!-- key: problem:damaged_history, error:damaged_history -->
 ### damaged_history
 

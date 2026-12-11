@@ -178,6 +178,7 @@ Solve steps per job: 1.
 | amplitude features | force, pressure |
 | shared settings | increments, linear_solver, max_iterations, tolerance |
 | shared settings steps | linear_solver: stationary, transient |
+| exchanges | heat_flux, temperature |
 | contact conductance | constant, pressure |
 
 Solve steps per job: 1.

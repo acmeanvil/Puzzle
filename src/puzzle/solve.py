@@ -77,6 +77,8 @@ class StudyRun:
     timings: dict[str, float] = field(default_factory=dict)
     cores: str = ""  # what the solve used: "4 cores", "2 processes x 2 threads"
     events: list = field(default_factory=list)  # progress events (ADR 0054)
+    # A coupled study's lead (ADR 0111, MultiApps): the other study's run, solved with it
+    partners: dict = field(default_factory=dict)
 
     @classmethod
     def stored(cls, store, run_id: str, run_key: str, **kwargs) -> StudyRun:
@@ -159,6 +161,7 @@ def _study_run(
     _point: tuple[str, dict[str, str]] | None = None,
     on_event: Callable | None = None,
     cancel: threading.Event | None = None,
+    _coupling=None,
 ) -> StudyRun:
     """Run `study_id` with its primary solver. Geometry paths resolve against `root`.
 
@@ -169,6 +172,10 @@ def _study_run(
     `on_event` gets the run's progress events (ADR 0054: stages, steps, increments,
     iterations, messages), which are also kept in the run folder's `progress.jsonl` and
     with the stored run; setting `cancel` stops the solver (code `stopped`).
+
+    A study in a coupled study (ADR 0111, MultiApps) is solved with the other: the lead's
+    run writes the other's input first (`_coupling`, a `coupled.Side`: written, not run,
+    not stored), runs both as one job and stores both; the other's run runs the lead's.
     """
     # Run keys come from the project as given, as status, the tree and MCP take them
     # (ADR 0090, BE-2): what the steps below change is in that project's hash already.
@@ -206,6 +213,15 @@ def _study_run(
                 path=study.name,
             )
         study = study.model_copy(update={"solver": solver})
+    from puzzle import coupled as coupling
+
+    pair = coupling.of(project, study.id)
+    if pair is not None:  # ADR 0111, MultiApps: solved with the other study, or refused
+        caps = {n: a.capabilities for n, a in available_adapters().items()}
+        said = coupling.check(project, pair, caps)
+        if said:
+            raise StudyError("; ".join(said), code="coupled_study", path=study.name,
+                             details={"problems": said})  # fmt: skip
     if study.sweeps():
         return _run_sweep(
             project,
@@ -256,16 +272,31 @@ def _study_run(
         raise StudyError("; ".join(problems), path=study.name, details={"problems": problems})
 
     run_key = _point[0] if _point else run_hashes(keyed, root)[study.id][study.solver][0]
-    if store is not None and reuse:
+    if store is not None and reuse and _coupling is None:
         hit = store.find_run(run_key)
         if hit is not None:  # BE-18: read when used, not to say it was cached
             return StudyRun.stored(store, hit.run_id, run_key, cached=True)
+    if pair is not None and _coupling is None and pair.studies[0] != study.id:
+        # the other study of a pair: the lead's run solves (or finds) both
+        lead = run_study(keyed, pair.studies[0], root, workdir, store=store, reuse=reuse,
+                         on_output=on_output, timeout_s=timeout_s, on_event=on_event,
+                         cancel=cancel)  # fmt: skip
+        hit = store.find_run(run_key) if store is not None else None
+        if study.id not in lead.partners and hit is None:  # the lead stored, this one lost
+            lead = run_study(keyed, pair.studies[0], root, workdir, store=store, reuse=False,
+                             on_output=on_output, timeout_s=timeout_s, on_event=on_event,
+                             cancel=cancel)  # fmt: skip
+        if study.id in lead.partners:
+            return lead.partners[study.id]
+        return StudyRun.stored(store, hit.run_id, run_key, cached=True)
 
     from puzzle import budget
     from puzzle.jobs.runtime import remote_host
 
-    # A fresh solve: an agent's is counted, and refused once its budget is spent.
-    _gate, timeout_s = budget.begin(timeout_s, remote_host())
+    # A fresh solve: an agent's is counted, and refused once its budget is spent (the
+    # other study of a pair is counted in its lead's).
+    _gate, timeout_s = (None, timeout_s) if _coupling is not None else budget.begin(
+        timeout_s, remote_host())  # fmt: skip
     workdir.mkdir(parents=True, exist_ok=True)
     # Source studies first (each run once per chain, or reused from the store).
     upstream = {} if upstream is None else upstream
@@ -398,6 +429,15 @@ def _study_run(
     _wave_warnings(project, study, written, record)
     _explicit_warnings(project, study, written, record)
     _nuclear_data_warnings(project, study, record)
+    partner = None  # a coupled study's other study, written before the lead (ADR 0111)
+    if _coupling is not None:
+        adapter.coupling = _coupling
+    elif pair is not None:
+        other = coupling.partner_of(pair, study.id)
+        partner = _study_run(keyed, other, root, workdir / coupling.PARTNER,
+                             on_output=on_output, timeout_s=timeout_s,
+                             _coupling=coupling.side(pair, project.get(other, Study)))  # fmt: skip
+        adapter.coupling = coupling.side(pair, study, workdir / coupling.PARTNER)
     # An adapter that writes one solve step per input runs a multi-step study one step
     # at a time on the same mesh; the steps are independent analyses.
     steps = study.solve_steps()
@@ -449,6 +489,9 @@ def _study_run(
                 seen, part, written, where, _step_inputs(inputs, n, parts, steps)
             )
         lap("write")
+        if _coupling is not None:  # the other study of a pair: its lead runs it
+            return StudyRun(mesh=written, run_key=run_key, mesh_result=meshed,
+                            input_file=input_file, timings=timings)  # fmt: skip
         begin("solve")
         parser = adapter.progress(input_file, n, len(parts))
         if parser is not None:  # probes followed while solving (ADR 0054)
@@ -570,12 +613,27 @@ def _study_run(
             raise StudyError(exc.message, code=exc.code, path=study.name) from None
         combine.add_seismic(results, combined, seismic)  # ± E in the combinations
 
+    partners: dict = {}
+    if partner is not None:  # the other study of the pair, solved in the same job
+        other = project.get(coupling.partner_of(pair, study.id), Study)
+        theirs = adapter.read_results(partner.input_file)
+        for step in theirs.steps:
+            step.kind = other.solve_steps()[0].type
+        partners[other.id] = replace(partner, results=theirs, job=job)
     run_id = None
     if store is not None:
         begin("store")
         from puzzle.jobs.versions import identify
 
         version, digest = identify(study.solver)  # ADR 0072: which solver ran
+        for other_id, run in partners.items():
+            other = project.get(other_id, Study)
+            run.run_id = store.write_run(
+                run_key=run.run_key, study_id=str(other.id), study_name=other.name,
+                solver=other.solver, runtime=job.runtime, mesh=run.mesh, results=run.results,
+                started_at=started, duration_s=(datetime.now(UTC) - started).total_seconds(),
+                solver_version=version, image_digest=digest,
+            )  # fmt: skip
         run_id = store.write_run(
             run_key=run_key,
             study_id=str(study.id),
@@ -607,6 +665,7 @@ def _study_run(
         timings=timings,
         cores=cores,
         events=record.events,
+        partners=partners,
     )
 
 

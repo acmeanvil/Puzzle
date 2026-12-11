@@ -136,6 +136,10 @@ class Capabilities:
     6): a beam bolt's free thermal growth from its ends' temperatures, twins at their
     node's temperature; rigid spiders, solid fasteners, tapped thread ends, threaded
     contacts and line welds stay refused (`common.check_thermal_helpers`)."""
+    exchanges: frozenset[str] = frozenset()
+    """Fields it passes between the studies of a coupled study (ADR 0111, MultiApps:
+    `schema.EXCHANGED`), each way, solving the two together; none: a study of it can't be
+    in one."""
     contact_conductance: frozenset[str] = frozenset()
     """A contact's conductance (ADR 0111) this adapter writes: "constant" (W/(m²·K), heat
     across the interface at h ΔT) and "pressure" (h growing with the contact pressure,
@@ -280,6 +284,11 @@ class SolverAdapter(ABC):
     # (`generate_mesh(..., assembly_to=)`) and sets `assembly` before `write_input`.
     tracks_geometry: ClassVar[bool] = False
     assembly: Path | None = None
+
+    # A coupled study (ADR 0111, MultiApps): the run sets `coupling` (a `coupled.Side`:
+    # what this study hands on and takes, and where the other study's input is) before
+    # `write_input`; an adapter whose `Capabilities.exchanges` is empty never sees one.
+    coupling: object | None = None
 
     def mounts(self, project: Project, study: Study) -> list[tuple[Path, str]]:
         """Folders on this machine a container run reads, as (folder, path inside),

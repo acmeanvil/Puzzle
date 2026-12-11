@@ -1482,3 +1482,50 @@ times the area (held to 1 % and 0.2 %; on hexahedra 2.3 % at δ/4 and 0.49 % at 
 mesh's error as h²); Cahn–Hilliard's equilibrium potential within 0.45 % of σ/R
 (Gibbs–Thomson, the radius from the content less the matrix's μ/2W), uniform to 0.12 %,
 the content to 6e-14 (held to 0.5 %, 0.15 % and 1e-12).
+
+### MultiApps on MOOSE: coupled studies (2026-12-10)
+
+Couplings (`Component.couplings`) join physics in one input. What one input can't hold
+is two components, each its own study and mesh, affecting each other: heat crossing a
+joint between parts meshed apart, or each starting at its own temperature. A project
+object `CoupledStudy` (kind `coupled_study`, `model/schema.py`) names two studies and
+its `exchanges` (a field from one study's face onto the other's), with `iterations`
+(30), `tolerance` (1e-8) and `relaxation` (0.5). It is solver-neutral, so ADR 0113's
+preCICE plan can take it too; MOOSE solves it now (`Capabilities.exchanges`).
+
+- **Solving.** The first study leads: MOOSE's main application, with the other a
+  sub-application (`FullSolveMultiApp` steady, `TransientMultiApp` in time) run at the
+  start of each pass (`adapters/moose/multiapp.py`). A temperature crosses by
+  `MultiAppGeneralFieldShapeEvaluationTransfer` into a `MatchedValueBC`; a heat flux as
+  `DiffusionFluxAux` (constant per face element) by
+  `MultiAppGeneralFieldNearestLocationTransfer` into a `CoupledVarNeumannBC` (a
+  first-order monomial into a boundary isn't supported). Picard passes until the lead's
+  residual at a pass's start falls by the tolerance; the absolute floor scales with k
+  and the model's size (`multiapp.floor`: copper's first pass sat at 4e-12 W).
+- **Which side takes the temperature** (`coupled.heat_joint`): in time the less
+  effusive, k√(ρc), since a Dirichlet–Neumann pass multiplies the mismatch by the ratio
+  of the side taking the temperature's effusivity to the other's. Steady the ratio is of
+  how stiffly each side holds the joint, which its other conditions decide: a half
+  cooled along its side held it 1.4 times as stiffly as the other half, and at
+  relaxation 1 the passes diverged. So the default relaxation is 0.5 on the lead's own
+  temperature (the executioner's `relaxation_factor`, `transformed_variables`), which
+  shrinks the mismatch for ratios up to three either way round: 11 passes there.
+  Relaxing the sub-application's temperature instead left 0.67 a pass; MOOSE's secant
+  failed in 30 passes and Steffensen took 24.
+- **Runs.** Running either study runs the lead (`solve._study_run(_coupling=)`), which
+  writes the other's input in `partner/` first; each study's results are stored under
+  its own run key, and each key holds the other study's setup (`graph.run_hashes`
+  `own["coupled"]`). A face taking an exchange can't carry its own condition; heat alone,
+  one solve step each of one type and time step, no sweeps or shoot-outs (`coupled.check`,
+  problems `coupled_study`). Kept: the factorisation between passes
+  (`reuse_preconditioner`, 20 % faster passes).
+- **Reached** from Model → Studies → New coupled study…, the tree's Coupled studies, the
+  schematic (each exchange a data wire), MCP `coupled_study`; skill `coupled-studies`,
+  guide Coupled studies.
+
+**Measured** (2026-12-10, `test_coupled_studies.py`, two 100 mm halves at k 10 and 50,
+meshed at 2.5 and 1.6 mm, five minutes for the three): steady through both, exact to
+7.5e-7 K; two bars put end to end at 400 and 300 K, the joint within 7.7e-4 K of the
+effusivity mean, the profiles within 0.095 and 0.027 K of erf (BDF2 at 2 s), the heat
+held to 6.7e-4; a cooled side against the bar as one input, 0.52 % of the rise on the
+coarser half, 9.7e-6 on the other.

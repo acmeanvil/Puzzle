@@ -29,6 +29,7 @@ from uuid import UUID
 from puzzle.look import LIGHT as _LIGHT
 from puzzle.model.schema import (
     Component,
+    CoupledStudy,
     Geometry,
     ImportedField,
     Material,
@@ -61,6 +62,7 @@ SHOWN = {
     "optimisation": "node",  # ADR 0063
     "mesh_study": "node",  # ADR 0066
     "transfer": "wire",
+    "coupled_study": "wire",  # ADR 0111, MultiApps: a data wire each way between its studies
     "axes": "node",  # ADR 0071: a node, so it can be wired
     "amplitude": "node",  # ADR 0071: a node, so it can be wired
     "bolt_type": "node",  # ADR 0071: a node, so it can be wired
@@ -494,6 +496,16 @@ def build(
         step = "last step" if t.source_step == -1 else f"step {t.source_step + 1}"
         label = f"{words(t.field).lower()}, {step}, {t.mapping}"
         out.wires.append(Wire(src.id, tgt.id, "data", t.field, key, label, t.field, str(t.id)))
+    for c in project.of_type(CoupledStudy):  # ADR 0111, MultiApps: a wire each way
+        for k, e in enumerate(c.exchanges, start=1):
+            src, tgt = out.nodes.get(str(e.source)), out.nodes.get(str(e.target))
+            if src is None or tgt is None:
+                continue
+            key = f"coupled:{c.id}:{k}"
+            src.ports.append(Port(key, f"{words(e.field)} (coupled)", "out", e.field))
+            tgt.ports.append(Port(key, f"{words(e.field)} (coupled)", "in", e.field))
+            label = f"{c.name}: {words(e.field).lower()}, {e.selection} to {e.target_selection}"
+            out.wires.append(Wire(src.id, tgt.id, "data", key, key, label, e.field, str(c.id)))
 
     # Results: each study's runs as one node (a sweep's or shoot-out's too).
     by_study: dict[str, list] = {}
