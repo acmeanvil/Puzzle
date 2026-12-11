@@ -129,7 +129,37 @@ def plasmas(spec, info):
     return built
 
 
-def sources(spec, mats, lo, hi, built=None):
+def table_sources(s, work, space, share, extra):
+    """A tabulated source (spec["sources"][i]["table"]): one source per angle band about
+    its axis, uniform in cos(theta) and phi within it, its spectrum the band's row as a
+    histogram, its strength the band's share of `share`."""
+    import h5py
+    import openmc
+    import openmc.stats as st
+
+    with h5py.File(work / s["table"], "r") as h5:
+        e, theta, y = (np.asarray(h5[k][()], float) for k in ("energy_bins", "theta_bins",
+                                                              "yields"))  # fmt: skip
+    axis = np.asarray(s["axis"], float)
+    # a direction square to the axis, for phi's reference (its value doesn't matter: phi
+    # is uniform over the whole turn)
+    other = np.eye(3)[int(np.argmin(np.abs(axis)))]
+    ref = np.cross(axis, other)
+    ref /= np.linalg.norm(ref)
+    band = y.sum(axis=1)
+    out = []
+    for i in np.flatnonzero(band > 0):
+        mu = st.Uniform(float(np.cos(theta[i + 1])), float(np.cos(theta[i])))
+        angle = st.PolarAzimuthal(mu, st.Uniform(0.0, 2 * np.pi), reference_uvw=axis.tolist(),
+                                  reference_vwu=ref.tolist())  # fmt: skip
+        spectrum = st.Tabular(e, np.append(y[i] / band[i], 0.0), interpolation="histogram")
+        strength = share * band[i] / band.sum()
+        out.append(openmc.IndependentSource(space=space, angle=angle, energy=spectrum,
+                                            strength=strength, **extra))  # fmt: skip
+    return out
+
+
+def sources(spec, mats, lo, hi, built=None, work=None):
     import openmc
     import openmc.stats as st
 
@@ -148,6 +178,9 @@ def sources(spec, mats, lo, hi, built=None):
         else:
             space = st.Box(*s["box"])
             extra = {"constraints": {"domains": [mats[n] for n in s["materials"]]}}
+        if s["spectrum"] == "table":
+            out += table_sources(s, work, space, s["strength"] / total, extra)
+            continue
         out.append(openmc.IndependentSource(space=space, angle=st.Isotropic(), energy=energy(s),
                                             strength=s["strength"] / total, **extra))  # fmt: skip
     if not out:  # eigenvalue with no source given: start in the fissionable material
@@ -210,23 +243,119 @@ def dosimetry_results(spec, sp):
     return {k: np.array(v, float) for k, v in rows.items()} if rows["dosimetry_rr"] else {}
 
 
-def irradiate(spec, work, geometry, mats, settings, lo, hi, info):
-    """An irradiation (step 5) through OpenMC's R2S manager: a regular voxel mesh over
-    the model, a neutron transport for each voxel's flux spectrum and microscopic cross
-    sections (CCFE-709 groups), the activation of each (voxel, material) under the
-    history then its cooling, and with the shutdown dose a decay-photon transport at
-    each cooling time, the photon fluence on the voxels weighted by ICRP-116's effective
-    dose (AP). Returns arrays for results.npz, prefixed "irr_"."""
-    import openmc
+# H*(10) per photon fluence (pSv cm2), ICRP-74 table A.21, at 10 keV to 10 MeV (eV)
+H10_EV = 1e6 * np.array([0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.15, 0.2,
+                         0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0,
+                         10.0])  # fmt: skip
+H10_PSV_CM2 = np.array([0.061, 0.83, 1.05, 0.81, 0.64, 0.55, 0.51, 0.53, 0.61, 0.89, 1.20,
+                        1.80, 2.38, 2.93, 3.44, 4.38, 5.20, 6.90, 8.60, 11.1, 13.4, 15.5,
+                        17.6, 21.6, 25.6])  # fmt: skip
+
+
+def dose_function(kind):
+    """The photon dose per fluence (eV, pSv cm2): ICRP-116's effective dose (AP), or
+    ICRP-74's ambient dose equivalent H*(10)."""
     import openmc.data
+
+    if kind == "ambient":
+        return H10_EV, H10_PSV_CM2
+    return openmc.data.dose_coefficients("photon", "AP")
+
+
+def reduced_chain(path, mats, depth, work):
+    """The chain cut to what the materials' nuclides reach in `depth` steps (decay or
+    reaction), written to the run; the chain itself for depth 0."""
+    import openmc.deplete
+
+    if not depth:
+        return path, None
+    chain = openmc.deplete.Chain.from_xml(path)
+    start = sorted({n for m in mats.values() for n in m.get_nuclides()} & set(chain.nuclide_dict))
+    cut = chain.reduce(start, level=int(depth))
+    out = work / "chain_reduced.xml"
+    cut.export_to_xml(out)
+    return str(out), {"nuclides": len(cut.nuclides), "of": len(chain.nuclides), "depth": depth}
+
+
+def fast_collapse(info):
+    """OpenMC 0.15.3's flux mode collapses each region's multigroup flux with the cross
+    sections in a session of its own (`MicroXS.from_multigroup_flux`), reloading the
+    library each time: days at 30,000 regions. Its result is linear in the flux, so each
+    (nuclide, reaction)'s rate for a unit flux in each group is found once (the same
+    `collapse_rate`) and every region's is a dot product with its own spectrum: the same
+    numbers. Patches the class method for this run; `info` gets the table's size."""
+    import openmc.lib
+    from openmc.deplete import microxs as mx
+    from openmc.mgxs import GROUP_STRUCTURES
+
+    cache = {}
+
+    def table(energies, chain_file, temperature, nuclides, reactions):
+        chain = mx._get_chain(chain_file)
+        with_data = mx._get_nuclides_with_data(mx._find_cross_sections(model=None))
+        names = nuclides or [n.name for n in chain.nuclides]
+        reactions = chain.reactions if reactions is None else reactions
+        mts = [mx.REACTION_MT[r] for r in reactions]
+        groups = len(energies) - 1
+        out = np.zeros((len(names), len(mts), groups))
+        unit = np.eye(groups)
+        for i, name in enumerate(names):
+            if name not in with_data:
+                continue
+            nuc = openmc.lib.load_nuclide(name) or openmc.lib.nuclides[name]
+            for j, mt in enumerate(mts):
+                out[i, j] = [nuc.collapse_rate(mt, temperature, energies, unit[g])
+                             for g in range(groups)]  # fmt: skip
+        info["collapse_table"] = list(out.shape)
+        return names, list(reactions), out
+
+    @classmethod
+    def from_multigroup_flux(cls, energies, multigroup_flux, chain_file=None,
+                             temperature=293.6, nuclides=None, reactions=None,
+                             **init_kwargs):  # fmt: skip
+        if isinstance(energies, str):
+            energies = GROUP_STRUCTURES[energies]
+        key = (tuple(energies), str(chain_file), temperature, tuple(nuclides or ()),
+               None if reactions is None else tuple(reactions))  # fmt: skip
+        if key not in cache:
+            if openmc.lib.is_initialized:
+                cache[key] = table(energies, chain_file, temperature, nuclides, reactions)
+            else:
+                with openmc.lib.TemporarySession(**init_kwargs):
+                    cache[key] = table(energies, chain_file, temperature, nuclides,
+                                       reactions)  # fmt: skip
+        names, rx, t = cache[key]
+        flux = np.asarray(multigroup_flux, float)
+        total = flux.sum()
+        rates = t @ (flux / total) if total > 0 else np.zeros(t.shape[:2])
+        return cls(rates[:, :, None], names, rx)
+
+    mx.MicroXS.from_multigroup_flux = from_multigroup_flux
+
+
+def irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling_geometry=None):
+    """An irradiation (step 5) through OpenMC's R2S manager: a regular voxel mesh over
+    the model (or the activated bodies' box), a neutron transport for each (voxel,
+    material)'s flux in CCFE-709's groups (the cross sections collapsed with it,
+    `fast_collapse`), the activation of each
+    (voxel, material) under the history then its cooling, and with the shutdown dose a
+    decay-photon transport at each cooling time (on `cooling_geometry`, the removed
+    bodies void, when there is one), the photon fluence on the voxels weighted by the
+    dose function (`dose_function`). Returns arrays for results.npz, prefixed "irr_"."""
+    import openmc
     import openmc.deplete
 
     irr = spec["irradiation"]
     irr["chain"] = next(
         p for p in (irr["chain_host"], irr["chain_container"]) if Path(p).is_file()
     )  # this machine's path, else the mount
+    irr["chain"], cut = reduced_chain(irr["chain"], mats, irr.get("chain_depth", 0), work)
     irr.setdefault("photon_particles", spec["particles"])
     openmc.config["chain_file"] = irr["chain"]  # decay photons read their data there
+    if irr.get("box_cm"):  # the activated bodies' box, a hair wider
+        lo, hi = (np.asarray(b, float) for b in irr["box_cm"])
+        pad = 1e-6 * float((hi - lo).max())
+        lo, hi = lo - pad, hi + pad
     size = hi - lo
     voxel = irr["voxel_cm"] or float(size.max()) / 20.0
     dims = [max(1, int(np.ceil(x / voxel))) for x in size]
@@ -242,12 +371,15 @@ def irradiate(spec, work, geometry, mats, settings, lo, hi, info):
     # wall fills a small share of a voxel, below OpenMC's default 5 % acceptance
     photon_settings.source_rejection_fraction = 1e-6
     dose = openmc.Tally(name="dose")
-    energies, coefficients = openmc.data.dose_coefficients("photon", "AP")  # eV, pSv cm2
+    energies, coefficients = dose_function(irr.get("dose", "effective"))  # eV, pSv cm2
     dose.filters = [openmc.MeshFilter(mesh), openmc.ParticleFilter(["photon"]),
                     openmc.EnergyFunctionFilter(energies, coefficients)]  # fmt: skip
     dose.scores, dose.estimator = ["flux"], "tracklength"  # voids too
-    photon = openmc.Model(geometry, openmc.Materials(mats.values()), photon_settings,
-                          openmc.Tallies([dose]))  # fmt: skip
+    # Removed bodies (a different geometry): R2S drops the decay photons of each (voxel,
+    # material) missing from it, and the photons fly through the space left
+    photon = openmc.Model(cooling_geometry or geometry, openmc.Materials(mats.values()),
+                          photon_settings, openmc.Tallies([dose]))  # fmt: skip
+    fast_collapse(info)
     r2s = openmc.deplete.R2SManager(neutron, mesh, photon)
     steps, shares = irr["timesteps_s"], irr["shares"]
     print(f"PROGRESS irradiation: {dims[0]}x{dims[1]}x{dims[2]} voxels of {voxel:.3g} cm, "
@@ -256,7 +388,10 @@ def irradiate(spec, work, geometry, mats, settings, lo, hi, info):
         steps, [share * total for share in shares], timestep_units="s",
         photon_time_indices=irr["cooling_indices"] if irr["shutdown_dose"] else [],
         output_dir=work / "r2s", chain_file=irr["chain"],
-        micro_kwargs={"energies": "CCFE-709"},
+        # each region's flux in CCFE-709's groups, the cross sections collapsed with it
+        # (`fast_collapse`): "direct" tallies every chain nuclide's reactions in every
+        # region, past 100 GB (and many hours) at FNG-ITER's 30,000 regions
+        micro_kwargs={"energies": "CCFE-709", "reaction_rate_mode": "flux"},
         # each (voxel, material)'s volume by ray tracing: some 20 rays across a voxel each
         # way, so a thin wall's share of a voxel (what its activity is divided by) is good
         mat_vol_kwargs={"n_samples": irr["ray_samples"] or 3 * (20 * max(dims)) ** 2},
@@ -298,7 +433,10 @@ def irradiate(spec, work, geometry, mats, settings, lo, hi, info):
         arrays["irr_dose_sd"] = np.array(sds)
     info["irradiation"] = {"voxels": dims, "voxel_cm": voxel, "activation_regions":
                            len(act_mats), "output": str(out), "mesh_material_volumes":
-                           int(mmv.num_elements)}  # fmt: skip
+                           int(mmv.num_elements), "dose": irr.get("dose", "effective"),
+                           "box_cm": [lo.tolist(), hi.tolist()], "chain_reduced": cut,
+                           "removed_volumes": irr.get("removed", []),
+                           "collapse_table": info.pop("collapse_table", None)}  # fmt: skip
     return arrays
 
 
@@ -354,7 +492,7 @@ def main(argv):
         settings.inactive = spec["inactive"]
     settings.seed = spec["seed"]
     settings.photon_transport = spec["photon_transport"]
-    settings.source = sources(spec, mats, lo, hi, built)
+    settings.source = sources(spec, mats, lo, hi, built, work)
     settings.output = {"tallies": False}
 
     umesh = openmc.UnstructuredMesh(
@@ -448,7 +586,14 @@ def main(argv):
     arrays["material_Ed_eV"] = np.array([per[n][1] for n in order])
     info["displacement_eV"] = {n: (None if np.isnan(per[n][1]) else per[n][1]) for n in order}
     if spec.get("irradiation"):
-        arrays.update(irradiate(spec, work, geometry, mats, settings, lo, hi, info))
+        cooling = None
+        if spec["irradiation"].get("volumes_cooling"):  # removed bodies: void for the cooling
+            h5m_c = dagmc_h5m_job.write_h5m(work / "dagmc", spec["irradiation"]["volumes_cooling"],
+                                            filename="dagmc_cooling.h5m")  # fmt: skip
+            dag_c = openmc.DAGMCUniverse(str(h5m_c), auto_geom_ids=True)
+            pad = padding(spec, lo, hi)
+            cooling = openmc.Geometry(dag_c.bounded_universe(padding_distance=pad))
+        arrays.update(irradiate(spec, work, geometry, mats, settings, lo, hi, info, cooling))
     np.savez(work / "results.npz", rate=np.array([rate]), body_names=np.array(order), **arrays)
     (work / "openmc.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
     print("RESULT " + json.dumps(info), flush=True)

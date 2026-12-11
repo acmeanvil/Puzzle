@@ -113,7 +113,15 @@ cooling time the decay photons transported to a dose rate. Its settings, as text
 `"2 fpy at 1; 30 d at 0; 1 fpy at 0.8"`; units s, min, h, d, w, y/a/fpy), `cooling`
 (times after shutdown, ascending: `"1 h, 1 d, 7 d, 1 y"`; 0 is shutdown itself),
 `shutdown_dose` (true), `voxel` (the activation mesh's spacing, 0 for 20 across the
-model: the activity is resolved per voxel and material, the dose per voxel).
+model: the activity is resolved per voxel and material, the dose per voxel), `dose`
+(`"effective"`: ICRP-116, AP; `"ambient"`: H*(10), ICRP-74, what dose meters and most
+benchmarks quote), `activated` (selections, by comma: the activation mesh spans their
+box alone, everything in it activated; empty for the whole model: name the region that
+matters on a large model, its voxels can then be fine), `removed` (selections taken out
+at shutdown: activated, then void for the cooling, their decay photons gone: a port plug
+pulled, an insert swapped for a detector) and `chain_depth` (the chain cut to what the
+model's nuclides reach in that many reactions or decays; 0 the whole chain; 4 is plenty
+for activation and much faster).
 The depletion chain is the study's `nuclear_data.chain`, else by use: the TENDL-2025 FNS
 chain beside FENDL (`puzzle nuclear-data install chain-tendl-2025-fns`), ENDF/B-VII.1's
 otherwise (`chain-endf-b7.1-pwr`); its checksum is in the run key.
@@ -123,9 +131,16 @@ fields at full strength; then at each history segment's end and each cooling tim
 accumulated `neutron_fluence` (1/m²), `dpa`, `helium` and `hydrogen` (appm), each
 element's `activity` (Bq/m³) and `decay_heat` (W/m³) from its own material in its voxel,
 `total_activity` (Bq) and `total_decay_heat` (W), and after shutdown `dose_rate` (Sv/h,
-ICRP-116 effective, AP geometry) with `dose_rate_rel_error`, in voids too (track
-length). Activation reads cross sections from the transport library only: chain
-nuclides it lacks decay but aren't transmuted further. The neutron transport runs twice
+the `dose` chosen) with `dose_rate_rel_error`, in voids too (track length). With
+`activated`, the per-element activation and dose cover the elements in its box alone.
+
+A source can be tabulated in energy and angle (an accelerator's beam-target neutrons):
+`spectrum` 5, `axis_x/y/z` the beam's direction, and the table an HDF5 file of
+`energy_bins` (eV), `theta_bins` (radians from the axis) and `yields` (angles × energies)
+named by the feature's `extensions: {"openmc": {"source_table": "<path>"}}` (relative to
+the project's folder); its content is in the run key. Activation reads cross sections from the transport library only, collapsed with each
+region's flux in CCFE-709's 709 groups: chain nuclides it lacks decay but aren't
+transmuted further. The neutron transport runs twice
 (once for the fields, once inside R2S).
 
 ## Into heat and structure

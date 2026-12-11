@@ -34,6 +34,7 @@ JOB = "openmc_job.py"
 SPEC = "spec.json"
 SOURCES = ("point_source", "volume_source", "plasma_source")
 DATA_MOUNT = "/nuclear-data"  # where a container run reads library <id> (`mounts`)
+DOSE_KINDS = ("effective", "ambient")  # ICRP-116 effective (AP); H*(10), ICRP-74
 # Displacement threshold energies E_d (eV) for NRT dpa, ASTM E521 (and E693 for iron),
 # by element; a material's own `displacement_threshold` wins. A material with under 95 %
 # of its atoms here (and none of its own) gets no dpa.
@@ -307,6 +308,30 @@ def _source(f, mesh: Mesh, facets, void: set[int] = frozenset()) -> dict:
             "box": _bounds(facets, ids), **entry}  # fmt: skip
 
 
+def _table(project: Project, f, workdir: Path, i: int) -> dict:
+    """A tabulated source's table (`nuclear_data.choice.source_table`) checked and copied
+    into the run as `source_table_<i>.h5`, and its axis (a unit vector)."""
+    from puzzle.nuclear_data.choice import TableError, read_table, source_table
+
+    words = f"the {f.type.replace('_', ' ')} on {f.selection}"
+    path = source_table(project, f)
+    if path is None:
+        raise InputError(f"{words}: a tabulated spectrum needs its table, extensions.openmc."
+                         "source_table (an HDF5 file of energy_bins, theta_bins and yields)",
+                         code="invalid")  # fmt: skip
+    try:
+        read_table(path)
+    except TableError as exc:
+        raise InputError(f"{words}: {exc}", code="invalid") from None
+    axis = np.array([_value(f, f"axis_{a}") for a in "xyz"], float)
+    if not np.linalg.norm(axis) > 0:
+        raise InputError(f"{words}: its axis (axis_x, axis_y, axis_z) is not zero",
+                         code="invalid")  # fmt: skip
+    name = f"source_table_{i}.h5"
+    shutil.copy2(path, workdir / name)
+    return {"table": name, "axis": (axis / np.linalg.norm(axis)).tolist()}
+
+
 def _dosimetry(f, facets, void: set[int]) -> dict:
     """A dosimetry reaction: IRDFF-II's sigma(E) for the filter (one law, repeated energies
     moved apart: `dosimetry.Table.for_filter`), tallied over the body's materials."""
@@ -363,9 +388,9 @@ def chain_entry(project: Project, study: Study):
     return entry
 
 
-def _irradiation(project: Project, study: Study, step) -> dict:
-    """The step's history, cooling times and schedule (`puzzle.irradiation`), and the
-    chain's file here and in the container."""
+def _irradiation(project: Project, study: Study, step, facets) -> dict:
+    """The step's history, cooling times and schedule (`puzzle.irradiation`), the dose
+    and what is activated and removed, and the chain's file here and in the container."""
     from puzzle import irradiation as irr
 
     def text(key):
@@ -384,15 +409,43 @@ def _irradiation(project: Project, study: Study, step) -> dict:
     xml = sorted(Path(entry.path).glob("*.xml"))[0]
     voxel = step.settings.get("voxel", 0.0)
     dose = step.settings.get("shutdown_dose", True)
+    kind = text("dose").strip().lower()
+    if kind not in DOSE_KINDS:
+        raise InputError(f"the irradiation step: dose is one of {', '.join(DOSE_KINDS)}, not "
+                         f"'{kind}'", code="invalid")  # fmt: skip
+    depth = step.settings.get("chain_depth", 0)
+    if not float(depth) >= 0 or float(depth) != int(float(depth)):
+        raise InputError("the irradiation step: chain_depth is a whole number, 0 for the "
+                         "whole chain", code="invalid")  # fmt: skip
+    activated = _volumes_of(text("activated"), facets, "activated")
+    removed = _volumes_of(text("removed"), facets, "removed")
     return {
         "segments_s": [s.seconds for s in history], "segment_shares": [s.share for s in history],
         "cooling_s": after, "timesteps_s": steps, "shares": shares, "cooling_indices": at,
-        "shutdown_dose": bool(dose) and bool(after),
+        "shutdown_dose": bool(dose) and bool(after), "dose": kind,
         "voxel_cm": _si(voxel) * M_TO_CM if voxel else 0.0,
+        # the activation mesh's box (cm): round the activated bodies, else the whole model
+        "box_cm": _bounds(facets, activated) if activated else None,
+        "removed": removed, "chain_depth": int(float(depth)),
         "chain_id": entry.id, "chain_host": str(xml),
         "chain_container": f"{DATA_MOUNT}/{entry.id}/{xml.name}",
         "ray_samples": 0,  # 0: by the voxels (openmc_job.irradiate)
     }  # fmt: skip
+
+
+def _volumes_of(names: str, facets, key: str) -> list[int]:
+    """The DAGMC volumes in the selections named (by comma), [] for none named; an
+    InputError for a name no body is in."""
+    out: list[int] = []
+    for name in (n.strip() for n in names.split(",")):
+        if not name:
+            continue
+        ids = [v.id for v in facets.volumes.values() if name in v.groups]
+        if not ids:
+            raise InputError(f"the irradiation step's {key}: no body is in selection '{name}'",
+                             code="invalid")  # fmt: skip
+        out += [i for i in ids if i not in out]
+    return sorted(out)
 
 
 def _elements(mesh: Mesh) -> tuple[Mesh, dict]:
@@ -471,6 +524,14 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
     if step.type == "irradiation" and not sources:
         raise InputError("an irradiation needs a source: its history scales the sources' "
                          "strength", code="invalid")  # fmt: skip
+    for i, (f, entry) in enumerate(zip(_sources(comp), sources, strict=True)):
+        if entry.get("spectrum") == "table":
+            entry.update(_table(project, f, workdir, i))
+    irradiation = _irradiation(project, study, step, facets) if step.type == "irradiation" else None
+    if irradiation and irradiation["removed"]:  # the cooling's geometry: those bodies void
+        removed = set(irradiation["removed"])
+        irradiation["volumes_cooling"] = {str(vid): ("void" if vid in void or vid in removed
+                                                     else f"v{vid}") for vid in given}  # fmt: skip
     power = _si(step.settings.get("power", 0.0))  # W; 0: per source neutron
     if eigen and power < 0:
         raise InputError("the eigenvalue step's power must be zero or above", code="invalid")
@@ -492,7 +553,7 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, setti
         "sources": sources,
         "displacement_eV": DISPLACEMENT_EV,
         "dosimetry": dosimetry,
-        "irradiation": _irradiation(project, study, step) if step.type == "irradiation" else None,
+        "irradiation": irradiation,
         "libraries": [
             {
                 "id": e.id,

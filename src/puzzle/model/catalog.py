@@ -32,12 +32,17 @@ REMOTE_FM = {
     **{f"M{a}": (0.0, "N*m") for a in "xyz"},
 }
 
-# A radiation source (ADR 0112): its spectrum (SPECTRA), energy, temperature, strength.
+# A radiation source (ADR 0112): its spectrum (SPECTRA), energy, temperature, strength;
+# a tabulated one's axis (the direction its angles are measured from: an accelerator
+# target's beam), its table a file (`extensions["openmc"]["source_table"]`).
 SOURCE = {
     "spectrum": (1.0, "dimensionless"),
     "E": (14.1, "MeV"),
     "kT": (20.0, "keV"),
     "strength": (1e18, "1/s"),
+    "axis_x": (0.0, "dimensionless"),
+    "axis_y": (0.0, "dimensionless"),
+    "axis_z": (1.0, "dimensionless"),
 }
 
 # A tokamak plasma (ADR 0112 step 4): openmc-plasma-source's parameters in Puzzle's units
@@ -432,6 +437,7 @@ SPECTRA = {
     2: ("dd", "D-D fusion: 2.45 MeV, broadened at the plasma temperature kT"),
     3: ("watt", "Watt fission spectrum (U-235, thermal)"),
     4: ("maxwell", "Maxwell spectrum at temperature kT"),
+    5: ("table", "Tabulated in energy and angle about the axis (a source table file)"),
 }
 # A plasma source's confinement mode and fuel (ADR 0112 step 4), by stored number.
 PLASMA_MODES = {1: ("L", "L-mode"), 2: ("H", "H-mode"), 3: ("A", "Advanced (A-mode)")}
@@ -529,12 +535,21 @@ STEP_DEFAULTS = {
     # ADR 0112 step 5: a fixed source's history (each segment a time "at" a share of the
     # sources' strength), the times after it results are wanted at, and whether the dose
     # rate is found (photons from the activated materials); `voxel` (m) the activation
-    # mesh's spacing, 0 for 20 across the model (`puzzle.irradiation`)
+    # mesh's spacing, 0 for 20 across what is activated (`puzzle.irradiation`). `dose`:
+    # "effective" (ICRP-116, AP) or "ambient" (H*(10), ICRP-74); `activated`: the
+    # selections (by comma) whose box the activation mesh spans, empty for the whole
+    # model; `removed`: those taken out at shutdown (activated, then void, their decay
+    # photons gone); `chain_depth`: the chain cut to what the model's nuclides reach in
+    # that many steps, 0 for all of it
     "irradiation": {
         "history": "1 fpy at 1",
         "cooling": "1 h, 1 d, 7 d, 30 d, 1 y",
         "shutdown_dose": True,
         "voxel": 0.0,
+        "dose": "effective",
+        "activated": "",
+        "removed": "",
+        "chain_depth": 0,
     },
 }
 # A structural harmonic step (ADR 0041): a frequency sweep, its method and damping.

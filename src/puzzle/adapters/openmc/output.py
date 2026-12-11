@@ -28,8 +28,10 @@ Puzzle's element ids by centroid.
   step per time point of the history and its cooling (value: seconds from the start)
   with what has accumulated, `neutron_fluence` (1/m²), `dpa`, `helium` and `hydrogen`
   (appm), each element's `activity` (Bq/m³) and `decay_heat` (W/m³) from its own
-  material in its voxel, and after shutdown `dose_rate` (Sv/h, ICRP-116 effective, AP)
-  with its relative error; `total_activity` (Bq) and `total_decay_heat` (W) global.
+  material in its voxel, and after shutdown `dose_rate` (Sv/h: ICRP-116 effective, AP,
+  or ICRP-74's H*(10), the step's `dose`) with its relative error; `total_activity` (Bq)
+  and `total_decay_heat` (W) global. With `activated` bodies the activation mesh spans
+  their box, and these per-element fields cover the elements in it alone.
 """
 
 from __future__ import annotations
@@ -247,16 +249,20 @@ PSV_CM3_S_TO_SV_H = 1e-12 * 3600.0  # pSv cm^3 per s over cm^3 -> Sv/h
 
 
 def _voxels(r, centroids_m: np.ndarray) -> np.ndarray:
-    """Each element's voxel in OpenMC's bin order (x fastest), by its centroid."""
+    """Each element's voxel in OpenMC's bin order (x fastest), by its centroid; -1 for an
+    element whose centroid is outside the mesh (round the activated bodies alone)."""
     lo, hi, dims = r["irr_mesh"][:3], r["irr_mesh"][3:6], r["irr_mesh"][6:].astype(int)
     width = (hi - lo) / dims
-    ijk = np.clip(np.floor((centroids_m * 100.0 - lo) / width).astype(int), 0, dims - 1)
+    at = centroids_m * 100.0
+    out_of = np.any((at < lo) | (at > hi), axis=1)
+    ijk = np.clip(np.floor((at - lo) / width).astype(int), 0, dims - 1)
     flat = ijk[:, 0] + dims[0] * (ijk[:, 1] + dims[1] * ijk[:, 2])
     near = r["irr_voxel_centroids_cm"][flat]
-    if np.abs(near - centroids_m * 100.0).max() > 0.5 * width.max() * (1 + 1e-9):
+    inside = ~out_of
+    if inside.any() and np.abs(near[inside] - at[inside]).max() > 0.5 * width.max() * (1 + 1e-9):
         raise InputError("an irradiation's voxels don't line up with the elements",
                          code="solver_failed")  # fmt: skip
-    return flat
+    return np.where(out_of, -1, flat)
 
 
 def _irradiation(folder: Path, r, mine, rows, ids, base: dict) -> list:
@@ -267,6 +273,8 @@ def _irradiation(folder: Path, r, mine, rows, ids, base: dict) -> list:
     steps, shares = np.array(irr["timesteps_s"]), np.array(irr["shares"])
     full = np.concatenate([[0.0], np.cumsum(steps * shares)])  # s at full strength so far
     voxel = _voxels(r, mine["centroids"][rows])
+    keep = voxel >= 0  # elements in the activation mesh
+    full_ids, ids, voxel, rows = ids, ids[keep], voxel[keep], rows[keep]
     none = np.array([""] * len(ids))
     material = mine["material"][rows] if "material" in mine.files else none
     pairs = zip(r["irr_elem"], r["irr_material"], strict=True)
@@ -285,7 +293,7 @@ def _irradiation(folder: Path, r, mine, rows, ids, base: dict) -> list:
         fields = {}
         for rate_name, name in accumulate.items():
             if rate_name in base:
-                fields[name] = Field(name, "element", [""], ids,
+                fields[name] = Field(name, "element", [""], full_ids,
                                      base[rate_name].values * full[t])  # fmt: skip
         act = np.where(has, r["irr_activity_Bq"][t][np.maximum(region, 0)], 0.0) * per_m3
         heat = np.where(has, r["irr_heat_W"][t][np.maximum(region, 0)], 0.0) * per_m3

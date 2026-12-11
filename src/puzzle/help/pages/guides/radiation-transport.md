@@ -142,11 +142,21 @@ deposited where they stop; without, where they are made.
 history, written as text: segments like "2 fpy at 1; 30 d at 0" (a time at a share of
 the sources' strength), then *cooling* times after shutdown ("1 h, 1 d, 7 d"). Each time
 point is a result step: the accumulated fluence, dpa, helium and hydrogen, each
-material's activity and decay heat, and after shutdown the dose rate (Sv/h, effective
-dose), in empty space too. Activation is resolved on a regular mesh of voxels (the
-*voxel* setting; 20 across the model by default). It needs a depletion chain installed:
-`puzzle nuclear-data install chain-tendl-2025-fns` for fusion (Settings > Solvers >
-Nuclear data).
+material's activity and decay heat, and after shutdown the dose rate (Sv/h), in empty
+space too: *effective* dose (ICRP-116) or *ambient* dose equivalent H*(10) (ICRP-74,
+what a dose meter reads). Activation is resolved on a regular mesh of voxels (the
+*voxel* setting; 20 across the model by default); *activated* names the selections the
+mesh spans (the region that matters, so the voxels can be fine), *removed* those taken
+out at shutdown (activated, then gone for the cooling), and *chain depth* cuts the
+depletion chain to what the materials reach in that many steps (4 is plenty, and much
+faster). It needs a depletion chain installed: `puzzle nuclear-data install
+chain-tendl-2025-fns` for fusion (Settings > Solvers > Nuclear data).
+
+**A tabulated source.** An accelerator's neutrons (a D-T beam on a target) differ in
+energy with angle: a point or volume source of spectrum *Tabulated* takes them from a
+table file (an HDF5 file of energy bins, angle bins from the axis and yields, named by
+the feature's OpenMC extension `source_table`; the assistant can set it) and the axis's
+direction.
 
 **Heat and stress.** A transfer of *Nuclear heating* into a thermal study heats the body
 it names (a heat generation, the body's power kept); the temperature goes on to a

@@ -73,6 +73,8 @@ SETTINGS = {
         "ramp",
         "smooth_step",
     ),  # fmt: skip
+    # an irradiation's shutdown dose (ADR 0112): ICRP-116 effective (AP) or H*(10)
+    "dose": ("effective", "ambient"),
 }
 STEP_CHOICES = {
     "axis": ["x", "y", "z"],

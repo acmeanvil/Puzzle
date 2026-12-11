@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 
-def write_h5m(folder, materials):
+def write_h5m(folder, materials, filename="dagmc.h5m"):
     from pymoab import core, types
 
     data = np.load(folder / "facets.npz")
@@ -76,7 +76,7 @@ def write_h5m(folder, materials):
     root = mb.create_meshset()
     mb.add_entities(root, mb.get_entities_by_type(0, types.MBENTITYSET))
     mb.tag_set_data(t_tol, root, 1.0e-4)
-    out = folder / "dagmc.h5m"
+    out = folder / filename
     mb.write_file(str(out))
     return out
 

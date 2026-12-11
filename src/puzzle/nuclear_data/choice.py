@@ -69,7 +69,76 @@ def run_key(project, study) -> list[str] | None:
     for lib in libs:
         entry = get(lib)
         out.append(f"{lib}:{entry.checksum if entry else 'not installed'}")
+    for f in _radiation(project, study).features:  # a tabulated source's table, by content
+        path = source_table(project, f)
+        if path is not None:
+            out.append(f"source_table:{_digest(path) if path.is_file() else 'missing'}")
     return out
+
+
+TABLE_SPECTRUM = 5  # catalog.SPECTRA: tabulated in energy and angle
+
+
+class TableError(ValueError):
+    """A source table that can't be read as one."""
+
+
+def source_table(project, f):
+    """A tabulated source's table file (its `extensions["openmc"]["source_table"]`, from
+    the project's folder when relative), None for any other feature."""
+    from pathlib import Path
+
+    from puzzle.model.catalog import SOURCE
+
+    if f.type not in ("point_source", "volume_source"):
+        return None
+    q = f.values.get("spectrum")
+    if round(q.value if q is not None else SOURCE["spectrum"][0]) != TABLE_SPECTRUM:
+        return None
+    given = (f.extensions.get("openmc") or {}).get("source_table")
+    if not given:
+        return None
+    path = Path(given)
+    root = getattr(project, "root", None)
+    return path if path.is_absolute() or root is None else Path(root) / path
+
+
+def read_table(path):
+    """A source table, (energy_bins (eV, n+1), theta_bins (rad, m+1), yields (m, n)): an
+    HDF5 file of those three datasets, each row of yields the energy spectrum of the
+    particles leaving at angles theta_bins[i]..[i+1] from the source's axis, its sum that
+    band's share (the layout of Peterson et al.'s FNG source, Nucl. Fusion 64 (2024)
+    056011's data). TableError says what is wrong."""
+    import h5py
+    import numpy as np
+
+    try:
+        with h5py.File(path, "r") as h5:
+            e, theta, y = (np.asarray(h5[k][()], float) for k in ("energy_bins", "theta_bins",
+                                                                  "yields"))  # fmt: skip
+    except (OSError, KeyError) as exc:
+        raise TableError(f"the source table {path} can't be read as energy_bins, theta_bins "
+                         f"and yields ({exc})") from None  # fmt: skip
+    if y.shape != (len(theta) - 1, len(e) - 1):
+        raise TableError(f"the source table's yields are {y.shape}, not (angles, energies) = "
+                         f"({len(theta) - 1}, {len(e) - 1})")  # fmt: skip
+    if not (np.all(np.diff(e) > 0) and e[0] >= 0):
+        raise TableError("the source table's energy_bins rise from zero or above (eV)")
+    if not (np.all(np.diff(theta) > 0) and theta[0] >= 0 and theta[-1] <= np.pi + 1e-9):
+        raise TableError("the source table's theta_bins rise within 0 to pi (radians)")
+    if not (np.all(y >= 0) and y.sum() > 0):
+        raise TableError("the source table's yields are zero or above, and not all zero")
+    return e, theta, y
+
+
+def _digest(path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()[:16]
 
 
 # Gaps found in a library's evaluations (ADR 0112 step 4), (library, nuclide) -> words.

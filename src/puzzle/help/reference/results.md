@@ -283,7 +283,7 @@ Field `activity`.
 Field `decay_heat`.
 
 <!-- key: result:dose_rate -->
-### Dose rate (Sv/h, effective)
+### Dose rate (Sv/h)
 
 Field `dose_rate`.
 

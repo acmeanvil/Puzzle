@@ -120,7 +120,7 @@ SCALARS = {
     "hydrogen": ("Hydrogen (appm)", None),
     "activity": ("Activity (Bq/m³)", None),
     "decay_heat": ("Decay heat (W/m³)", None),
-    "dose_rate": ("Dose rate (Sv/h, effective)", None),
+    "dose_rate": ("Dose rate (Sv/h)", None),
     "dose_rate_rel_error": ("Dose rate: relative error", None),
 }
 # Rates also shown per full-power year (a year at full power, 365.25 days): what a

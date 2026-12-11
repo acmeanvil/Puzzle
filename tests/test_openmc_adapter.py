@@ -571,3 +571,116 @@ def test_a_plasma_reaching_outside_its_chamber_is_refused(tmp_path, library):
     comp.physics[0].features = [point]
     with pytest.raises(InputError, match="body is a void"):
         _write(tmp_path, p, comp, study)
+
+
+def _chain(library, name="chain-tendl-2025-fns"):
+    """A stand-in depletion chain, installed."""
+    folder = library.path.parent / name
+    folder.mkdir(exist_ok=True)
+    (folder / "chain.xml").write_text("<depletion_chain/>", encoding="utf-8")
+    store.write_manifest(store.Installed(id=name, path=folder, cross_sections=None,
+                                         checksum="ch", bytes=1, files=1, temperatures=[],
+                                         installed="now"))  # fmt: skip
+    return folder
+
+
+def test_an_irradiation_activates_some_bodies_and_removes_others(tmp_path, library):
+    """The FNG-ITER benchmark's needs: the activation mesh round some bodies alone, a body
+    taken out for the cooling (void in its geometry), H*(10), the chain cut."""
+    p, comp, study = _chamber(tmp_path, 5.0, library)
+    _chain(library)
+    study.steps = [SolveStep(type="irradiation", settings={
+        "history": "1 d at 1", "cooling": "1 d", "dose": "ambient", "activated": "Box/Shell",
+        "removed": "Box/Shell", "chain_depth": 4})]  # fmt: skip
+    _, _, run = _write(tmp_path, p, comp, study)
+    spec = json.loads((run.parent / "spec.json").read_text(encoding="utf-8"))
+    irr = spec["irradiation"]
+    assert irr["dose"] == "ambient" and irr["chain_depth"] == 4
+    lo, hi = irr["box_cm"]  # the shell's box: 5.5 m half-width, 3.5 m half-height
+    assert lo == pytest.approx([-550, -550, -350]) and hi == pytest.approx([550, 550, 350])
+    (shell,) = (int(k) for k, v in spec["volumes"].items() if v != "void")
+    assert irr["removed"] == [shell]
+    assert set(irr["volumes_cooling"].values()) == {"void"}  # the shell gone, the chamber void
+    assert set(irr["volumes_cooling"]) == set(spec["volumes"])
+    study.steps[0].settings.update(activated="", removed="")  # the defaults: all, none
+    _, _, run = _write(tmp_path, p, comp, study)
+    irr = json.loads((run.parent / "spec.json").read_text(encoding="utf-8"))["irradiation"]
+    assert irr["box_cm"] is None and irr["removed"] == [] and "volumes_cooling" not in irr
+    good = dict(study.steps[0].settings)
+    for key, value, words in (("dose", "sievert", "dose is one of effective, ambient"),
+                              ("activated", "Box/Nowhere", "activated: no body is in"),
+                              ("removed", "Box/Shell, Box/Nowhere", "removed: no body is in"),
+                              ("chain_depth", -1, "chain_depth is a whole number"),
+                              ("chain_depth", 2.5, "chain_depth is a whole number")):  # fmt: skip
+        bad = dict(good, **{key: value})
+        study.steps = [SolveStep(type="irradiation", settings=bad)]
+        with pytest.raises(InputError, match=words):
+            _write(tmp_path, p, comp, study)
+
+
+def _table(path, theta=(0.0, 0.5, np.pi), energy=(13e6, 14e6, 15e6), yields=None):
+    import h5py
+
+    y = np.array([[0.2, 0.3], [0.5, 0.0]]) if yields is None else np.asarray(yields)
+    with h5py.File(path, "w") as h5:
+        h5["energy_bins"], h5["theta_bins"], h5["yields"] = np.array(energy), np.array(theta), y
+    return path
+
+
+def test_a_tabulated_source_is_checked_and_copied_with_its_axis(tmp_path, library):
+    source = _source("point_source", "Bar/Corner", spectrum=5, strength=1e10)
+    source.values["axis_y"] = Quantity(value=2.0, unit="dimensionless")
+    source.values["axis_z"] = Quantity(value=0.0, unit="dimensionless")
+    project, comp, study = _bar(tmp_path, [source])
+    with pytest.raises(InputError, match="needs its table, extensions.openmc.source_table"):
+        _write(tmp_path, project, comp, study)
+    table = _table(tmp_path / "fng.h5")
+    source.extensions["openmc"] = {"source_table": str(table)}
+    _, _, run = _write(tmp_path, project, comp, study)
+    (s,) = json.loads((run.parent / "spec.json").read_text(encoding="utf-8"))["sources"]
+    assert s["spectrum"] == "table" and s["axis"] == pytest.approx([0, 1, 0])
+    assert (run.parent / s["table"]).read_bytes() == table.read_bytes()
+    from puzzle.nuclear_data.choice import run_key
+
+    before = [k for k in run_key(project, study) if k.startswith("source_table:")]
+    _table(table, yields=[[0.2, 0.3], [0.4, 0.1]])  # the table's content is in the key
+    after = [k for k in run_key(project, study) if k.startswith("source_table:")]
+    assert len(before) == len(after) == 1 and before != after
+    for kwargs, words in (({"yields": [[0.2, 0.3]]}, r"yields are \(1, 2\)"),
+                          ({"theta": (0.0, 2.0, 4.0)}, "theta_bins rise within 0 to pi"),
+                          ({"energy": (15e6, 14e6, 13e6)}, "energy_bins rise"),
+                          ({"yields": [[0.0, 0.0], [0.0, 0.0]]}, "not all zero")):  # fmt: skip
+        _table(table, **kwargs)
+        with pytest.raises(InputError, match=words):
+            _write(tmp_path, project, comp, study)
+    _table(table)
+    source.values["axis_y"] = Quantity(value=0.0, unit="dimensionless")
+    with pytest.raises(InputError, match="its axis"):
+        _write(tmp_path, project, comp, study)
+
+
+def test_activation_fields_cover_the_activation_mesh_alone(tmp_path):
+    """An element outside the activated bodies' box gets no activation or dose; its
+    fluence (the whole model's transport) it keeps."""
+    ids, centroids = np.array([1, 2]), np.array([[0.1, 0.1, 0.1], [0.9, 0.1, 0.1]])  # m
+    np.savez(tmp_path / "elements.npz", ids=ids, centroids=centroids,
+             material=np.array(["v1", "v1"]))  # fmt: skip
+    (tmp_path / "spec.json").write_text(json.dumps({"materials": {"v1": {"body": "Wall"}},
+        "irradiation": {"timesteps_s": [100.0, 50.0], "shares": [1.0, 0.0],
+                        "cooling_indices": [2]}}))  # fmt: skip
+    one, two = np.zeros(1), np.zeros(2)
+    np.savez(
+        tmp_path / "results.npz", rate=np.array([1e12]), body_names=np.array(["v1"]),
+        centroids_cm=centroids * 100, volumes_cm3=np.array([2.0, 2.0]),
+        heating_eV=two, heating_eV_sd=two, flux_cm=np.array([4.0, 2.0]), flux_cm_sd=two,
+        body_heating_eV=one, body_heating_eV_sd=one, irr_times_s=np.array([0.0, 100.0, 150.0]),
+        irr_voxel_centroids_cm=np.array([[20.0, 20.0, 20.0]]),
+        irr_voxel_cm3=np.array([64000.0]), irr_mesh=np.array([0, 0, 0, 40, 40, 40, 1, 1, 1.0]),
+        irr_elem=np.array([0]), irr_material=np.array(["v1"]), irr_volume_cm3=np.array([1000.0]),
+        irr_activity_Bq=np.array([[0.0], [5e6], [2e6]]), irr_heat_W=np.zeros((3, 1)),
+        irr_dose=np.array([[6.4e10]]), irr_dose_sd=np.array([[6.4e8]]),
+    )  # fmt: skip
+    cooled = output.read(tmp_path).steps[2].fields
+    assert cooled["activity"].ids.tolist() == [1]
+    assert cooled["dose_rate"].ids.tolist() == [1]
+    assert cooled["neutron_fluence"].ids.tolist() == [1, 2]

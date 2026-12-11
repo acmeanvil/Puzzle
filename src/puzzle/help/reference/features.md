@@ -572,6 +572,9 @@ Type `point_source`, on a vertex selection. Written by OpenMC.
 | `E` | 14.1 | MeV |
 | `kT` | 20.0 | keV |
 | `strength` | 1e+18 | 1/s |
+| `axis_x` | 0.0 | dimensionless |
+| `axis_y` | 0.0 | dimensionless |
+| `axis_z` | 1.0 | dimensionless |
 
 <!-- key: feature:volume_source, feature:radiation_transport:volume_source -->
 ### Volume source
@@ -584,6 +587,9 @@ Type `volume_source`, on a body selection. Written by OpenMC.
 | `E` | 14.1 | MeV |
 | `kT` | 20.0 | keV |
 | `strength` | 1e+18 | 1/s |
+| `axis_x` | 0.0 | dimensionless |
+| `axis_y` | 0.0 | dimensionless |
+| `axis_z` | 1.0 | dimensionless |
 
 <!-- key: feature:plasma_source, feature:radiation_transport:plasma_source -->
 ### Plasma source (tokamak)
