@@ -291,10 +291,59 @@ own `R2SManager` (no newer OpenMC needed).
 | Decay heat per decay | Mn-56's decay energy (chain) | 2.5215 against 2.5226 MeV |
 | Dose rate an hour on, 6,337 room elements ≥ 100 mm out | A Σ y h(E) / (4πr²), ICRP-116 AP, each voxel's average | mean +0.047 %, spread 1.8 % |
 
+### What FNG-ITER needed (2026-12-10)
+
 The measured benchmark named for this step, the FNG-ITER shutdown dose experiment
-(SINBAD NEA-1553/55), waits for its package: the published analyses (FLUKA 2026, OpenMC
-R2S 2024) give its results as plots and build their models from SINBAD's MCNP input,
-irradiation history and source tables, which are not in them.
+(SINBAD NEA-1553/55), became possible with Peterson et al.'s research data (Nucl. Fusion
+64 (2024) 056011; Zenodo 10660030, CC-BY 4.0): their OpenMC models converted from
+SINBAD's MCNP input, the D-T source tabulated in energy and angle, and the campaigns'
+histories. Matching the experiment took four options (the maintainer's choice of
+2026-12-10), each general:
+
+- **A tabulated source**: spectrum 5, an HDF5 table of `energy_bins`, `theta_bins` and
+  `yields` (an accelerator's beam-target neutrons) about the source's `axis_x/y/z`, named
+  by the feature's `extensions.openmc.source_table` (no file values in features yet),
+  copied into the run, its content in the run key; one OpenMC source per angle band.
+- **`dose`**: "effective" (ICRP-116, AP, the default) or "ambient" (H*(10), ICRP-74 table
+  A.21), what a dose meter reads and the benchmarks quote.
+- **`activated`** selections: the activation mesh spans their box alone, so its voxels
+  can be fine where it matters; the per-element activation and dose cover that box.
+- **`removed`** selections: activated, then void for the cooling (a port plug pulled, an
+  insert swapped for a detector): a second `.h5m` with them void is R2S's photon model,
+  which drops the decay photons of every (voxel, material) gone from it.
+- **`chain_depth`**: the chain cut (`Chain.reduce`) to what the model's nuclides reach in
+  that many steps; 0 keeps it whole.
+
+R2S's reaction rates now come from each region's flux in CCFE-709's groups, the cross
+sections collapsed with it (`reaction_rate_mode="flux"`): step 5's "direct" tallies every
+chain nuclide's reactions in every region, past 100 GB (and many hours of transport) at
+FNG-ITER's 30,000 regions. OpenMC 0.15.3's flux mode collapses each region in a session
+of its own, reloading the library each time (days); the collapse is linear in the flux,
+so `openmc_job.fast_collapse` finds each (nuclide, reaction)'s rate for a unit flux in
+each group once, by the same `collapse_rate`, and every region's is a dot product with
+its spectrum. The step's benchmarks are unchanged to the digits printed.
+
+| Benchmark (`tests/integration/test_openmc_irradiation_options.py`) | Reference | Measured |
+| --- | --- | --- |
+| Three dilute Fe-56 spheres, a tabulated 14.0–14.2 MeV source in a 0.8 rad cone, the chain cut 2 deep: activity of the two in it | n σ̄ (S/Ω) ∫dV/r² each | −0.13 %, −0.12 % an hour on; the one behind the cone 0 |
+| H*(10) an hour on, one of them removed, the mesh round the spheres alone | the other's A Σ y h10(E) ⟨1/(4πd²)⟩ | −0.84 % (by error), spread 8.1 % |
+
+FNG-ITER campaign 1 (`tests/integration/test_openmc_fng_iter.py`, run with
+`PUZZLE_FNG_DATA` set, about two and a half hours): their 301 CSG cells as STEP solids (summing to
+the block's volume exactly), the tabulated source, the 65 cells about the cavity
+activated on 2 cm voxels (35,718 regions) with ENDF/B-VIII.0 and its chain cut four deep
+(606 of 3,820 nuclides), the steel insert removed, H*(10) in the counter:
+
+| Cooling | 1 d | 7 d | 15 d | 30 d | 60 d |
+| --- | --- | --- | --- | --- | --- |
+| Puzzle, Sv/h | 2.302e-6 | 7.638e-7 | 5.717e-7 | 4.840e-7 | 3.780e-7 |
+| C/E (measured) | 0.936 | 1.093 | 1.155 | 1.164 | 1.196 |
+| Peterson et al.'s C/E | 0.878 | 1.162 | 1.323 | 1.308 | 1.171 |
+| Puzzle / Peterson | 1.066 | 0.941 | 0.873 | 0.890 | 1.022 |
+
+The Ni-58(n,p) foils: 0.907 ± 0.036 of the measured on average (theirs 0.946, the same
+library; 6–14 % each at 10⁷ neutrons). Campaign 2 (19 measurements from 1.2 h to 20 d)
+reuses all of it with its own history and detector.
 
 ## Decision
 

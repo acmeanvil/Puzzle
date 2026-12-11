@@ -3,7 +3,7 @@ title: Radiation transport
 section: verification
 order: 90
 keys: verification:radiation transport
-summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, tritium production in LA-7310's lithium deuteride sphere against measurement, dpa, helium and hydrogen in iron against the library's cross sections, IRDFF-II dosimetry reactions against quadrature, FENDL-3.2c against TENDL-2025 on one blanket, and activation and shutdown dose against closed forms.
+summary: OpenMC on Puzzle's geometry and mesh: the uncollided flux from a point source in an absorber against its closed form, Godiva's k_eff on two libraries against the ICSBEP benchmark, a tokamak plasma's power, tritium production in LA-7310's lithium deuteride sphere against measurement, dpa, helium and hydrogen in iron against the library's cross sections, IRDFF-II dosimetry reactions against quadrature, FENDL-3.2c against TENDL-2025 on one blanket, activation and shutdown dose against closed forms, and the FNG-ITER shutdown dose experiment against measurement.
 adrs: 0112
 ---
 
@@ -28,6 +28,12 @@ statistical error, so each check allows for it as well as a fixed tolerance.
 | Dilute Fe-56 sphere, an hour at 1e12 n/s of 14.1 MeV: activity at shutdown and an hour on | Mn-56 alone, n σ S R (1 − e^(−λT)) e^(−λt) | FENDL-3.2c, TENDL-2025 FNS chain | 1 % | +0.042 %, +0.056 % |
 | The same: decay heat per decay | Mn-56's decay energy | the chain | (printed) | 2.5215 against 2.5226 MeV |
 | The same: dose rate in the room an hour on, 6,337 elements | A Σ y h(E) / (4πr²), ICRP-116 AP | the same | 5 % + 4σ each; mean 1 % | mean +0.047 %, spread 1.8 % |
+| Three dilute Fe-56 spheres, a tabulated source of 14.0–14.2 MeV in a 0.8 rad cone: activity of the two in it, at shutdown and an hour on | n σ̄ (S/Ω) ∫dV/r² each, σ̄ over the band | FENDL-3.2c, the FNS chain cut 2 deep (67 of 3,820 nuclides) | 1.5 % | −0.13 %, −0.12 % |
+| The same: the sphere behind the cone; the two in it against each other | none; ∫dV/r² of each | the same | 1e-4 of the first; 3 % | 0; within 0.3 % |
+| The same: H*(10) rate an hour on, one sphere removed, 1,575 elements in the spheres' box alone | A Σ y h10(E) ⟨1/(4πd²)⟩, d from the one left, ICRP-74 | the same | 8 % + 4σ each; mean 2 % | −0.84 % (by error), spread 8.1 % (5 mm voxels) |
+| FNG-ITER dose experiment, campaign 1 (SINBAD NEA-1553/55): H*(10) in the counter at 1, 7, 15, 30, 60 days | measured (Geiger-Müller) | ENDF/B-VIII.0, its chain cut 4 deep | C/E 0.75–1.5 | 0.936, 1.093, 1.155, 1.164, 1.196 |
+| The same, against Peterson et al.'s cell-based OpenMC R2S on the same model | their Table 5 | the same | 15 % | 1.066, 0.941, 0.873, 0.890, 1.022 |
+| The same: Ni-58(n,p) in the six foils | measured | IRDFF-II on the same | 15 % + 3σ each; mean within 5 % + 3σ of theirs (0.946) | C/E 0.965, 0.836, 0.998, 1.000, 0.840, 0.726 (σ 6–14 %); mean 0.907 ± 0.036 |
 | Slab heated by a 14.1 MeV point source: far face's mean temperature | T0 + ∫q x dV/(kA) | FENDL-3.2c | 2 % | +0.20 % (CalculiX) |
 | The same, Code_Aster against CalculiX | one mesh | | 1e-3 of the rise | 7.3e-5 |
 | The same, thermal growth of the far face | α ∫(T − T0) dV / A | | 1e-3 | +3.5e-8 |
@@ -150,8 +156,43 @@ coefficients read from OpenMC's data by a script of the test's own: over 6,337 e
 at least 100 mm out, +0.047 % on average with a spread of 1.8 %. Each element's activity
 is its own material's in its voxel; summed with the elements' volumes it falls 11.6 %
 short of the total, of which 10.9 % is the coarse tets holding less than the sphere.
-The FNG-ITER shutdown dose experiment (SINBAD) is the measured benchmark to add when its
-geometry and irradiation history are at hand. `tests/integration/test_openmc_activation.py`.
+`tests/integration/test_openmc_activation.py`.
+
+**An irradiation's options.** Three spheres of Fe-56 diluted a thousandfold (10 mm) in a
+vacuum room, a source tabulated in energy and angle (spectrum 5): neutrons of 14.0–14.2
+MeV, uniform in cos θ within 0.8 rad of +y and none elsewhere. Two spheres sit in the
+cone, one behind it. The activation mesh spans the spheres' box alone (*activated*), one
+of the two in the cone is *removed* at shutdown, the chain is cut two steps deep (67 of
+3,820 nuclides) and the dose is H*(10). A sphere in the cone makes n σ̄ (S/Ω) ∫dV/r²
+Mn-56 per second, Ω the cone's solid angle: the total is −0.13 % from it at shutdown and
+−0.12 % an hour on; the sphere behind the cone has none; the elements outside the box
+have no activation or dose, the whole model its fluence. With one sphere removed the
+dose is the other's alone, A Σ y h10(E) times the mean of 1/(4πd²) over each voxel's points, d to the
+sphere's centre, ICRP-74's H*(10) typed into the test's own script:
+−0.84 % weighted by the elements' errors (5 mm voxels, 6–8 % each).
+`tests/integration/test_openmc_irradiation_options.py`.
+
+**FNG-ITER, campaign 1.** The measured benchmark: in 2000 the Frascati Neutron Generator
+irradiated a metre-wide block of stainless steel and water-equivalent Perspex, a mock-up
+of ITER's vacuum vessel, in four pulses over three days (18 hours of beam), then a
+Geiger-Müller counter in a cavity behind 22.5 cm of it read the dose rate for two months.
+The model is Peterson et al.'s (Nucl. Fusion 64 (2024) 056011), converted from SINBAD's
+MCNP input and published with their research data (Zenodo 10660030, CC-BY 4.0): Puzzle's
+test rebuilds its 301 CSG cells as STEP solids (the cells sum to the block's 891,648.648
+cm³ exactly; two are empty in the MCNP model), takes its D-T source tabulated in energy
+and angle along the beam, activates the 65 cells about the cavity they activated on 2 cm
+voxels (35,718 regions), removes the steel insert pulled out for the counter, and reads
+H*(10) in the counter's sphere. The dose is 0.94–1.20 of the measured from 1 to 60 days
+(theirs 0.88–1.32; MCR2S's, in Eade et al.'s 2019 comparison, 1.13–1.48), and within 13 %
+of theirs at every time: the overprediction at long cooling that every analysis of this
+campaign finds. The six Ni-58(n,p) foils come out 0.907 ± 0.036 of the measured on
+average (theirs 0.946 on the same library; the foils are a fraction of a cm³, so 10⁷
+neutrons leave them at 6–14 %). The counter's 1 mm aluminium shell is left out (about
+1 %). SINBAD's inputs and data aren't freely redistributed, so none of it is in Puzzle:
+the test reads the deposit's `r2s` folder from `PUZZLE_FNG_DATA` (download
+`research_data.tar.xz` from doi.org/10.5281/zenodo.10660030 and extract `r2s/`), and needs
+`endf-b-viii.0`, `chain-endf-b8.0-pwr` and `irdff-ii`; it runs about two and a half hours.
+`tests/integration/test_openmc_fng_iter.py`.
 
 `tests/integration/test_openmc_benchmarks.py`. `tests/integration/test_openmc.py` checks
 the plumbing: a steel block's heating summed over the mesh equals OpenMC's own total
