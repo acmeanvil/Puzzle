@@ -3,7 +3,8 @@
 # binary, package or published image (v0.1 removed its Dockerfile), so Puzzle builds one,
 # following Cardinal's "without conda" route: PETSc, libMesh and WASP from Cardinal's own
 # MOOSE submodule, then `make`. Only the public submodules it needs are fetched (moose,
-# openmc, DAGMC, moab, nuclear_data); BISON, SAM and Sockeye are access-controlled, NekRS is off.
+# openmc, DAGMC, moab, nuclear_data, embree, double-down); BISON, SAM and Sockeye are
+# access-controlled, NekRS is off. DAGMC tracks through Double-Down (Embree's ray tracing).
 # Modules built in (Cardinal's Makefile): heat transfer, solid mechanics, Navier-Stokes,
 # fluid and solid properties, ray tracing, reactor, stochastic tools, subchannel,
 # thermal hydraulics.
@@ -61,7 +62,19 @@ RUN ./contrib/moose/scripts/update_and_rebuild_wasp.sh
 # step 0 found it missing.
 RUN git submodule update --init --depth 1 contrib/nuclear_data
 
-# Cardinal, OpenMC and DAGMC (and MOAB). HDF5_ROOT: PETSc's downloaded HDF5, as Cardinal's
+# Embree and Double-Down: DAGMC's ray tracing on Embree, which Cardinal recommends for
+# meshed geometry. Without it DAGMC tracked about 4.4 million particles an hour on four
+# threads, a fifth of route A's speed (ADR 0112 step 6). Their own layer, after
+# libMesh's, so adding them didn't rebuild PETSc and libMesh. MOAB's MOABConfig.cmake
+# gives MOAB_LIBRARIES as one string, "-L<lib> -lMOAB " with a trailing space, which
+# CMake 3.28 refuses as a link item (CMP0004, NEW under Double-Down's minimum of 3.4):
+# split into arguments after Double-Down finds MOAB.
+RUN git submodule update --init --depth 1 contrib/embree contrib/double-down \
+    && sed -i '/^find_package(MOAB REQUIRED/a separate_arguments(MOAB_LIBRARIES UNIX_COMMAND "${MOAB_LIBRARIES}")' \
+        contrib/double-down/CMakeLists.txt \
+    && grep -q '^separate_arguments(MOAB_LIBRARIES' contrib/double-down/CMakeLists.txt
+
+# Cardinal, OpenMC and DAGMC (and MOAB, Embree, Double-Down). HDF5_ROOT: PETSc's downloaded HDF5, as Cardinal's
 # Apptainer recipe does. Object files go in the same layer they're made in.
 # CPLUS_INCLUDE_PATH: MOAB's installed Matrix3.hpp includes "Eigen/Dense", but the
 # eigen3 include directory MOAB found isn't passed on to DAGMC, which builds against
@@ -69,7 +82,7 @@ RUN git submodule update --init --depth 1 contrib/nuclear_data
 RUN export PETSC_DIR=/opt/cardinal/contrib/moose/petsc PETSC_ARCH=arch-moose \
     && export HDF5_ROOT=${PETSC_DIR}/${PETSC_ARCH} \
     && export CPLUS_INCLUDE_PATH=/usr/include/eigen3 \
-    && make -j${JOBS} MAKEFLAGS=-j${JOBS} \
+    && make -j${JOBS} MAKEFLAGS=-j${JOBS} ENABLE_DOUBLE_DOWN=yes \
     && test -x cardinal-opt \
     && find /opt/cardinal -name '*.o' -delete
 
@@ -82,8 +95,9 @@ RUN python3 -m venv --system-site-packages /opt/venv \
 ENV PATH=/opt/cardinal:/opt/cardinal/install/bin:/opt/venv/bin:$PATH \
     LD_LIBRARY_PATH=/opt/cardinal/install/lib:/opt/cardinal/contrib/moose/petsc/arch-moose/lib \
     OPENMC_CROSS_SECTIONS=/data/cross_sections.xml
-RUN printf 'cardinal %s (openmc %s, moose %s)\n' "${CARDINAL_TAG}" \
+RUN printf 'cardinal %s (openmc %s, moose %s, double-down %s)\n' "${CARDINAL_TAG}" \
         "$(git -C contrib/openmc describe --tags --always)" \
-        "$(git -C contrib/moose rev-parse --short HEAD)" > /etc/puzzle-solver-version
+        "$(git -C contrib/moose rev-parse --short HEAD)" \
+        "$(git -C contrib/double-down describe --tags --always)" > /etc/puzzle-solver-version
 WORKDIR /work
 CMD ["cardinal-opt", "--version"]

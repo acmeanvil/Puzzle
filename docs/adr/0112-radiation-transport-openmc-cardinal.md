@@ -1,8 +1,10 @@
 # 0112. Add radiation transport on OpenMC, and neutronics coupled to heat and structure on Cardinal
 
-- Status: Proposed (number held, 2026-12-05); the maintainer's four answers of 2026-12-05
-  are folded into the decisions and listed at the end; **step 0 measured 2026-12-05,
-  its figures in "Step 0 results" and its amendments marked "(step 0)" in the decisions**
+- Status: **Accepted and built (maintainer, 2026-12-11)**: every step of decision 11
+  (0 to 6) built and measured, 2026-12-05 to 2026-12-11, each step's figures in its
+  "Step n results" section and summed up in "Where it stands"; the maintainer's answers
+  of 2026-12-05 are folded into the decisions and listed at the end; step 0's amendments
+  are marked "(step 0)" in the decisions
 - Date: 2026-12-05
 
 ## Context
@@ -435,6 +437,37 @@ thing to do if Cardinal runs get long.
 Not in this step: a vertex selection in a MOOSE input (Puzzle's mesh export writes no
 point elements, so MOOSE gets an empty node set; the slab's supports are rollers on faces
 instead); the skinner; density feedback (no fluid density as a function of temperature).
+
+## Where it stands (2026-12-11)
+
+Each step of decision 11, what it claims and where it is checked:
+
+| Step | Built | Checked against |
+| --- | --- | --- |
+| 0 | Cardinal's image, OpenMC's DAGMC image and conda-forge's build, the five libraries, B-rep to DAGMC to Puzzle's tally mesh | measurements, "Step 0 results" |
+| 1 | nuclear data installed and listed per user, compositions, the `openmc` environment and both images | unit tests; the Nuclear data panel |
+| 2 | route A, fixed source and eigenvalue | the uncollided flux's closed form; Godiva on ENDF/B-VII.1 and VIII.0 |
+| 3 | nuclear heating into heat and structure by transfer | a slab's closed forms; CalculiX against Code_Aster |
+| 4 | the plasma source, TBR, dpa and gas, IRDFF-II, FENDL against TENDL | published TBR; foils; the libraries side by side |
+| 5 | irradiation histories, activation, shutdown dose (R2S) | closed forms (Mn-56, Fe-56 spheres); FNG-ITER campaigns 1 and 2, measured |
+| 6 | mirrors, temperatures, S(α,β) on route A; Cardinal with heat and structure | Mosteller's Doppler pin (MCNP6.2); the slab's closed forms through Cardinal; the pin with feedback |
+
+The integration tests are `tests/integration/test_openmc*.py` and `test_cardinal.py`
+(run with Docker and the libraries; FNG-ITER also with `PUZZLE_FNG_DATA`), and the
+verification page, Radiation transport, lists each with its tolerance.
+
+Found while building and left for later, each its own piece of work:
+
+- **Double-Down in Cardinal's image**: DAGMC tracks there without Embree at about a fifth
+  of route A's speed (step 6); the first change if Cardinal's runs get long.
+- **Vertex selections in MOOSE's inputs**: the mesh export writes element blocks only, so
+  a point support is an empty node set (shared with ADR 0111's MOOSE work).
+- **`PUZZLE_CARDINAL_PATH`**: a user's own Cardinal build isn't wired; Puzzle's image only.
+- **The skinner**: a body's temperature in Cardinal is its mean; a body hot on one side
+  needs the skinner or a finer split.
+- **OpenMC 0.16**: the photon-without-relaxation crash is fixed there; route A's 0.15.3
+  works round it, and its R2S photon loop leaks (worked round by batches, step 5's
+  campaign 2).
 
 ## Decision
 
