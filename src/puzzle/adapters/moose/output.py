@@ -300,6 +300,40 @@ def _phase(workdir: Path, info: dict, known) -> Results:
     return Results("moose", steps)
 
 
+def _level_set(workdir: Path, known) -> Results:
+    """A level set (`levelset.py`): phi at the nodes and, worked out from it on the
+    tetrahedra written beside it, the volume it encloses (phi > 1/2), that volume's
+    centroid and the content ∫ phi dV, as global fields, a step per output time."""
+    from puzzle.adapters.moose.levelset import PHI, TETS, enclosed
+
+    times, data, ids = _exodus(workdir / "job_out.e", known, 1.0)
+    tets = np.load(workdir / TETS)["tets"]
+    coords = np.asarray(known["coords"], float)
+    row = {int(n): i for i, n in enumerate(known["ids"])}
+    order = np.array([row[int(n)] for n in ids])
+    steps = []
+    for k, t in enumerate(times):
+        if k == 0 and len(times) > 1:  # the initial state
+            continue
+        fields: dict[str, Field] = {}
+        if PHI in data:
+            phi = data[PHI][k]
+            fields["level_set"] = Field("level_set", "node", [""], ids, phi[:, None])
+            at = np.full(len(coords), np.nan)
+            at[order] = phi
+            if np.isfinite(at).all():
+                got = enclosed(coords, tets, at)
+                for name, values, components in (
+                    ("level_set_volume", [[got["volume"]]], [""]),
+                    ("level_set_centroid", [got["centroid"]], ["x", "y", "z"]),
+                    ("level_set_content", [[got["content"]]], [""]),
+                ):
+                    fields[name] = Field(name, "global", components, np.array([0]),
+                                         np.atleast_2d(values))  # fmt: skip
+        steps.append(StepResult(1, "transient", float(t), fields=fields))
+    return Results("moose", steps)
+
+
 def read(workdir: Path) -> Results:
     info = json.loads((workdir / "moose.json").read_text(encoding="utf-8"))
     known = np.load(workdir / "nodes.npz")
@@ -307,6 +341,8 @@ def read(workdir: Path) -> Results:
         return _modes(workdir, info, known)
     if info.get("phase_field"):
         return _phase(workdir, info, known)
+    if info.get("level_set"):
+        return _level_set(workdir, known)
     if info.get("fsi"):
         return _fsi(workdir, info, known)
     if info.get("flow"):

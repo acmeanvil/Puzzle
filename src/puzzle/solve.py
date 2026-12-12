@@ -378,6 +378,12 @@ def _study_run(
             inputs += given
             heating.append(("solid_mechanics", feature))
             continue
+        if t.field == "velocity" and picked.location == "element":
+            # ADR 0111: a finite-volume flow's cell velocities carry a level set as the
+            # mean at each node of the cells around it
+            from puzzle.transfer import losses_to_nodes
+
+            picked = losses_to_nodes(picked, upstream[t.source].mesh)
         inputs.append(Input(map_field(picked, upstream[t.source].mesh, meshed.mesh, t.mapping),
                             t.role, t.target_selection, t.name, t.source))  # fmt: skip
     from puzzle.fields import field_inputs

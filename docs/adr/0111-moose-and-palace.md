@@ -1575,3 +1575,52 @@ stepped 100 K, the far face's mean movement α∫(T − T_ref)dV/A of the heat's
 temperature to 7.8e-15 at each of ten times; the stack in time without expansion, the
 heat alone across a constant h0 + a p to 4.5e-5 of the rise at every time
 (`test_coupled_thermal_stress.py`).
+
+### Level set on MOOSE (2026-12-11)
+
+A physics `level_set` (MOOSE's level_set module, `adapters/moose/levelset.py`): an
+interface carried by a velocity, Olsson and Kreiss's conservative level set φ, a smoothed
+step 1/(1 + e^(−d/ε)) from 0 outside to 1 inside, advected with SUPG
+(`LevelSetAdvection`, `LevelSetTimeDerivativeSUPG`, `LevelSetAdvectionSUPG`,
+`LevelSetProblem`) and reinitialised after each time step by Olsson, Kreiss and
+Zahedi's equation in pseudo-time, a sub-application on the same mesh
+(`LevelSetReinitializationMultiApp`, `reinit.i`: `LevelSetOlssonReinitialization`,
+steps of ε/10, at most ten, `LevelSetOlssonTerminator` once a step changes φ by under
+1e-4 in the nodal 2-norm). One way: the interface does not act on the flow.
+
+- **The velocity is given or a flow's** (the maintainer's choice, 2026-12-11): typed as
+  the physics' `velocity_x`, `_y`, `_z`, MOOSE parsed expressions of x, y, z and t in
+  SI (a `ParsedVectorFunction` into a `LAGRANGE_VEC` auxiliary variable, worked out at
+  each step's start for the whole step, so under Crank–Nicolson its t is taken half a
+  step back: at the step's end it brought the vortex's disc back 9.4 µm short, dt v0),
+  or a steady
+  flow study's `velocity` through a transfer (role load), any solver's; cell values
+  become nodal by the mean of the cells around each node (`solve.py` through
+  `transfer.losses_to_nodes`). Both at once is refused.
+- **Starting shape as bodies.** `initially_inside` on the bodies the phase starts in:
+  Puzzle works out each node's signed distance to the faces between those bodies and
+  the rest (nearest points on those triangles, a KD-tree of their centres) and writes
+  the profile, so φ starts smooth about the drawn shape. `level_set_value` holds φ on a
+  face (1 where the phase flows in). The starting bodies are kept out of MOOSE's mesh
+  groups, so they never overlap a material's block.
+- **Nodal values into MOOSE** through `points.csv` read by `PropertyReadFile` as
+  Voronoi points (`PiecewiseConstantFromCSV`): exact at the nodes. Read by node id, rows
+  landed on the wrong nodes, since libMesh renumbers what it reads. A Voronoi read keeps
+  each row's coordinates among its properties (`nprop` counts them, column 0 is x); the
+  search is linear, so a transferred velocity is read once, at the start.
+- **Results** worked out by Puzzle: φ (`level_set`) at the nodes and, per output time,
+  the volume where φ > ½ (each tetrahedron cut where its linear φ crosses),
+  its centroid and the content ∫φ dV (`levelset.enclosed`); MOOSE's `LevelSetVolume`
+  counts whole elements.
+- **Refused** for now: steady steps, second-order meshes, other physics beside it (no
+  two-phase flow with surface tension: the interface doesn't feed back), hexahedra.
+
+**Measured** (2026-12-11, `test_level_set.py`, Crank–Nicolson, ε the mean edge length,
+slabs one element thick): a disc of 0.4 mm moved 1 mm by a typed 1 mm/s, its centroid
+within 0.166 µm of U t (0.3 % of an element), its volume within 0.07 % of the start;
+Olsson's vortex (LeVeque's swirl, T 2 s, a disc of 0.15 mm, tetrahedra of 1/64 mm) back
+within 5.8 µm, its shape 7.18 µm from the disc's per length of perimeter (the meshed
+start 4.38 µm), volume −2.81 %, content to 1.1e-4; dye pushed down a 10 by 2 mm channel
+by MOOSE's own steady laminar flow, transferred, its volume +0.68 % of V0 + U H w t and
+its centreline front −2.3 % of Poiseuille's 1.5 U (the velocity there +0.29 %: the tip
+rounds). Thirty minutes for the three.

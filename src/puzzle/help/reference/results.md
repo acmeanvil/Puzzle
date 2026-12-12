@@ -142,6 +142,11 @@ Field `phase`.
 
 Field `chemical_potential`.
 
+<!-- key: result:level_set -->
+### Level set (1 inside, 0 outside)
+
+Field `level_set`.
+
 <!-- key: result:electric_potential -->
 ### Electric potential
 

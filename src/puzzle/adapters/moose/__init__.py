@@ -62,6 +62,9 @@ class MooseAdapter(SolverAdapter):
             # a phase field (phasefield.py): Allen-Cahn's shrinking cylinder and a
             # Cahn-Hilliard droplet's Gibbs-Thomson potential, test_phase_field.py
             "phase_field": frozenset({"transient"}),
+            # a level set (levelset.py): a translated cylinder and Olsson's vortex
+            # reversed, tests/integration/test_level_set.py
+            "level_set": frozenset({"transient"}),
         },
         features=inputfile.FEATURES,
         amplitude_features=inputfile.AMPLITUDES,
@@ -141,12 +144,16 @@ class MooseAdapter(SolverAdapter):
 
     def write_input(self, project: Project, study: Study, mesh: Mesh, workdir: Path,
                     inputs=()) -> Path:  # fmt: skip
-        refuse_inputs(inputs, self.name, set())
         steps = study.solve_steps()
         if len(steps) != 1:
             raise InputError("MOOSE takes one solve step per run", code="unsupported")
+        # a flow study's velocity carrying a level set (levelset.py), else nothing yet
+        tracks = "level_set" in (set(steps[0].physics) or {
+            ph.type for ph in project.objects[study.component].physics})  # fmt: skip
+        refuse_inputs(inputs, self.name, {("load", "velocity")} if tracks else set())
+        velocity = next((i.field for i in inputs if i.field.name == "velocity"), None)
         return inputfile.write(project, study, mesh, workdir, steps[0], self.processes(),
-                               coupling=self.coupling)  # fmt: skip
+                               coupling=self.coupling, velocity=velocity)  # fmt: skip
 
     def command(self, input_file: Path) -> list[str]:
         return ["sh", input_file.name]

@@ -1436,6 +1436,7 @@ class Physics(BaseModel):
         "radiation_transport",
         "porous_flow",
         "phase_field",
+        "level_set",
     ]
     features: list[Feature] = Field(default_factory=list)
     settings: dict[str, Quantity | bool | int | float | str] = Field(

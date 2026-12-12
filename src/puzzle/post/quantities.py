@@ -86,6 +86,8 @@ SCALARS = {
     # Cahn-Hilliard's chemical potential (J/m³, the free energy's change per content)
     "phase": ("Phase (order parameter or concentration)", None),
     "chemical_potential": ("Chemical potential", None),
+    # ADR 0111: a level set's phi (0 outside the tracked phase, 1 inside, 1/2 on it)
+    "level_set": ("Level set (1 inside, 0 outside)", None),
     "electric_potential": ("Electric potential", None),
     # ADR 0056: on contacts' source (slave) faces only.
     "contact_pressure": ("Contact pressure", "pressure"),

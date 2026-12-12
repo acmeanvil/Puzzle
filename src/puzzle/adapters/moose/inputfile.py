@@ -39,7 +39,7 @@ from puzzle.adapters.common import (
     thermal_tables,
     time_settings,
 )
-from puzzle.adapters.moose import flow, fsi, multiapp, phasefield, porous
+from puzzle.adapters.moose import flow, fsi, levelset, multiapp, phasefield, porous
 from puzzle.mesh.med import safe_names, write_med
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Amplitude, Component, Material, Project, Study
@@ -52,7 +52,8 @@ ELECTRIC = frozenset({"electric_potential", "ground"})
 FLOW = flow.FEATURES  # Navier-Stokes (flow.py)
 POROUS = porous.FEATURES  # Darcy flow in a porous medium (porous.py)
 PHASE = phasefield.FEATURES  # a phase field (phasefield.py)
-FEATURES = SOLID | HEAT | ELECTRIC | FLOW | POROUS | PHASE
+LEVEL = levelset.FEATURES  # a level set (levelset.py)
+FEATURES = SOLID | HEAT | ELECTRIC | FLOW | POROUS | PHASE | LEVEL
 AMPLITUDES = frozenset({"force", "pressure"})  # in structural transients: test_dynamics.py
 # Physics MOOSE solves together, and the couplings joining each pair, one of which it needs
 # (ADR 0111 step 4)
@@ -69,7 +70,8 @@ OTHER_RUBBERS = {"mooney_rivlin": "CalculiX, Code_Aster and FEniCSx",
                  "yeoh": "CalculiX and FEniCSx (Code_Aster with C30 = 0)",
                  "ogden": "CalculiX", "arruda_boyce": "CalculiX and FEniCSx"}  # fmt: skip
 OWN = {"solid_mechanics": SOLID, "heat_transfer": HEAT, "electric_currents": ELECTRIC,
-       "fluid_flow": FLOW, "porous_flow": POROUS, "phase_field": PHASE}  # fmt: skip
+       "fluid_flow": FLOW, "porous_flow": POROUS, "phase_field": PHASE,
+       "level_set": LEVEL}  # fmt: skip
 SECOND = {"tet10", "hex20", "hex27", "wedge15", "pyramid13", "tri6", "quad8", "quad9"}
 SCHEMES = {"backward_euler": "implicit-euler", "bdf2": "bdf2", "crank_nicolson": "crank-nicolson"}
 STRESS = ("xx", "yy", "zz", "xy", "yz", "xz")
@@ -212,8 +214,9 @@ def _need(m: Material, p: dict[str, float], *keys: str) -> list[float]:
 
 
 def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, processes: int = 1,
-          coupling=None) -> Path:  # fmt: skip
-    """`coupling`: the study's `coupled.Side` in a coupled study (`multiapp.py`)."""
+          coupling=None, velocity=None) -> Path:  # fmt: skip
+    """`coupling`: the study's `coupled.Side` in a coupled study (`multiapp.py`);
+    `velocity`: a flow study's velocity transferred to a level set (`levelset.py`)."""
     comp = project.get(study.component, Component)
     if mesh.planar:
         raise InputError("2D models aren't written for MOOSE yet", code="unsupported")
@@ -235,6 +238,12 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                          code="unsupported")  # fmt: skip
     if "phase_field" in solved and solved != {"phase_field"}:
         raise InputError("MOOSE solves a phase field alone so far", code="unsupported")
+    if "level_set" in solved and solved != {"level_set"}:
+        raise InputError("MOOSE solves a level set alone, its velocity typed or a flow "
+                         "study's by a transfer, so far", code="unsupported")  # fmt: skip
+    if velocity is not None and solved != {"level_set"}:
+        raise InputError("MOOSE takes a transferred velocity into a level set alone",
+                         code="unsupported")  # fmt: skip
     poro = "porous_flow" in solved and len(solved) > 1
     if poro and (solved != {"porous_flow", "solid_mechanics"}
                  or POROELASTIC not in comp.couplings):  # fmt: skip
@@ -292,8 +301,11 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         CONTACTS, "MOOSE")  # fmt: skip
     if coupling is not None:
         multiapp.held(coupling, features)
+    # a level set's starting bodies are read by Puzzle (`levelset.initial`), not MOOSE:
+    # left out, they never overlap the material's block
     groups = list(dict.fromkeys([a.selection for a in comp.materials]
-                                + [f.selection for f in features]
+                                + [f.selection for f in features
+                                   if f.type != "initially_inside"]
                                 + [s for c in (*touching, *conducting)
                                    for s in (c.source, c.target)]
                                 + (coupling.selections() if coupling else [])))  # fmt: skip
@@ -369,6 +381,15 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
         # (`balanced`), or Newton's relative test sees only the first
         _executioner(inp["Executioner"], step, True, balanced=hilliard,
                      absolute=phasefield.floor(volume, time_settings(step)[0]), least=0.0,
+                     settings=_settings(study, step, []))  # fmt: skip
+        return _finish(inp, study, workdir, step, solved, processes, info=info)
+    if "level_set" in solved:
+        info = levelset.write(inp, workdir, project, comp, step,
+                              [f for f in features if f.type in LEVEL], names, mesh,
+                              _order(mesh), velocity=velocity)  # fmt: skip
+        volume = float(np.prod(np.ptp(mesh.coords, axis=0)))  # the floor's scale
+        _executioner(inp["Executioner"], step, False,
+                     absolute=levelset.floor(volume, time_settings(step)[0]), least=0.0,
                      settings=_settings(study, step, []))  # fmt: skip
         return _finish(inp, study, workdir, step, solved, processes, info=info)
     if "porous_flow" in solved:

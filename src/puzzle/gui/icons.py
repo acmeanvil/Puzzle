@@ -148,6 +148,8 @@ FEATURES = {
     "pore_pressure": "outlet", "fluid_flux": "inlet",
     # a phase field (ADR 0111): its starting state on bodies, a value held on faces
     "initial_phase": "equation", "phase_value": "fixed",
+    # a level set (ADR 0111): where its phase starts, a value held where it flows in
+    "initially_inside": "equation", "level_set_value": "inlet",
 }  # fmt: skip
 # Model tree sections (gui/tree.py SECTIONS) -> icon.
 SECTIONS = {

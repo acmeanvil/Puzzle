@@ -49,6 +49,8 @@ passes; until then the adapter refuses it.
   and OpenFOAM.
 - [Phase field](help:verification/phase-field): Allen–Cahn and Cahn–Hilliard against
   curvature-driven motion and the Gibbs–Thomson potential (MOOSE).
+- [Level set](help:verification/level-set): a translated disc, Olsson's vortex
+  reversed and dye pushed by a flow study's velocity (MOOSE).
 - [Frames and design codes](help:verification/frames-and-design): frame analysis,
   P-Delta, member checks, seismic design, and AISC, ADM and stainless examples.
 - [Meshing, convergence and studies](help:verification/meshing-and-studies): mesh

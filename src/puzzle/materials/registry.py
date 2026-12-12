@@ -250,6 +250,8 @@ ANALYSES = {  # (physics, step type) -> how the builder names the analysis
     ("porous_flow", "transient"): "Transient porous flow",
     # ADR 0111: its constants are the physics', so a phase field needs no property
     ("phase_field", "transient"): "Phase field",
+    # ADR 0111: a level set is carried by its velocity alone, so it needs no property
+    ("level_set", "transient"): "Level set",
 }
 
 

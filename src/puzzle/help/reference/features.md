@@ -667,6 +667,23 @@ Type `fluid_flux`, on a face selection. Written by MOOSE.
 | --- | --- | --- |
 | `q` | 0.0 | m/s |
 
+<!-- key: physics:level_set -->
+## Level set
+
+<!-- key: feature:initially_inside, feature:level_set:initially_inside -->
+### Initially inside
+
+Type `initially_inside`, on a body selection. Written by MOOSE.
+
+<!-- key: feature:level_set_value, feature:level_set:level_set_value -->
+### Fixed level set
+
+Type `level_set_value`, on a face selection. Written by MOOSE.
+
+| Value | Default | Unit |
+| --- | --- | --- |
+| `phi` | 1.0 | dimensionless |
+
 <!-- key: physics:phase_field -->
 ## Phase field
 

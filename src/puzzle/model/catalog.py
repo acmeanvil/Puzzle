@@ -399,15 +399,26 @@ CATALOG: dict[str, list[FeatureSpec]] = {
         FeatureSpec("pore_pressure", "Pore pressure", values={"p": (0.0, "Pa")}),
         FeatureSpec("fluid_flux", "Fluid flux into the body", values={"q": (0.0, "m/s")}),
     ],
+    # ADR 0111: a level set (MOOSE's level_set module): an interface carried by a
+    # velocity, the phase it tracks drawn as the bodies it starts in; phi held on a face
+    # where that phase flows in (1) or the other (0).
+    "level_set": [
+        FeatureSpec("initially_inside", "Initially inside", entity="body"),
+        FeatureSpec("level_set_value", "Fixed level set", values={"phi": (1.0, "dimensionless")}),
+    ],
     # ADR 0111: a phase field (MOOSE's phase_field module): an order parameter (Allen-Cahn)
     # or a concentration (Cahn-Hilliard) between 0 and 1, its starting value per body
     # (with a random spread `noise` about it) and held on faces; a face left alone passes
     # nothing (zero gradient, no flux).
     "phase_field": [
-        FeatureSpec("initial_phase", "Initial phase", entity="body",
-                    values={"phi": (0.0, "dimensionless"), "noise": (0.0, "dimensionless")}),
+        FeatureSpec(
+            "initial_phase",
+            "Initial phase",
+            entity="body",
+            values={"phi": (0.0, "dimensionless"), "noise": (0.0, "dimensionless")},
+        ),
         FeatureSpec("phase_value", "Fixed phase", values={"phi": (0.0, "dimensionless")}),
-    ],  # fmt: skip
+    ],
 }
 # What a new physics of a type starts with, so its settings show in Properties: porous
 # flow's fluid (water at 20 °C) and the pore pressure it starts from (ADR 0111).
@@ -428,6 +439,15 @@ PHYSICS_DEFAULTS = {
         "interface_energy": (1.0, "J/m^2"),
         "interface_mobility": (1e-12, "m^4/(J*s)"),
         "diffusivity": (1e-12, "m^2/s"),
+    },
+    # ADR 0111: a level set's velocity, typed as expressions of x, y, z (m) and t (s) in
+    # m/s (plain text; "0" each when a flow study's velocity is transferred instead), and
+    # the interface's thickness (0: the mesh's mean edge length)
+    "level_set": {
+        "velocity_x": ("0", None),
+        "velocity_y": ("0", None),
+        "velocity_z": ("0", None),
+        "interface_thickness": (0.0, "m"),
     },
 }
 
@@ -489,6 +509,9 @@ OUTPUTS = {
     # ADR 0111: the phase at the nodes, Cahn-Hilliard's chemical potential, and the
     # whole model's free energy and phase content (the integral of the phase)
     "phase_field": ["phase", "chemical_potential", "free_energy", "phase_content"],
+    # ADR 0111: phi at the nodes; the volume it encloses (phi > 1/2), its centroid and
+    # the content (the integral of phi)
+    "level_set": ["level_set", "level_set_volume", "level_set_centroid", "level_set_content"],
     # ADR 0112: each field with its relative error (`<name>_rel_error`); k_eff global;
     # step 4: tritium where it is made, per element and body, and the breeding ratio;
     # damage (dpa) and helium and hydrogen per atom, per element and body average
