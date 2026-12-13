@@ -146,6 +146,33 @@ without changing the user's, that its built-in tools can be turned off, and that
 output can be read as it streams. Until then it is listed under Settings > Agent as not
 available, with the reason.
 
+Measured on `agy` 1.5.30 (Windows, 2026-12-13), ahead of its published docs, which
+lack `--settings`:
+
+- **Print mode and stream:** `-p --output-format stream-json` answers; events are
+  `init` (the tools, the permission mode), `step_update` (user input, agent text as
+  `text_delta`, tool steps with `tool_info` name, parameters, output or error, usage)
+  and one `result` (status, response, usage). A question answered through Puzzle's
+  `outline` took 13 s.
+- **Puzzle's server for one run:** a file `.agents/mcp_config.json` in the run's own
+  folder (the workspace) names `puzzle mcp`; the user's global file is untouched. MCP
+  calls go through agy's `call_mcp_tool` (ServerName, ToolName, Arguments).
+- **Permissions for one run:** `--settings FILE` with `permissions.deny`
+  `read_file(*)`, `write_file(*)`, `command(*)`, `read_url(*)`, `execute_url(*)` and
+  `allow` `mcp(puzzle/*)`: Puzzle's tools ran without a prompt; writing a file, a shell
+  command, listing the folder and reading a file outside it were each refused ("Matches
+  user-configured deny rule"; no file made).
+- **Not held:** the built-in tools stay in `init`'s list (agy has no way to remove
+  them), and `search_web` succeeded, since no permission rule names it. Other tools
+  outside the rules' kinds (image generation, messages, schedules) are untested.
+
+So agy can't meet decision 3 as written. It is held instead by three layers: the deny
+rules above; the run's own empty folder; and Puzzle reading the stream, where any tool
+step other than `call_mcp_tool` on the servers named (and agy's `finish`) stops the turn
+and marks it untrusted (text from outside reached the model: the rest is proposals, as
+UXA-11), before its result is used. Whether that is enough to offer it is the
+maintainer's call; Claude Code, which removes its tools, stays the first built.
+
 ## Consequences
 
 - A user with a Claude subscription or a Google account drives Puzzle without an API
