@@ -99,7 +99,7 @@ Items 1 to 4 of the order of work.
   - `loss_density`, ½|J|²/σ per element (a winding's ½|J|²/(σ fill));
   - `joule_loss`: the total and each body;
   - `magnetic_energy`: ¼ ∫ B·H*;
-  - `coil_resistance` and `coil_inductance`: each coil's voltage over its current. That is the massive conductor's start-face potential, or the winding's DC resistance plus jω times its flux linkage ∫ A·J / I.
+  - `coil_resistance` and `coil_inductance`: each coil's voltage over its current. That is the massive conductor's start-face potential, or the winding's DC resistance plus jω times its flux linkage ∫ A·J / I. Amended 2026-12-13: at DC a winding with terminals that is the only coil carrying current takes L = 2W/I² instead. Its linkage holds a gauge term over its terminals, and Elmer's tree-gauged direct solve made it move with the mesh: +0.19 %, −0.06 % and −0.54 % at three sizes, −2.04 % meshed on ARM. The energy read −0.49 % on all of them, as FEniCSx's linkage does.
 - **Skin depth** (`puzzle/magnetics.py`):
   - A warning when a conductor's recipe size is coarser than δ/2 at the study's highest frequency. It appears in Problems, the outline, the Advisor's Skin depth step and MCP `magnetic_check`.
   - At a solve's start, warnings for the elements meshed and for an air region under 2.5 coil sizes.

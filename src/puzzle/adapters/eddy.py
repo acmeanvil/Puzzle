@@ -15,7 +15,8 @@ Results are the same on both solvers, computed here from element values:
 - `lorentz_force_density` (N/m³ per element, time-averaged: ½ Re(J × B*));
 - `coil_resistance` (Ω) and `coil_inductance` (H), one component per coil, from each
   coil's voltage over its current: a massive conductor's terminal potential, a
-  winding's DC resistance plus jω times its flux linkage ∫ A·J / I.
+  winding's DC resistance plus jω times its flux linkage ∫ A·J / I; at DC a lone open
+  winding's 2W/I², which no gauge of A moves.
 Every value is a peak phasor; time averages carry the ½.
 """
 
@@ -221,6 +222,13 @@ def globals_(
     if meta.get("times"):  # a transient: instantaneous values, no impedance
         return density, out
     resistance, inductance = [], []
+    # ∫ A·J holds a gauge term ∮ φ J·n over a winding's terminal faces: Elmer's direct
+    # static solve gauges A by a tree of the mesh's edges, and the linkage of a stranded
+    # bar moved with the mesh (+0.19 %, -0.06 %, -0.54 % at three sizes, -2.04 % meshed
+    # on ARM) while 2W/I² stayed at -0.49 %. So a lone open winding at DC takes the
+    # energy; closed windings' J has no boundary flux, and several sources share W.
+    driven = [c for c in meta["coils"] if c.phasor != 0]
+    lone = driven[0] if len(driven) == 1 and not driven[0].closed else None
     for c in meta["coils"]:
         current = c.phasor
         if current == 0:  # an open secondary: no V / I to take (ADR 0090 EDDY-2)
@@ -240,8 +248,12 @@ def globals_(
         resistance.append(z.real)
         if omega:
             inductance.append(z.imag / omega)
+        elif c.kind != "stranded":
+            inductance.append(math.nan)
+        elif c is lone:  # static, the only source: L = 2W / I²
+            inductance.append(2 * energy / abs(current) ** 2)
         else:  # static: L = Ψ / I for a winding
-            inductance.append((linkage / current).real if c.kind == "stranded" else math.nan)
+            inductance.append((linkage / current).real)
     coils_ = [c.body for c in meta["coils"]]
     out["coil_resistance"] = Field(
         "coil_resistance", "global", coils_, np.array([0]), np.array([resistance])

@@ -288,7 +288,9 @@ def test_a_winding_keeps_its_current_uniform(tmp_path, solver, hz):
     ind = _global(step, "coil_inductance", "Wire1/Body")
     print(f"{hz:g} Hz: R {r / r_exact - 1:+.2%}, L {ind / l_exact - 1:+.2%}")
     assert r == pytest.approx(r_exact, rel=0.02)  # the meshed section is a little smaller
-    assert ind == pytest.approx(l_exact, rel=0.02)
+    # Measured -0.46 to -0.49 % on both at sizes 0.24-0.26; Elmer's DC linkage had moved
+    # with its tree gauge (-2.04 % meshed on ARM), so a lone winding at DC reads 2W/I².
+    assert ind == pytest.approx(l_exact, rel=0.01)
     name = "current_density_amplitude" if hz else "current_density"
     j = np.abs(step.fields[name].values[:, 2])
     inside = j > 0

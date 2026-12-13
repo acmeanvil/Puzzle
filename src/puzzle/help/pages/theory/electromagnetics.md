@@ -110,7 +110,13 @@ its flux linkage:
 $$U = R_{dc} I + j \omega \frac{1}{I} \int \mathbf{A} \cdot \mathbf{J} \, dV$$
 
 with $R_{dc} = \int |\mathbf{J}|^2 dV / (\sigma f |I|^2)$. At $\omega = 0$ a winding's
-inductance is its flux linkage over its current.
+inductance is its flux linkage over its current, except a winding with terminals that is
+the only coil carrying current: it takes $L = 2W/|I|^2$ from the stored energy. The
+linkage of a winding whose current leaves through the model's boundary changes with the
+gauge of $\mathbf{A}$, by $\oint \phi \, \mathbf{J} \cdot \mathbf{n} \, dS$ over its
+terminals, and Elmer's static solve gauges $\mathbf{A}$ by a tree of the mesh's edges: a
+stranded bar read anywhere from +0.19 % to −2.04 % as the mesh changed, while
+$2W/|I|^2$ stayed at −0.49 %, as FEniCSx's linkage.
 
 ## 2D models
 
