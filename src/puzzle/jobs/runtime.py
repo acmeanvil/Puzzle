@@ -28,17 +28,18 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-# Images built from containers/<solver>/Dockerfile. MOOSE, Palace, OpenMC, Cardinal and
-# Code_Saturne are published on ghcr.io (ADR 0114 decision 7, 2026-12-13) and pinned by
-# digest after their tag: Docker and Podman resolve such a reference by the digest
-# (Code_Saturne's an index of Intel and ARM Linux, the machine's own pulled). The others
-# aren't yet:
+# Images built from containers/<solver>/Dockerfile. MOOSE, Palace, OpenMC, Cardinal,
+# Code_Saturne and Elmer are published on ghcr.io (ADR 0114 decision 7, 2026-12-13) and
+# pinned by digest after their tag: Docker and Podman resolve such a reference by the
+# digest (Code_Saturne's and Elmer's an index of Intel and ARM Linux, the machine's own
+# pulled). The others aren't yet:
 # `.github/workflows/images.yml` pushes one and prints the digest to pin.
 DEFAULT_IMAGES = {
     "calculix": "ghcr.io/acmeanvil/puzzle-calculix:2.23",
-    "elmer": "ghcr.io/acmeanvil/puzzle-elmer:26.2",
-    "code_aster": "ghcr.io/acmeanvil/puzzle-code-aster:18.1",
     # linux/amd64 and linux/arm64 under one tag, each tested before it was pushed
+    "elmer": "ghcr.io/acmeanvil/puzzle-elmer:26.2@sha256:"
+    "9556da6e78a93cf871fd1902abc0b98d4e2e8b750135871127a92f8f71db7d85",
+    "code_aster": "ghcr.io/acmeanvil/puzzle-code-aster:18.1",
     "code_saturne": "ghcr.io/acmeanvil/puzzle-code-saturne:9.2@sha256:"
     "ef85247a27b74a80f134a89eb1a5884fcea60413a6e5811ff5fdddc1cc794275",
     "openfoam": "ghcr.io/acmeanvil/puzzle-openfoam:2412",
@@ -102,7 +103,7 @@ CONTAINER_FIRST = {
 # takes the container even before the image is pulled (ADR 0085). Without one, a native
 # run (OpenCourant fetches its release then, `adapters.opencourant.native`).
 PUBLISHED_IMAGES = frozenset(
-    {"opencourant", "moose", "palace", "openmc", "cardinal", "code_saturne"}
+    {"opencourant", "moose", "palace", "openmc", "cardinal", "code_saturne", "elmer"}
 )
 
 # The executable that proves a solver is installed natively.

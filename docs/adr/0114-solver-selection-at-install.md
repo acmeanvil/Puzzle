@@ -257,7 +257,11 @@ them rather than building and `solvers.yml` pulls them too. GitHub makes a new p
 private and its API can't change that: each is made public on its settings page.
 `.github/workflows/images.yml` builds and pushes the others (Elmer, Code_Saturne,
 OpenFOAM, Code_Aster, FEniCSx, CalculiX) when asked; Cardinal's build is past GitHub's six
-hours, so it is pushed from the maintainer's machine.
+hours, so it is pushed from the maintainer's machine. Code_Saturne's and Elmer's are published for
+Intel and ARM Linux under one tag, each tested on its own architecture before it was pushed.
+Elmer's ARM build had read a winding's DC inductance −2.04 %. The cause was the flux linkage
+moving with Elmer's tree gauge on ARM's mesh, not the build. A lone open winding now takes
+2W/I² (ADR 0047, amended), and both builds passed.
 
 ## Decided (2026-12-12, maintainer)
 

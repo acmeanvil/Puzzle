@@ -22,22 +22,22 @@ def _checkout(tmp_path, *solvers):
 
 def test_the_repository_builds_the_unpublished_and_pulls_the_published():
     found = si.buildable()
-    assert {"elmer", "openfoam"} <= set(found)
-    for solver in ("opencourant", "moose", "palace", "openmc", "cardinal", "code_saturne"):
+    assert {"openfoam", "code_aster"} <= set(found)
+    for solver in ("opencourant", "moose", "palace", "openmc", "cardinal", "code_saturne", "elmer"):
         assert solver not in found  # published: pulled, pinned by digest (ADR 0114)
         assert si.folder(solver) is None and "@sha256:" in DEFAULT_IMAGES[solver]
 
 
 def test_a_missing_solver_says_how_to_get_it(tmp_path, monkeypatch):
-    monkeypatch.delenv("PUZZLE_ELMER_IMAGE", raising=False)
+    monkeypatch.delenv("PUZZLE_CODE_ASTER_IMAGE", raising=False)
     monkeypatch.delenv("PUZZLE_OPENFOAM_IMAGE", raising=False)
-    here = _checkout(tmp_path / "src", "elmer")
-    assert "puzzle solvers --image elmer" in si.hint("elmer", here)
+    here = _checkout(tmp_path / "src", "code_aster")
+    assert "puzzle solvers --image code_aster" in si.hint("code_aster", here)
     installed = tmp_path / "app"  # no containers/ in an installed app
     said = si.hint("openfoam", installed)
     assert DEFAULT_IMAGES["openfoam"] in said and "isn't published yet" in said
     assert "containers/openfoam" in said
-    for solver in ("opencourant", "moose", "palace", "code_saturne", "pynite"):
+    for solver in ("opencourant", "moose", "palace", "code_saturne", "elmer", "pynite"):
         assert si.hint(solver, installed) == ""
 
 
@@ -74,10 +74,10 @@ def test_a_build_tags_the_image_solves_look_for(tmp_path, monkeypatch):
 
 
 def test_no_engine_or_no_recipe_is_said(tmp_path, monkeypatch):
-    here = _checkout(tmp_path, "elmer")
+    here = _checkout(tmp_path, "code_aster")
     monkeypatch.setattr(si, "engine", lambda: None)
     with pytest.raises(si.ImageError, match="start Docker or Podman"):
-        si.build("elmer", root=here)
+        si.build("code_aster", root=here)
     with pytest.raises(si.ImageError, match="no recipe"):
         si.build("openfoam", root=here)
     with pytest.raises(si.ImageError, match="pulled, not built"):
@@ -107,8 +107,8 @@ def test_the_solvers_page_builds_an_image(monkeypatch):
     from puzzle import solver_builds as sb
     from puzzle.gui import solvers_panel
 
-    rows = [sb.SolverRow("elmer", "Elmer", "missing", "'ElmerSolver' not found",
-                         si.hint("elmer"))]  # fmt: skip
+    rows = [sb.SolverRow("code_aster", "Code_Aster", "missing", "'run_aster' not found",
+                         si.hint("code_aster"))]  # fmt: skip
     monkeypatch.setattr(sb, "solvers", lambda: rows)
     monkeypatch.setattr(sb, "status", lambda: sb.Status("ready", ""))
     monkeypatch.setitem(solvers_panel._STATE, "rows", rows)
@@ -120,12 +120,12 @@ def test_the_solvers_page_builds_an_image(monkeypatch):
     panel = solvers_panel.SolversPanel()
     panel._show()
     text = panel.list.itemAt(0, panel.list.ItemRole.FieldRole).widget().text()
-    assert "Not available" in text and "--image elmer" in text
-    assert panel._build_image("elmer")
+    assert "Not available" in text and "--image code_aster" in text
+    assert panel._build_image("code_aster")
     deadline = time.time() + 5
     while solvers_panel._STATE["image"] and time.time() < deadline:
         app.processEvents()
-    assert built == ["elmer"] and solvers_panel._STATE["line"] == "built it"
+    assert built == ["code_aster"] and solvers_panel._STATE["line"] == "built it"
     panel._show()
     assert panel.line.text() == "built it" and panel.image.isEnabled()
     panel.deleteLater()
