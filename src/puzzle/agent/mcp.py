@@ -3420,6 +3420,35 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
     from puzzle.agent import toolsets
 
     @tool(
+        description="Each named tool's description and its arguments as a JSON schema: "
+        "for a client that lists tools by name only (Antigravity), before calling one "
+        "you haven't used."
+    )
+    def tool_info(names: list[str]) -> dict[str, Any]:
+        known = server._tool_manager._tools
+        out: dict[str, Any] = {}
+        for name in names:
+            t = known.get(name)
+            out[name] = ({"description": t.description, "arguments": t.parameters}
+                         if t is not None else {"error": "no such tool"})  # fmt: skip
+        return out
+
+    server.pages = {}  # paged results by id (engine_hooks' `page`), this server's life
+
+    @tool(
+        description="The next page of a long result that came back in pages: its `key` "
+        "and the page number (from 2)."
+    )
+    def result_page(key: str, page: int) -> str:
+        pages = server.pages.get(key)
+        if pages is None:
+            raise ToolError(json.dumps({"code": "not_found", "message": f"no result '{key}'"}))
+        if not 1 <= page <= len(pages):
+            raise ToolError(json.dumps({"code": "invalid",
+                                        "message": f"pages run 1 to {len(pages)}"}))  # fmt: skip
+        return _paged(pages, page, key)
+
+    @tool(
         description="Load a group of tools by area (the built-in agent starts with a "
         "core set; reading a skill loads its tools too). Groups:\n" + toolsets.catalogue()
     )
@@ -3490,7 +3519,7 @@ def _skill_prompts(server: MCPServer) -> None:
 
 
 def serve(root: Path, client: str = "mcp-client", *, engine: bool = False,
-          model: str = "", images: bool = False) -> None:  # fmt: skip
+          model: str = "", images: bool = False, page: int = 0) -> None:  # fmt: skip
     """Serve over stdio. `engine` (ADR 0115): for a CLI Puzzle started as the agent's
     engine: the turn's id from `PUZZLE_AGENT_TURN` (its changes undone as one), text
     from outside Puzzle making the rest of the turn proposals, and `render` only with
@@ -3503,14 +3532,20 @@ def serve(root: Path, client: str = "mcp-client", *, engine: bool = False,
         )
     server = build_server(root, client, model=model, engine=engine)
     if engine:
-        engine_hooks(server, os.environ.get("PUZZLE_AGENT_TURN", ""), images=images)
+        engine_hooks(server, os.environ.get("PUZZLE_AGENT_TURN", ""), images=images,
+                     page=page)  # fmt: skip
     server.run("stdio")
 
 
-def engine_hooks(server: MCPServer, turn_id: str, *, images: bool) -> None:
+def engine_hooks(server: MCPServer, turn_id: str, *, images: bool, page: int = 0) -> None:
     """A CLI engine's server (ADR 0115): its turn begun, `render` dropped unless
     pictures may go, and each tool returning text from outside Puzzle marking the turn
-    untrusted (UXA-11), as `Agent._call` does for the built-in agent."""
+    untrusted (UXA-11), as `Agent._call` does for the built-in agent.
+
+    `page` (characters): every result as text, one longer than that in pages read with
+    `result_page`. Antigravity files a long result away for its model to read with its
+    own file tool, which is refused there (decision 8); a page comes back inline (it
+    inlined 3,614 characters and filed 14,121, measured on agy 1.5.30)."""
     from puzzle.agent import evidence
     from puzzle.agent.toolsets import UNTRUSTED
 
@@ -3521,6 +3556,60 @@ def engine_hooks(server: MCPServer, turn_id: str, *, images: bool) -> None:
     for name in UNTRUSTED & set(tools):
         t = tools[name]
         t.fn = _marking(t.fn, name, server.read_untrusted, evidence.wrap_untrusted)
+    if page > 0:
+        for name, t in tools.items():
+            if name == "result_page":
+                continue
+            # text, not structured content: a page isn't the tool's declared shape
+            t.fn_metadata = t.fn_metadata.model_copy(
+                update={"output_schema": None, "output_model": None}
+            )
+            t.fn = _paging(t.fn, page, server.pages)
+
+
+def _paging(fn, size: int, pages: dict[str, list[str]]):
+    """`fn` whose result comes back as text, in pages of `size` characters."""
+    import inspect
+    import uuid
+
+    def text_of(result):
+        if isinstance(result, str):
+            return result
+        if isinstance(result, (dict, list, int, float, bool)) or result is None:
+            return json.dumps(result, indent=1, default=str)
+        return None  # a picture: as it is
+
+    def split(text: str) -> str:
+        if len(text) <= size:
+            return text
+        key = uuid.uuid4().hex[:8]
+        pages[key] = [text[i : i + size] for i in range(0, len(text), size)]
+        return _paged(pages[key], 1, key)
+
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def waiting(*args, **kwargs):
+            result = await fn(*args, **kwargs)
+            text = text_of(result)
+            return result if text is None else split(text)
+
+        return waiting
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        result = fn(*args, **kwargs)
+        text = text_of(result)
+        return result if text is None else split(text)
+
+    return wrapper
+
+
+def _paged(pages: list[str], n: int, key: str) -> str:
+    more = (f'\n\n[page {n} of {len(pages)}: call result_page with key "{key}" and page '
+            f"{n + 1} for the rest]" if n < len(pages) else
+            f"\n\n[page {n} of {len(pages)}, the last]")  # fmt: skip
+    return pages[n - 1] + more
 
 
 def _marking(fn, name: str, mark, wrap):

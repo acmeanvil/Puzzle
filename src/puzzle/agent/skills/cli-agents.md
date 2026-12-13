@@ -1,6 +1,6 @@
 ---
 name: cli-agents
-description: driving Puzzle from Claude Code (or later Antigravity) as the agent's engine instead of an API provider, headless or for another program, and what each CLI error means
+description: driving Puzzle from Claude Code or Antigravity as the agent's engine instead of an API provider, headless or for another program, and what each CLI error means
 adr: 0115
 ---
 Read this when the user asks to use Claude Code (their Claude subscription) instead of
@@ -40,8 +40,18 @@ program = ""            # its path, when `claude` isn't on PATH
 send_files = false      # pictures and PDFs may go to it, and `render` is offered
 ```
 
-Antigravity (`agy`) is listed but not offered yet: its built-in tools can't be removed
-(ADR 0115 decision 8).
+Antigravity (`agy`, 1.5.30 or newer; `agent = "antigravity"`, found on PATH or in
+`%LOCALAPPDATA%\agy\bin`) is offered too, held differently (ADR 0115 decision 8): its
+own tools can't be taken away, so they stay listed, denied by rules for that run (reads,
+writes, commands, URLs), and a turn that reaches for one of them is stopped as the step
+starts. A read the rules refuse comes back refused and the turn goes on. A stopped turn
+forgets the CLI's conversation, so the next message starts afresh. It takes no pictures
+or PDFs. Through it:
+
+- call `tool_info` with a tool's name to see its arguments before a first call (agy
+  keeps its own copy of the schemas in a file it can't read);
+- a long result comes back in pages: the page ends `[page 1 of N: call result_page with
+  key "k" and page 2 for the rest]`; call `result_page(key, page)` until the last.
 
 ## In a terminal
 
@@ -71,9 +81,9 @@ tools.
 | code | meaning | what to do |
 | --- | --- | --- |
 | cli_missing | the CLI isn't installed or couldn't start | install it, or set `program` |
-| cli_unavailable | that CLI isn't offered yet | use Claude Code |
-| cli_signin | the CLI isn't signed in | sign in in a terminal: `claude` |
-| cli_tools | it had or called a tool that isn't Puzzle's | nothing ran; ask again; report it if it repeats after a CLI update |
+| cli_unavailable | that CLI isn't offered | choose another |
+| cli_signin | the CLI isn't signed in | sign in in a terminal: `claude` or `agy` |
+| cli_tools | it had or called a tool that isn't Puzzle's | Claude Code: nothing ran. Antigravity: a web search may have run, its result unused. Ask again; report it if it repeats after a CLI update |
 | cli_server | Puzzle's server didn't start for it | check `puzzle mcp PROJECT` runs; the project's MCP access must not be off |
 | cli_error | the CLI reported an error (an unknown model, an API error) | read its words; choose another model |
 

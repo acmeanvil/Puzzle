@@ -590,6 +590,13 @@ Integral and mean of a nodal field over a body or face selection.
 
 Arguments: `component`, `field`, `selection`, `step`, `study`.
 
+<!-- key: mcp:result_page -->
+### result_page
+
+The next page of a long result that came back in pages: its `key` and the page number (from 2).
+
+Arguments: `key`, `page`.
+
 <!-- key: mcp:result_stats -->
 ### result_stats
 
@@ -766,6 +773,13 @@ Threaded contacts' results in a study's latest run (ADR 0076): per thread contac
 
 Arguments: `contact`, `step`, `study`.
 
+<!-- key: mcp:tool_info -->
+### tool_info
+
+Each named tool's description and its arguments as a JSON schema: for a client that lists tools by name only (Antigravity), before calling one you haven't used.
+
+Arguments: `names`.
+
 <!-- key: mcp:tools_load -->
 ### tools_load
 
@@ -783,7 +797,7 @@ Load a group of tools by area (the built-in agent starts with a core set; readin
 - operators: operators, recipes and the schematic: values, adding, wiring, exports
 - optimisation: design of experiments and optimisers
 - solvers: solvers here, their settings, solver shoot-outs, remote hosts, the job runner, nuclear data libraries
-- project: versions, archives, the skills list
+- project: versions, archives, the skills list, tools described
 
 Arguments: `group`.
 

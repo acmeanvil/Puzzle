@@ -437,7 +437,7 @@ materials removed from your library (one undo).
 
 serve the project to AI agents over MCP (stdio).
 
-`puzzle mcp [-h] [--name NAME] [--engine] [--images] [--model MODEL] project`
+`puzzle mcp [-h] [--name NAME] [--engine] [--images] [--model MODEL] [--page N] project`
 
 | Argument | What |
 | --- | --- |
@@ -446,6 +446,7 @@ serve the project to AI agents over MCP (stdio).
 | `--engine` | for a CLI Puzzle starts as the agent's engine (ADR 0115): the turn from PUZZLE_AGENT_TURN; outside text makes the rest proposals |
 | `--images` | --engine: offer the render tool |
 | `--model` | --engine: the model, for the history |
+| `--page` | --engine: results as text, longer than N characters in pages |
 
 <!-- key: cli:measure -->
 ### puzzle measure

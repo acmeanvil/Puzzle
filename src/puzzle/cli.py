@@ -457,6 +457,13 @@ def _parser() -> argparse.ArgumentParser:
                         "proposals")  # fmt: skip
     p.add_argument("--images", action="store_true", help="--engine: offer the render tool")
     p.add_argument("--model", default="", help="--engine: the model, for the history")
+    p.add_argument(
+        "--page",
+        type=int,
+        default=0,
+        metavar="N",
+        help="--engine: results as text, longer than N characters in pages",
+    )
     p.set_defaults(handler=_mcp)
 
     p = sub.add_parser("ask", help="ask the agent (provider or CLI from agent.toml)")
@@ -1398,7 +1405,7 @@ def _mcp(args) -> int:
 
     _load(args.project)
     serve(args.project, client=args.name, engine=args.engine, model=args.model,
-          images=args.images)  # fmt: skip
+          images=args.images, page=args.page)  # fmt: skip
     return 0
 
 

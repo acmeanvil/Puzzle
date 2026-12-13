@@ -34,7 +34,7 @@ from puzzle.errors import PuzzleError
 SERVER = "puzzle"  # the MCP server's name: the CLI's tools are mcp__puzzle__*
 
 
-def _prompt(label: str) -> str:
+def _prompt(label: str, removes_tools: bool = True) -> str:
     from puzzle.agent import evidence
 
     return (
@@ -47,7 +47,19 @@ def _prompt(label: str) -> str:
         "(`skills_list`, then `skill_read`). Write equations in TeX between $...$. A user "
         "message may start with <context>: what the user has selected and is looking at."
         + evidence.UNTRUSTED_NOTE
+        + ("" if removes_tools else _NO_FILES)
     )
+
+
+# For a CLI whose own tools stay listed (Antigravity): they are refused, and reading its
+# copies of the tools' schemas was its habit (measured on agy 1.5.30).
+_NO_FILES = (
+    " You have no file, shell, browser or web access here: those tools are refused and a "
+    "turn that reaches for one is stopped. To learn a puzzle tool's arguments, call the "
+    "puzzle tool `tool_info` with its name; never read files. A long tool result comes "
+    "back in pages: its end says how to get the next with `result_page`; don't look for "
+    "it in a file."
+)
 
 
 def chat_folder(root: Path, chat_id: str) -> Path:
@@ -64,6 +76,8 @@ def server(root: Path, cli: str, *, model: str = "", images: bool = False) -> Se
                "--name", cli, "--engine"]  # fmt: skip
     if images:
         command.append("--images")
+    if cli_agents.CLIS[cli].page:
+        command += ["--page", str(cli_agents.CLIS[cli].page)]
     if model:
         command += ["--model", model]
     env = {k: v for k, v in os.environ.items() if k.startswith("PUZZLE_")}
@@ -143,16 +157,20 @@ class CliEngine:
         record: dict[str, Any] = {"id": self.turn_id, "touched": [], "proposals": []}
         chat.turns.append(record)
         emit = _as_built_in(on_event or (lambda e: None), record)
-        sent = [a for a in attachments if self.images or a.kind == "text"]
+        takes = self.images and cli_agents.CLIS[self.cli].files
+        sent = [a for a in attachments if takes or a.kind == "text"]
         held = [a.name for a in attachments if a not in sent]
         if held:
-            emit(cli_agents.Event("note", f"Not sent to {self.label} (files stay on this "
-                                          f"computer unless send_files is on): "
+            why = ("files stay on this computer unless send_files is on" if self.images is False
+                   or cli_agents.CLIS[self.cli].files else f"{self.label} takes no pictures "
+                   "or PDFs in a message")  # fmt: skip
+            emit(cli_agents.Event("note", f"Not sent to {self.label} ({why}): "
                                           f"{', '.join(held)}"))  # fmt: skip
         agent = CliAgent(self.cli, [server(self.root, self.cli, model=self.model,
                                            images=self.images)],
                          chat_folder(self.root, chat.id), program=self.program,
-                         model=self.model, system=_prompt(self.label),
+                         model=self.model,
+                         system=_prompt(self.label, cli_agents.CLIS[self.cli].removes_tools),
                          session=chat.session)  # fmt: skip
         message = f"{context}\n\n{text}" if context else text
         chat.messages.append({"role": "user", "content": text, "turn": self.turn_id,
@@ -169,6 +187,12 @@ class CliEngine:
         finally:
             self.busy = False
             chat.session = agent.session or chat.session
+            if agent.reached:  # it reached outside Puzzle: what it read isn't carried on
+                chat.session = ""
+                emit(cli_agents.Event("note", f"{self.label} reached for {agent.reached}, "
+                                              "which isn't Puzzle's, so its turn was "
+                                              "stopped; the next message starts its "
+                                              "conversation afresh."))  # fmt: skip
             if self.keep:
                 self.save(chat)
         chat.messages.append({"role": "assistant", "text": reply})

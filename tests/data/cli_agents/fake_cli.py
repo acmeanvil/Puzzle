@@ -15,6 +15,12 @@ record = {
 if "--mcp-config" in sys.argv:
     with open(sys.argv[sys.argv.index("--mcp-config") + 1], encoding="utf-8") as f:
         record["mcp"] = json.load(f)
+if os.path.exists(os.path.join(".agents", "mcp_config.json")):  # Antigravity's workspace
+    with open(os.path.join(".agents", "mcp_config.json"), encoding="utf-8") as f:
+        record["mcp"] = json.load(f)
+if "--settings" in sys.argv and os.path.isfile(sys.argv[sys.argv.index("--settings") + 1]):
+    with open(sys.argv[sys.argv.index("--settings") + 1], encoding="utf-8") as f:
+        record["settings"] = json.load(f)
 with open(os.environ["FAKE_RECORD"], "w", encoding="utf-8") as f:
     json.dump(record, f)
 pause = float(os.environ.get("FAKE_PAUSE", "0"))

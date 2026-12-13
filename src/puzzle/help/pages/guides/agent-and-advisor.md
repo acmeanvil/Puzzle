@@ -115,7 +115,7 @@ budget". Agents can never change the autonomy themselves.
    Studio). Pick a local model… measures the ones you have and recommends the smallest
    that passes.
 
-## Claude Code as the agent
+## Claude Code or Antigravity as the agent
 
 With a Claude subscription and no API key, Claude Code can be the agent's engine
 instead of a provider: it runs its own loop and calls Puzzle's tools, and nothing else.
@@ -140,7 +140,21 @@ as one.
 5. For your own Claude Code sessions, `puzzle agent connect claude-code PROJECT` prints
    the command that adds Puzzle to it; Puzzle doesn't change Claude Code's settings.
 
-Google's Antigravity CLI is not offered yet: its own tools can't be turned off.
+### Antigravity as the agent
+
+Google's Antigravity CLI (`agy` 1.5.30 or newer) is offered beside Claude Code, under
+the same **Coding-agent CLIs** heading and as `--engine antigravity`. Its own tools
+can't be turned off, so Puzzle holds it three ways: rules for that run refuse its file,
+command and web-page tools; it runs in an empty folder of its own; and a turn that
+reaches for any tool that isn't Puzzle's is stopped as that step starts. A file read the
+rules refuse comes back refused and the turn goes on. When a turn is stopped, the
+conversation with Antigravity is forgotten, so the next message starts it afresh: a
+web search it started may have run, and nothing it found is carried on.
+
+Install it, sign in once in a terminal (`agy`), and choose it from the model button.
+Puzzle finds it on PATH or in `%LOCALAPPDATA%\agy\bin` on Windows. It takes no pictures
+or PDFs. Long tool results reach it in pages it reads one after another, so a large
+outline takes a few more calls than through Claude Code.
 
 ## How to use the Advisor
 
@@ -192,9 +206,9 @@ does. On the command line: `puzzle autonomy PROJECT --mcp off|local|network`.
   Set key….
 - A model that doesn't call tools can't act: it is checked once when chosen and refused
   if it fails.
-- A turn through Claude Code that ends with `cli_signin` needs `claude` signed in in a
-  terminal; `cli_tools` means it reached for a tool that isn't Puzzle's and was stopped
-  before it ran.
+- A turn through a CLI that ends with `cli_signin` needs `claude` or `agy` signed in in
+  a terminal; `cli_tools` means it reached for a tool that isn't Puzzle's and was
+  stopped (before it ran on Claude Code; as it started on Antigravity).
 - An error "auth" means no key or a rejected one; "quota" means the account is out of
   credit; "context" means the chat is too long: start a new chat.
 - Undoing a turn's changes one by one with Undo when **Undo this turn** does it in one.

@@ -1,6 +1,6 @@
 # 0115. Drive Puzzle from Claude Code and Antigravity as agent engines
 
-- Status: Proposed
+- Status: Accepted (built, steps 0-4)
 - Date: 2026-12-13
 
 ## Context
@@ -176,6 +176,28 @@ and marks it untrusted (text from outside reached the model: the rest is proposa
 UXA-11), before its result is used. Whether that is enough to offer it is the
 maintainer's call; Claude Code, which removes its tools, stays the first built.
 
+The maintainer chose to offer it held so (2026-12-13). Measured further while building
+it, on 1.5.30:
+
+- **Rules take a kind or an exact path:** `read_file(*)` and `read_file(C:\exact\path)`
+  hold; globs and `**` in a path are ignored. Deny beats allow, and with no deny a read
+  is allowed in print mode. So no rule can let agy read its own folders alone.
+- **agy reads its own files:** it keeps each MCP tool's schema in
+  `~/.gemini/antigravity-cli/mcp/<server>/<tool>.json` and files a long result in
+  `~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/steps/N/output.txt`
+  (3,614 characters came back inline, 14,121 filed), both for its model to open with
+  `read_file`, which the rules refuse. Two things replace them: the server's
+  `tool_info(names)` (each tool's description and argument schema), and `puzzle mcp
+  --page N`, which gives every result as text and one longer than N characters in pages
+  read with `result_page(key, page)` (agy uses 3,500).
+- **The watch, refined:** a step the rules cover (`read_file`, `write_file`,
+  `run_command`) is let start; if it comes back refused ("Matches user-configured deny
+  rule") the turn goes on, and any other end of it stops the turn. Every other tool step
+  stops the turn as it starts. A stopped turn's CLI conversation is forgotten, so the
+  next message starts afresh and nothing it reached carries on.
+- **A turn through it:** a rename asked in the window was proposed in 45 s, the schema
+  read through `tool_info`, the outline in four pages, with no refused step.
+
 ### Claude Code measured (step 0)
 
 On Claude Code 2.1.325 (Windows, 2026-12-13), signed in with a subscription:
@@ -217,6 +239,13 @@ On Claude Code 2.1.325 (Windows, 2026-12-13), signed in with a subscription:
   words, touched objects, proposals from the whole result, a run's end), so cards, Undo
   this turn and Stop work unchanged; the status line adds the chat's cost. Measured in
   a window on 2.1.325 (Sonnet): a rename proposed in 7 s for $0.045, shown as its card.
+- **Built (step 3, Antigravity):** `cli_agents._Antigravity` (the run's workspace MCP
+  file and rules, the message on the command line with the instructions said first, the
+  stream watch of decision 8, `CliAgent.reached`), `Cli.places` (found in
+  `%LOCALAPPDATA%\agy\bin` off PATH), `files`, `removes_tools`, `page`; the MCP tools
+  `tool_info` and `result_page`, `puzzle mcp --page`; `CliEngine` forgetting the CLI's
+  session after a stop and saying why; tests on recorded agy streams
+  (`tests/data/cli_agents/antigravity`: an answer, a refused read, a web search).
 
 ## Consequences
 

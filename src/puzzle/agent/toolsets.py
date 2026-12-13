@@ -76,9 +76,9 @@ GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
                 ("solvers_list", "pardiso_build", "solver_settings", "solver_settings_set",
                  "solver_shootout", "nuclear_data",
                  "hosts_list", "host_check", "jobs_list", "job_resume", "job_cancel")),
-    "project": ("versions, archives, the skills list",
+    "project": ("versions, archives, the skills list, tools described",
                 ("versions_list", "version_save", "version_restore", "project_archive",
-                 "skills_list")),
+                 "skills_list", "tool_info", "result_page")),
 }  # fmt: skip
 
 # What reads only (MCP's readOnlyHint) and what can lose work (destructiveHint). The
@@ -99,7 +99,7 @@ READ_ONLY = frozenset({
     "run_progress",
     "sections_find", "bolt_sizes", "fastener_tables", "bolt_vdi2230", "result_summary",
     "result_stats", "result_value_at", "result_integral", "result_total",
-    "result_history", "render", "tools_load", "plan",
+    "result_history", "render", "tools_load", "tool_info", "result_page", "plan",
     # planners: they return the commands to submit and change nothing themselves
     "frame_geometry", "frame_grid", "parts_split", "bolts_generate", "bolt_make_modelled",
     "bolt_make_beam", "weld_add", "weld_make_modelled", "weld_make_line", "field_import",

@@ -16,6 +16,11 @@ its built-in tools off (`--tools ""`), only this run's MCP file (`--strict-mcp-c
 user's (`--setting-sources project`, in an empty folder), no permission prompts and only
 the servers' tools allowed. Its first event lists the tools it has: one not of a server
 named ends the turn before anything runs (`cli_tools`).
+
+Antigravity (`agy` 1.5.30) can't take its own tools away, so it is held by deny rules
+for this run, its own empty workspace and a watch on its stream that stops the turn at
+the first step outside the servers (decision 8; `_Antigravity`). A step that stopped a
+turn is left in `CliAgent.reached`, so the caller can start the conversation afresh.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 CONFIG = "mcp.json"  # the run's MCP configuration, in its own folder
+DENIED = "Matches user-configured deny rule"  # agy 1.5.30's words for a refused step
 POLL = 0.2  # seconds between looks at Stop
 
 
@@ -75,15 +81,26 @@ class Cli:
     offered: bool = True
     note: str = ""  # why it isn't offered
     models: tuple[str, ...] = ()  # names its --model takes; "" is its own default
+    files: bool = True  # takes pictures and PDFs in its message
+    places: tuple[str, ...] = ()  # where its installer puts it when not on PATH
+    # Its own tools taken away (Claude Code), or listed and held by rules and the
+    # stream watch (Antigravity, decision 8).
+    removes_tools: bool = True
+    # Results longer than this many characters given in pages (0: whole). Antigravity
+    # files long ones away for a file tool it is refused (decision 8).
+    page: int = 0
 
 
 CLIS: dict[str, Cli] = {
     "claude-code": Cli("claude-code", "Claude Code", ("claude",), "2.1.325",
-                       models=("sonnet", "opus", "haiku")),  # fmt: skip
+                       models=("sonnet", "opus", "haiku"),
+                       places=("~/.local/bin", "~/.claude/local")),  # fmt: skip
     "antigravity": Cli(
-        "antigravity", "Antigravity", ("agy",), "1.5.30", offered=False,
-        note="its built-in tools can't be removed, so Puzzle can't yet hold it to its "
-             "own tools (ADR 0115 decision 8)",
+        "antigravity", "Antigravity", ("agy",), "1.5.30", files=False,
+        places=("%LOCALAPPDATA%/agy/bin", "~/.local/bin", "~/.agy/bin"),
+        removes_tools=False, page=3500,
+        note="its own tools stay listed: denied by rules for this run, and a turn that "
+             "reaches for one is stopped (ADR 0115 decision 8)",
     ),
 }  # fmt: skip
 
@@ -107,6 +124,12 @@ def find(cli: str, program: str | list[str] = "") -> str | list[str] | None:
         found = shutil.which(name)
         if found:
             return found
+    for place in CLIS[cli].places:  # installed for the user but not on this PATH
+        folder = Path(os.path.expanduser(os.path.expandvars(place)))
+        for name in CLIS[cli].programs:
+            found = shutil.which(name, path=str(folder))
+            if found:
+                return found
     return None
 
 
@@ -159,6 +182,7 @@ class CliAgent:
         self.timeout = timeout
         self.usage: dict[str, Any] = {}  # the last turn's tokens and cost, as reported
         self.found_model = ""  # the model the CLI said it uses
+        self.reached = ""  # the last turn's tool not the servers' (stopped), if any
 
     def ask(self, text: str, on_event: Callable[[Event], None] | None = None, *, stop=None,
             attachments=(), server_env: dict[str, str] | None = None) -> str:  # fmt: skip
@@ -174,11 +198,10 @@ class CliAgent:
             raise CliError(f"{self.cli.label} wasn't found: install it, or give its "
                            "program's path", "cli_missing")  # fmt: skip
         self.folder.mkdir(parents=True, exist_ok=True)
-        config = self.folder / CONFIG
-        config.write_text(json.dumps(_config(self.servers, server_env or {}), indent=1),
-                          encoding="utf-8")  # fmt: skip
-        reader = _ClaudeCode(self.servers, emit)
-        argv = reader.argv(program, config, self.model, self.system, self.session)
+        reader = READERS[self.cli.id](self.servers, emit)
+        reader.prepare(self.folder, server_env or {})
+        argv = reader.argv(program, self.folder, self.model, self.system, self.session,
+                           text, attachments)  # fmt: skip
         env = dict(os.environ) | reader.ENV
         emit(Event("status", f"Starting {self.cli.label}…"))
         try:
@@ -206,7 +229,9 @@ class CliAgent:
 
         threading.Thread(target=watch, daemon=True).start()
         try:
-            proc.stdin.write((json.dumps(reader.message(text, attachments)) + "\n").encode())
+            given = reader.stdin(text, attachments)
+            if given:
+                proc.stdin.write(given)
             proc.stdin.close()
         except OSError:
             pass  # it ended at once: its own error follows from its output
@@ -226,6 +251,9 @@ class CliAgent:
             ended.set()
             proc.wait()
             self.session = reader.session or self.session  # kept, so the next turn resumes
+            # A tool not the servers' that it reached for: text from outside may be in
+            # its conversation, so whoever continues it should treat it as untrusted.
+            self.reached = reader.reached
         if why.get("stopped") == "stopped":
             emit(Event("note", "Stopped."))
             raise CliError(f"{self.cli.label} was stopped", "stopped")
@@ -275,13 +303,21 @@ class _ClaudeCode:
         self.calls: dict[str, str] = {}  # tool_use id -> tool name
         self.checked = False
         self.shorts: set[str] = set()  # the servers' tools without their prefix
+        self.reached = ""  # a tool not the servers' it called (the turn stopped)
 
-    def argv(self, program: str | list[str], config: Path, model: str, system: str,
-             session: str) -> list[str]:  # fmt: skip
+    def prepare(self, folder: Path, extra: dict[str, str]) -> None:
+        (folder / CONFIG).write_text(json.dumps(_config(self.servers, extra), indent=1),
+                                     encoding="utf-8")  # fmt: skip
+
+    def stdin(self, text: str, attachments=()) -> bytes:
+        return (json.dumps(self.message(text, attachments)) + "\n").encode()
+
+    def argv(self, program: str | list[str], folder: Path, model: str, system: str,
+             session: str, text: str = "", attachments=()) -> list[str]:  # fmt: skip
         start = list(program) if isinstance(program, list) else [program]
         argv = [*start, "-p", "--input-format", "stream-json",
                 "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                "--tools", "", "--strict-mcp-config", "--mcp-config", str(config),
+                "--tools", "", "--strict-mcp-config", "--mcp-config", str(folder / CONFIG),
                 "--allowedTools", ",".join(f"mcp__{s.name}" for s in self.servers),
                 "--permission-prompts", "none", "--setting-sources", "project",
                 "--settings", json.dumps(self.SETTINGS)]  # fmt: skip
@@ -369,6 +405,7 @@ class _ClaudeCode:
                     self.calls[block.get("id", "")] = name  # refuses it as unknown and
                     continue  # the model asks again (seen once with `schema`)
                 if not name.startswith(self.prefixes):
+                    self.reached = name
                     raise CliError(f"the CLI called a tool not the servers': {name}",
                                    "cli_tools")  # fmt: skip
                 server, short = name[5:].split("__", 1)
@@ -406,6 +443,170 @@ class _ClaudeCode:
                 self.code = "cli_signin"
         else:
             self.reply = text or "\n\n".join(self.texts)
+
+
+class _Antigravity:
+    """Antigravity's print mode (`agy` 1.5.30): the message as `-p`, stream-json out.
+
+    agy can't take its own tools away (its `init` lists sixty), so it is held by three
+    layers (ADR 0115 decision 8): a deny rule for each kind of tool its permissions
+    name (`--settings`, for this run only) with only the servers' MCP tools allowed;
+    the run's own empty folder as its workspace, holding the run's MCP file
+    (`.agents/mcp_config.json`); and this reader, which stops the turn at the first
+    tool step that isn't `call_mcp_tool` on a server named (or agy's `finish`), as the
+    step starts, before its result is used. A tool no rule names (`search_web`) may
+    have run by then, so the step is kept in `reached` and the turn counted untrusted.
+    """
+
+    ENV: dict[str, str] = {}
+    WORKSPACE_CONFIG = Path(".agents") / "mcp_config.json"
+    SETTINGS = "agy-settings.json"
+    DENY = ("read_file(*)", "write_file(*)", "command(*)", "read_url(*)", "execute_url(*)")
+    OWN = {"call_mcp_tool", "finish"}  # the only steps a turn may take
+    # Steps the deny rules cover, by the names agy's stream gives them (measured:
+    # read_file, write_file, run_command); waited on, since they come back refused.
+    RULED = {"read_file", "write_file", "run_command"}
+
+    def __init__(self, servers: tuple[Server, ...], emit: Callable[[Event], None]) -> None:
+        self.servers = servers
+        self.emit = emit
+        self.named = {s.name for s in servers}
+        self.session = ""
+        self.model = ""
+        self.reply: str | None = None
+        self.failed = ""
+        self.code = "cli_error"
+        self.usage: dict[str, Any] = {}
+        self.texts: dict[int, str] = {}  # agent_response step -> its text
+        self.started: set[int] = set()  # tool steps already said
+        self.reached = ""
+
+    def prepare(self, folder: Path, extra: dict[str, str]) -> None:
+        config = folder / self.WORKSPACE_CONFIG
+        config.parent.mkdir(parents=True, exist_ok=True)
+        servers = {s.name: {"command": s.command[0], "args": list(s.command[1:]),
+                            "env": dict(s.env) | extra} for s in self.servers}  # fmt: skip
+        config.write_text(json.dumps({"mcpServers": servers}, indent=1), encoding="utf-8")
+        rules = {
+            "permissions": {
+                "deny": list(self.DENY),
+                "allow": [f"mcp({s.name}/*)" for s in self.servers],
+            }
+        }
+        (folder / self.SETTINGS).write_text(json.dumps(rules, indent=1), encoding="utf-8")
+
+    def stdin(self, text: str, attachments=()) -> bytes:
+        return b""  # the message is on the command line
+
+    def argv(self, program: str | list[str], folder: Path, model: str, system: str,
+             session: str, text: str = "", attachments=()) -> list[str]:  # fmt: skip
+        start = list(program) if isinstance(program, list) else [program]
+        text = self.message_text(text, attachments)
+        if system and not session:  # no flag for it: said once, at the conversation's start
+            text = f"<instructions>\n{system}\n</instructions>\n\n{text}"
+        argv = [
+            *start,
+            "-p",
+            text,
+            "--output-format",
+            "stream-json",
+            "--settings",
+            str(folder / self.SETTINGS),
+            "--disable-slash-commands",
+        ]
+        if model:
+            argv += ["--model", model]
+        if session:
+            argv += ["--conversation", session]
+        return argv
+
+    @staticmethod
+    def message_text(text: str, attachments=()) -> str:
+        """Text files inline; agy's print mode takes no pictures or PDFs."""
+        files = [f'<file name="{a.name}">\n{a.text}\n</file>' for a in attachments
+                 if getattr(a, "kind", "text") == "text"]  # fmt: skip
+        return "\n\n".join([*files, text])
+
+    def feed(self, e: dict[str, Any]) -> None:
+        kind = e.get("event")
+        if kind == "init":
+            self.session = e.get("conversation_id", "") or self.session
+            tools = (e.get("init") or {}).get("tools") or []
+            if "call_mcp_tool" not in tools:
+                raise CliError("Antigravity offered no MCP tools this run", "cli_server")
+            self.emit(Event("status", "Thinking…"))
+        elif kind == "step_update":
+            self._step(e.get("step_update") or {})
+        elif kind == "result":
+            self._result(e.get("result") or {})
+
+    def _step(self, s: dict[str, Any]) -> None:
+        index, state = int(s.get("step_index") or 0), s.get("state")
+        if s.get("step_type") == "agent_response":
+            if s.get("text_delta"):
+                self.texts[index] = self.texts.get(index, "") + s["text_delta"]
+                self.emit(Event("delta", s["text_delta"]))
+            return
+        if s.get("step_type") != "tool":
+            return
+        info = s.get("tool_info") or {}
+        name = str(s.get("tool_name") or info.get("name") or "")
+        params = info.get("parameters") or {}
+        if name == "call_mcp_tool" and params.get("ServerName") not in self.named:
+            self._stop(f"{name} on {params.get('ServerName')}")
+        if name not in self.OWN:
+            # A kind the rules deny is let start: it comes back refused, having read
+            # nothing (agy reaches for read_file on its own copies of the tools' schemas).
+            # Anything else, or one that ran, ends the turn.
+            refused = state == "ERROR" and DENIED in str((info.get("error") or {}).get(
+                "message", ""))  # fmt: skip
+            if refused:
+                self.emit(Event("status", f"Its own {name} refused; going on…"))
+            elif not (state == "ACTIVE" and name in self.RULED):
+                self._stop(name)
+            return
+        if name == "finish":
+            return
+        server, short = params.get("ServerName", ""), str(params.get("ToolName", ""))
+        if index not in self.started:
+            self.started.add(index)
+            self.emit(Event("status", f"Calling {short}…"))
+            self.emit(Event("tool_call", short, {"arguments": params.get("Arguments") or {},
+                                                 "server": server}))  # fmt: skip
+        if state == "DONE":
+            text = str(info.get("output") or "")
+            self.emit(Event("tool_result", text[:400], {"name": short, "content": text,
+                                                         "server": server}))  # fmt: skip
+        elif state == "ERROR":
+            text = str((info.get("error") or {}).get("message") or "the tool failed")
+            self.emit(Event("error", text[:400], {"name": short, "content": text,
+                                                   "server": server}))  # fmt: skip
+
+    def _stop(self, what: str) -> None:
+        self.reached = what
+        raise CliError(f"Antigravity reached for a tool not the servers': {what}", "cli_tools")
+
+    def _result(self, r: dict[str, Any]) -> None:
+        self.session = r.get("conversation_id", "") or self.session
+        u = r.get("usage") or {}
+        self.usage = {"input": int(u.get("input_tokens") or 0) + int(u.get("cache_read_tokens")
+                                                                     or 0),
+                      "output": int(u.get("output_tokens") or 0),
+                      "cost_usd": None, "model": self.model,
+                      "seconds": float(r.get("duration_seconds") or 0)}  # fmt: skip
+        if r.get("status") == "SUCCESS":
+            text = str(r.get("response") or "").strip()
+            self.reply = text or "\n\n".join(self.texts[k] for k in sorted(self.texts)).strip()
+            if text:
+                self.emit(Event("text", text))
+            return
+        said = r.get("error") or r.get("response") or f"Antigravity ended: {r.get('status')}"
+        self.failed = said if isinstance(said, str) else json.dumps(said)
+        if _signin(self.failed):
+            self.code = "cli_signin"
+
+
+READERS = {"claude-code": _ClaudeCode, "antigravity": _Antigravity}
 
 
 def _signin(said: str) -> bool:

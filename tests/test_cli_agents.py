@@ -5,6 +5,7 @@ by a stand-in program, so no CLI or account is needed."""
 from __future__ import annotations
 
 import ast
+import dataclasses
 import json
 import shutil
 import sys
@@ -209,14 +210,104 @@ def test_two_servers_are_held_to_their_own_tools(run, tmp_path):
         Server("my server", ("x",))
 
 
-def test_antigravity_is_not_offered_yet_and_a_missing_cli_is_said(tmp_path):
-    with pytest.raises(CliError) as caught:
-        CliAgent("antigravity", [PUZZLE], tmp_path).ask("hi")
-    assert caught.value.code == "cli_unavailable"
+def test_a_missing_cli_is_said_and_one_off_path_is_found(tmp_path, monkeypatch):
     with pytest.raises(CliError) as caught:
         CliAgent("claude-code", [PUZZLE], tmp_path, program=str(tmp_path / "no")).ask("hi")
     assert caught.value.code == "cli_missing"
     assert cli_agents.older("2.0.9", "2.1.325") and not cli_agents.older("2.2.0", "2.1.325")
+    # agy's installer puts it in %LOCALAPPDATA%\agy\bin, not always on PATH
+    folder = tmp_path / "agy" / "bin"
+    folder.mkdir(parents=True)
+    program = folder / ("agy.bat" if sys.platform == "win32" else "agy")
+    program.write_text("#!/bin/sh\n", encoding="utf-8")
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    held = dataclasses.replace(cli_agents.CLIS["antigravity"], places=(str(folder),))
+    monkeypatch.setitem(cli_agents.CLIS, "antigravity", held)
+    assert Path(cli_agents.find("antigravity")).parent == folder
+
+
+# --- Antigravity (decision 8): its tools stay listed; rules, its own folder, the watch -
+
+
+@pytest.fixture
+def agy(tmp_path, monkeypatch):
+    """Ask an Antigravity CliAgent whose CLI replays a recorded `agy` 1.5.30 stream."""
+    record = tmp_path / "record.json"
+    monkeypatch.setenv("FAKE_RECORD", str(record))
+
+    def go(name: str | Path, session="", **kw):
+        monkeypatch.setenv("FAKE_STREAM", str(DATA / "antigravity" / name))  # a Path stays
+        monkeypatch.setenv("FAKE_PAUSE", "0")
+        agent = CliAgent("antigravity", [PUZZLE], tmp_path / "work", program=FAKE,
+                         session=session, **kw)  # fmt: skip
+        events = []
+        try:
+            out = agent.ask("how many studies?", events.append,
+                            server_env={"PUZZLE_AGENT_TURN": "t1"})  # fmt: skip
+        except CliError as exc:
+            out = exc
+        given = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+        return agent, events, out, given
+
+    return go
+
+
+def test_antigravity_is_held_by_its_rules_and_its_own_folder(agy, tmp_path):
+    agent, events, reply, given = agy("answer.jsonl", model="gemini-4-neon-medium",
+                                      system="be brief")  # fmt: skip
+    assert reply == "Conduction, Tip load, Modes"
+    assert agent.session == "abbc8938-fa81-4e60-9d2e-77bbf5f6cdad" and not agent.reached
+    call = next(e for e in events if e.kind == "tool_call")
+    assert call.text == "outline" and call.data["server"] == "puzzle"
+    result = next(e for e in events if e.kind == "tool_result")
+    assert "Cantilever" in result.data["content"]
+    argv = given["argv"]
+    message = argv[argv.index("-p") + 1]
+    assert message.startswith("<instructions>\nbe brief") and message.endswith(
+        "how many studies?")  # no flag for a system prompt: said at the start  # fmt: skip
+    assert argv[argv.index("--model") + 1] == "gemini-4-neon-medium"
+    assert "--disable-slash-commands" in argv and "--conversation" not in argv
+    rules = given["settings"]["permissions"]
+    assert {"read_file(*)", "write_file(*)", "command(*)", "read_url(*)",
+            "execute_url(*)"} <= set(rules["deny"])  # fmt: skip
+    assert rules["allow"] == ["mcp(puzzle/*)"]
+    assert given["mcp"] == {"mcpServers": {"puzzle": {
+        "command": "puzzle", "args": ["mcp", "PROJECT", "--engine"],
+        "env": {"PUZZLE_X": "1", "PUZZLE_AGENT_TURN": "t1"}}}}  # fmt: skip
+    assert Path(given["cwd"]) == tmp_path / "work"
+    _, _, _, again = agy("answer.jsonl", session="abbc", system="be brief")
+    argv = again["argv"]
+    assert argv[argv.index("--conversation") + 1] == "abbc"
+    assert argv[argv.index("-p") + 1] == "how many studies?"  # said once already
+
+
+def test_a_refused_step_goes_on_and_one_that_ran_stops_the_turn(agy):
+    """A read its rules refuse read nothing: the turn goes on. search_web, which no rule
+    names, stops it as it starts, and is kept so the conversation isn't carried on."""
+    agent, events, reply, _ = agy("refused_read.jsonl")
+    assert reply == "Conduction, Tip load, Modes" and not agent.reached
+    assert any(e.kind == "status" and "refused" in e.text for e in events)
+    agent, events, out, _ = agy("web_search.jsonl")
+    assert isinstance(out, CliError) and out.code == "cli_tools"
+    assert agent.reached == "search_web"
+    assert not [e for e in events if e.kind == "tool_result"]  # stopped before it was used
+
+
+def test_a_call_to_another_server_stops_an_antigravity_turn(agy, tmp_path):
+    def elsewhere(e):
+        s = e.get("step_update") or {}
+        if s.get("step_type") == "tool":
+            s["tool_info"]["parameters"]["ServerName"] = "github"
+        return e
+
+    lines = (DATA / "antigravity" / "answer.jsonl").read_text(encoding="utf-8").splitlines()
+    edited = tmp_path / "elsewhere.jsonl"
+    edited.write_text("".join(json.dumps(elsewhere(json.loads(x))) + "\n" for x in lines
+                              if x.strip()), encoding="utf-8")  # fmt: skip
+    agent, _, out, _ = agy(edited)
+    assert isinstance(out, CliError) and out.code == "cli_tools"
+    assert agent.reached == "call_mcp_tool on github"
 
 
 def test_the_engine_imports_nothing_of_puzzles():
@@ -301,7 +392,14 @@ def test_the_engine_is_chosen_from_the_model_menu(tmp_path, monkeypatch):
     assert load_settings().engine == "provider"  # a provider's model takes it back
     monkeypatch.setattr(cli_agents, "find", lambda c, p="": FAKE)
     found = dict((cid, why) for cid, _label, why in engines.available())
-    assert found["claude-code"] == "" and found["antigravity"].startswith("not offered")
+    assert found == {"claude-code": "", "antigravity": ""}
+    shelved = dataclasses.replace(cli_agents.CLIS["antigravity"], offered=False, note="why")
+    monkeypatch.setitem(cli_agents.CLIS, "antigravity", shelved)
+    assert dict((c, w) for c, _l, w in engines.available())["antigravity"] == (
+        "not offered yet: why")  # fmt: skip
+    with pytest.raises(CliError) as caught:
+        CliAgent("antigravity", [PUZZLE], tmp_path).ask("hi")
+    assert caught.value.code == "cli_unavailable"
     monkeypatch.setattr(cli_agents, "find", lambda c, p="": None)
     assert "not installed" in dict((c, w) for c, _l, w in engines.available())["claude-code"]
 
@@ -321,7 +419,7 @@ def test_settings_agent_chooses_the_engine(tmp_path):
     try:
         assert dialog.engine.currentData() == "provider" and dialog.cli_box.isHidden()
         names = [dialog.engine.itemText(i) for i in range(dialog.engine.count())]
-        assert not [n for n in names if "Antigravity" in n]  # not offered yet
+        assert [n for n in names if "Antigravity" in n]  # offered since step 3
         dialog.engine.setCurrentIndex(dialog.engine.findData("cli:claude-code"))
         assert not dialog.cli_box.isHidden()
         dialog.cli_model.setText("opus")
@@ -410,6 +508,47 @@ def test_the_engines_server_marks_outside_text_and_keeps_pictures_local(project)
     assert not server.turn["untrusted"]
     server.read_untrusted()
     assert server.turn["untrusted"]
+
+
+def test_long_results_come_in_pages_and_tools_are_described(project):
+    """Antigravity files a long result away for a file tool it is refused, so its server
+    gives every result as text, a long one in pages (decision 8)."""
+    from puzzle.agent.mcp import build_server, engine_hooks
+
+    server = build_server(project, "antigravity", engine=True)
+    engine_hooks(server, "turn-1", images=False, page=300)
+    tools = server._tool_manager._tools
+    assert tools["outline"].fn_metadata.output_schema is None
+    first = tools["outline"].fn()
+    assert isinstance(first, str) and "[page 1 of " in first
+    key = first.rsplit('key "', 1)[1].split('"', 1)[0]
+    pages = server.pages[key]
+    whole = "".join(pages)
+    assert "Cantilever" in whole and len(pages[0]) == 300
+    last = tools["result_page"].fn(key=key, page=len(pages))
+    assert last.endswith(f"[page {len(pages)} of {len(pages)}, the last]")
+    said = tools["tool_info"].fn(names=["result_total", "nothing"])  # text, like any here
+    if "[page 1 of " in said:
+        k = said.rsplit('key "', 1)[1].split('"', 1)[0]
+        said = "".join(server.pages[k])
+    described = json.loads(said)
+    assert "selection" in json.dumps(described["result_total"]["arguments"])
+    assert described["nothing"] == {"error": "no such tool"}
+
+
+def test_an_engine_that_reached_outside_starts_afresh(project, tmp_path, monkeypatch):
+    from puzzle.agent.engines import CliEngine
+    from puzzle.errors import PuzzleError
+
+    monkeypatch.setenv("FAKE_RECORD", str(tmp_path / "record.json"))
+    monkeypatch.setenv("FAKE_STREAM", str(DATA / "antigravity" / "web_search.jsonl"))
+    engine = CliEngine(project, "antigravity", program=FAKE)
+    engine.chat.session = "earlier"
+    events = []
+    with pytest.raises(PuzzleError) as caught:
+        engine.ask("how many studies?", on_event=events.append)
+    assert caught.value.code == "cli_tools" and engine.chat.session == ""
+    assert any(e.kind == "note" and "search_web" in e.text for e in events)
 
 
 def test_puzzle_ask_and_agent_connect(project, tmp_path, monkeypatch, capsys):
