@@ -127,8 +127,9 @@ def test_model_and_results_are_fly_outs_of_like_items(window):
         return {a.text(): a.menu() for a in menu.actions() if a.menu() is not None}
 
     model = subs(window.menus["Model"])
-    assert list(model) == ["Components", "Physics and loads", "Symmetry", "Contacts",
-                           "Bolts and fasteners", "Beams and shells", "Studies", "Run"]  # fmt: skip
+    assert list(model) == ["Components", "Physics and loads", "Symmetry", "Cracks",
+                           "Contacts", "Bolts and fasteners", "Beams and shells", "Studies",
+                           "Run"]  # fmt: skip
     assert [a.text() for a in model["Symmetry"].actions()] == [
         "Symmetry plane…",
         "Antisymmetry plane…",

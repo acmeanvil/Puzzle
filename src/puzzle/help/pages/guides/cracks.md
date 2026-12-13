@@ -37,10 +37,22 @@ the part is cut away. So:
 A rectangle inside the part on three sides has corners on its front and is refused:
 make it an ellipse or let it run through.
 
-For now the built-in agent adds cracks (MCP `crack_add`), and so do scripts, through an
-edit of the component's `cracks`. Each crack's lips (`<part>/<crack>~lower` and
-`~upper`, upper on the side its normal points to) and fronts (`~front1`, `~front2`)
-appear as mesh groups.
+**Model → Cracks → Add crack…** asks for all of it in one form, for the selected
+component:
+
+- the name and the part it lies in, and its shape;
+- the centre as x, y, z in the length unit shown;
+- the normal and the axis as three numbers each (directions: their length doesn't
+  matter);
+- the length and width, in the unit shown or with a unit typed ("0.5 in");
+- the element size at the front, empty for a tenth of the crack's depth.
+
+**Edit crack…** opens the same form filled in, and the crack keeps its place (its number
+in the results). **Remove crack…** takes it away. Each is one change, undone by Undo.
+The built-in agent does the same through MCP `crack_add`.
+
+Each crack's lips (`<part>/<crack>~lower` and `~upper`, upper on the side its normal
+points to) and fronts (`~front1`, `~front2`) appear as mesh groups.
 
 ## Solving
 
@@ -52,6 +64,12 @@ appear as mesh groups.
 - Other solvers refuse a study with a crack rather than solve it closed.
 
 ## Results
+
+**Results → Result tools → Crack results…** shows a run's fronts, one row each with
+K_I, K_II, K_III and G (mean, then least to greatest) and G outer over G. Below, the
+selected front's points are listed along it. Values are in the display units. With
+several runs holding cracks, it asks which. The built-in agent reads the same through
+MCP `crack_results`.
 
 The run's global result `crack_front` has a row per front node with these columns:
 
@@ -91,7 +109,7 @@ A smaller front size (`front_size`) brings it closer.
 - Embedded cracks with closed fronts.
 - 2D cracks.
 - Thermal and nonlinear loading.
-- Picking the crack in the view.
+- Picking the crack in the view, and drawing it there before meshing.
 
 MOOSE's XFEM and Code_Aster's X-FEM were measured and set aside (ADR 0111): MOOSE's
 front snaps to element faces on hexahedra only, and Code_Aster's G did not converge as

@@ -73,6 +73,13 @@ The outer ring's G matched the inner's to 0.03 %.
 6. To compare against a toughness, use K_I (or G). For mixed mode, use
    G = (1 − ν²)(K_I² + K_II²)/E + (1 + ν)K_III²/E. Say which criterion you used.
 
+## In the window
+
+A user can do the same without you: Model → Cracks → Add crack…, Edit crack… or Remove
+crack… (one form each, lengths in the unit shown), and Results → Result tools → Crack
+results… for each front's K and G. Point them there when they'd rather type it in
+themselves.
+
 ## Units
 
 K is in Pa·√m: divide by 1e6 for MPa·√m, and multiply by 0.910 for ksi·√in. G is in J/m².

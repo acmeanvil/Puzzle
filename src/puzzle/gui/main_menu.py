@@ -627,6 +627,15 @@ def _model(window, menu: QMenu) -> None:
         window, lambda c: set_model_type(window, c)),
         "Plane stress, plane strain or axisymmetric models of faces at z = 0")  # fmt: skip
 
+    from puzzle.gui.crack_dialog import add_crack, edit_crack, remove_crack
+
+    cracked = _sub(menu, "Cracks")
+    _add(cracked, "Add crack…", _with_component(window, lambda c: add_crack(window, c)),
+         "A flat crack meshed open in a part: G and K along its front on Code_Aster "
+         "(ADR 0111)")  # fmt: skip
+    _add(cracked, "Edit crack…", _with_component(window, lambda c: edit_crack(window, c)))
+    _add(cracked, "Remove crack…", _with_component(window, lambda c: remove_crack(window, c)))
+
     from puzzle.gui.contact_search import add_contact, find_contacts_dialog
 
     contacts = _sub(menu, "Contacts")
@@ -895,6 +904,10 @@ def _results(window, menu: QMenu) -> None:
          "Each mode's frequency and quality factor; Palace's capacitance matrix")  # fmt: skip
     _add(probes, "Thread results", lambda: window.contacts.show_threads(),
          "Threaded contacts: each thread's share of the load, the wedge")  # fmt: skip
+    from puzzle.gui.crack_dialog import show_results as crack_results
+
+    _add(probes, "Crack results…", lambda: crack_results(window),
+         "G and K_I, K_II, K_III along each crack's front (ADR 0111)")  # fmt: skip
     view = _sub(menu, "View")
     _add(view, "Section cut", ribbon.cut, "Cut the model by a plane to see inside")
     _add(view, "Animate", ribbon.animate, "Play the deformation, or the steps")
