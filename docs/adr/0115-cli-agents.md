@@ -118,7 +118,27 @@ that isn't signed in from its own error (the reader classifies it: `cli_signin`,
 in to Claude Code in a terminal: claude"). Puzzle never starts a sign-in or reads a
 credential. Each user brings their own installed CLI and account; Puzzle ships neither.
 
-### 7. Antigravity after a check
+### 7. Not Puzzle's alone
+
+The maintainer wants the most flexibility here: the user picks the agent, and other
+programs, Clay first (ADR 0100, 0110), drive the agent they want the same way. So the
+CLI engine knows nothing of Puzzle beyond its arguments:
+
+- `CliAgent` takes the MCP servers to give the CLI (each a name and a command line),
+  the system prompt to append, the folder to run in, the turn's id and the event
+  callback. Puzzle passes one server, `puzzle mcp PROJECT --engine`; Clay passes its
+  own, or both its own and Puzzle's for ADR 0110's work across the two (one CLI
+  session holding both servers, each server's gates its own).
+- The tool check of decision 3 allows exactly the tools of the servers named, so a
+  session with two servers is held to those two.
+- `cli_agents.py` imports nothing else of Puzzle's (as `runner/` and FEniCSx's
+  `study.py` keep to themselves), so Clay can use it as it is until it is shared as a
+  package of its own; `tests/test_cli_agents.py` checks the import list.
+- The CLI chosen and its model are per user (`agent.toml`'s `[cli]` section, the user
+  data folder), not per project, so a program reading the same file starts the same
+  agent; a program may also name one itself.
+
+### 8. Antigravity after a check
 
 Claude Code is built first. Antigravity is offered only once step 0 shows, on an
 installed copy, that its print mode answers, that one run can use its own MCP file
@@ -138,6 +158,8 @@ available, with the reason.
 - A CLI turn is a process start each time (seconds); the provider path stays the fast one.
 - If a CLI later gains a tool Puzzle doesn't expect, the first-event check stops the
   turn rather than letting it run.
+- Clay and Puzzle share one way of starting an agent: a user picks Claude Code or
+  Antigravity once, and either program, or both together, drives it.
 
 ## Alternatives considered
 
@@ -160,8 +182,9 @@ available, with the reason.
    recorded stream per kind kept for tests), the per-run MCP configuration, tools off
    and the first event's tool list, resume, Stop, an image attached, a signed-out run's
    error, and a turn's time against the provider path on the same question.
-1. `engines.py`, `cli_agents.py` with Claude Code, `puzzle mcp --engine`,
-   `PUZZLE_AGENT_TURN`, `puzzle ask --engine`, `puzzle agent connect`.
+1. `engines.py`, `cli_agents.py` with Claude Code (MCP servers as arguments, no other
+   import of Puzzle's), `puzzle mcp --engine`, `PUZZLE_AGENT_TURN`, `puzzle ask
+   --engine`, `puzzle agent connect`; a test with two servers named.
 2. The panel and Settings > Agent: engine choice, the model chip, Stop, attachments,
    resume with the chat.
 3. Antigravity, if step 0 passed for it.
