@@ -249,6 +249,16 @@ built on this machine, since the published channel lacks it yet: publish it with
 next release. MOOSE, Palace, OpenMC and Cardinal can't be fetched on another machine
 until step 5.
 
+Step 5 begun (2026-12-13): MOOSE, Palace, OpenMC and Cardinal pushed to ghcr.io/acmeanvil
+from this machine (the maintainer's word: ghcr.io keeps public packages free; the largest
+layer, MOOSE's, is 6.1 GB uncompressed), pinned in `DEFAULT_IMAGES` as `tag@sha256:…` (Docker
+and Podman resolve it by the digest) and added to `PUBLISHED_IMAGES`, so a checkout pulls
+them rather than building and `solvers.yml` pulls them too. GitHub makes a new package
+private and its API can't change that: each is made public on its settings page.
+`.github/workflows/images.yml` builds and pushes the others (Elmer, Code_Saturne,
+OpenFOAM, Code_Aster, FEniCSx, CalculiX) when asked; Cardinal's build is past GitHub's six
+hours, so it is pushed from the maintainer's machine.
+
 ## Decided (2026-12-12, maintainer)
 
 - Publish Puzzle's solver images to ghcr.io/acmeanvil, pinned by digest.

@@ -120,7 +120,10 @@ jobs:
           for solver in $IMAGES; do
             tag=$(pixi run -e dev python -c "from puzzle.jobs.runtime import DEFAULT_IMAGES; print(DEFAULT_IMAGES['$solver'])")
             saved="$STORE/$solver.tar.zst"
-            if [ -s "$saved" ]; then
+            if [[ "$tag" == *@* ]]; then  # published, pinned by digest (ADR 0114)
+              echo "pulling $tag"
+              docker pull "$tag"
+            elif [ -s "$saved" ]; then
               echo "loading $tag from the cache"
               zstd -dc "$saved" | docker load
             else
@@ -152,9 +155,13 @@ jobs:
           docker system prune -af >/dev/null
           df -h / | tail -1
           tag=$(pixi run -e dev python -c "from puzzle.jobs.runtime import DEFAULT_IMAGES; print(DEFAULT_IMAGES['$THIN'])")
-          args=()
-          [ "$THIN" != cardinal ] || args=(--build-arg "JOBS=$(nproc)")
-          docker build "${args[@]}" -t "$tag" "containers/$THIN"
+          if [[ "$tag" == *@* ]]; then  # published, pinned by digest (ADR 0114)
+            docker pull "$tag"
+          else
+            args=()
+            [ "$THIN" != cardinal ] || args=(--build-arg "JOBS=$(nproc)")
+            docker build "${args[@]}" -t "$tag" "containers/$THIN"
+          fi
           docker image inspect "$tag" --format '{{.Id}} {{.Size}}'
           df -h / | tail -1
 

@@ -1,5 +1,6 @@
-"""Solver images built here (ADR 0111 decision 6): a missing MOOSE or Palace says how to
-get it, and Settings > Solvers and `puzzle solvers --image` build it from containers/."""
+"""Solver images built here (ADR 0111 decision 6): a missing solver whose image isn't
+published says how to get it, and Settings > Solvers and `puzzle solvers --image` build it
+from containers/; published ones (ADR 0114) are pulled by digest, never built."""
 
 from __future__ import annotations
 
@@ -19,28 +20,30 @@ def _checkout(tmp_path, *solvers):
     return tmp_path
 
 
-def test_the_repository_builds_moose_and_palace_but_pulls_opencourant():
+def test_the_repository_builds_the_unpublished_and_pulls_the_published():
     found = si.buildable()
-    assert {"moose", "palace"} <= set(found)
-    assert "opencourant" not in found  # published: pulled on first use
-    assert si.folder("opencourant") is None
+    assert {"elmer", "code_saturne"} <= set(found)
+    for solver in ("opencourant", "moose", "palace", "openmc", "cardinal"):
+        assert solver not in found  # published: pulled, pinned by digest (ADR 0114)
+        assert si.folder(solver) is None and "@sha256:" in DEFAULT_IMAGES[solver]
 
 
 def test_a_missing_solver_says_how_to_get_it(tmp_path, monkeypatch):
-    monkeypatch.delenv("PUZZLE_MOOSE_IMAGE", raising=False)
-    here = _checkout(tmp_path / "src", "moose")
-    said = si.hint("moose", here)
-    assert "puzzle solvers --image moose" in said and "PUZZLE_MOOSE_PATH" in said
+    monkeypatch.delenv("PUZZLE_ELMER_IMAGE", raising=False)
+    monkeypatch.delenv("PUZZLE_CODE_SATURNE_IMAGE", raising=False)
+    here = _checkout(tmp_path / "src", "elmer")
+    assert "puzzle solvers --image elmer" in si.hint("elmer", here)
     installed = tmp_path / "app"  # no containers/ in an installed app
-    said = si.hint("palace", installed)
-    assert DEFAULT_IMAGES["palace"] in said and "isn't published yet" in said
-    assert "containers/palace" in said and "PUZZLE_PALACE_PATH" in said
-    assert si.hint("opencourant", installed) == ""
-    assert si.hint("pynite", installed) == ""  # no image: a Python package
+    said = si.hint("code_saturne", installed)
+    assert DEFAULT_IMAGES["code_saturne"] in said and "isn't published yet" in said
+    assert "containers/code_saturne" in said
+    for solver in ("opencourant", "moose", "palace", "pynite"):  # pulled, or no image
+        assert si.hint(solver, installed) == ""
 
 
 def test_a_build_tags_the_image_solves_look_for(tmp_path, monkeypatch):
     here = _checkout(tmp_path, "moose")
+    monkeypatch.setattr(si, "folder", lambda solver, root=None: here / "containers" / solver)
     monkeypatch.setenv("PUZZLE_MOOSE_IMAGE", "local/moose:mine")
     monkeypatch.setattr(si, "engine", lambda: "docker")
     calls = []
@@ -71,12 +74,14 @@ def test_a_build_tags_the_image_solves_look_for(tmp_path, monkeypatch):
 
 
 def test_no_engine_or_no_recipe_is_said(tmp_path, monkeypatch):
-    here = _checkout(tmp_path, "moose")
+    here = _checkout(tmp_path, "elmer")
     monkeypatch.setattr(si, "engine", lambda: None)
     with pytest.raises(si.ImageError, match="start Docker or Podman"):
-        si.build("moose", root=here)
+        si.build("elmer", root=here)
     with pytest.raises(si.ImageError, match="no recipe"):
-        si.build("palace", root=here)
+        si.build("code_saturne", root=here)
+    with pytest.raises(si.ImageError, match="pulled, not built"):
+        si.build("moose", root=_checkout(tmp_path / "b", "moose"))
 
 
 def test_the_cli_builds_and_refuses(monkeypatch, capsys):
@@ -102,8 +107,8 @@ def test_the_solvers_page_builds_an_image(monkeypatch):
     from puzzle import solver_builds as sb
     from puzzle.gui import solvers_panel
 
-    rows = [sb.SolverRow("moose", "MOOSE", "missing", "'combined-opt' not found",
-                         si.hint("moose"))]  # fmt: skip
+    rows = [sb.SolverRow("elmer", "Elmer", "missing", "'ElmerSolver' not found",
+                         si.hint("elmer"))]  # fmt: skip
     monkeypatch.setattr(sb, "solvers", lambda: rows)
     monkeypatch.setattr(sb, "status", lambda: sb.Status("ready", ""))
     monkeypatch.setitem(solvers_panel._STATE, "rows", rows)
@@ -115,12 +120,12 @@ def test_the_solvers_page_builds_an_image(monkeypatch):
     panel = solvers_panel.SolversPanel()
     panel._show()
     text = panel.list.itemAt(0, panel.list.ItemRole.FieldRole).widget().text()
-    assert "Not available" in text and "--image moose" in text
-    assert panel._build_image("moose")
+    assert "Not available" in text and "--image elmer" in text
+    assert panel._build_image("elmer")
     deadline = time.time() + 5
     while solvers_panel._STATE["image"] and time.time() < deadline:
         app.processEvents()
-    assert built == ["moose"] and solvers_panel._STATE["line"] == "built it"
+    assert built == ["elmer"] and solvers_panel._STATE["line"] == "built it"
     panel._show()
     assert panel.line.text() == "built it" and panel.image.isEnabled()
     panel.deleteLater()

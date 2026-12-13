@@ -28,7 +28,10 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-# Images built from containers/<solver>/Dockerfile. Not published yet.
+# Images built from containers/<solver>/Dockerfile. MOOSE, Palace, OpenMC and Cardinal are
+# published on ghcr.io (ADR 0114 decision 7, 2026-12-13) and pinned by digest after their
+# tag: Docker and Podman resolve such a reference by the digest. The others aren't yet:
+# `.github/workflows/images.yml` pushes one and prints the digest to pin.
 DEFAULT_IMAGES = {
     "calculix": "ghcr.io/acmeanvil/puzzle-calculix:2.23",
     "elmer": "ghcr.io/acmeanvil/puzzle-elmer:26.2",
@@ -42,13 +45,18 @@ DEFAULT_IMAGES = {
     "b3f042fe55bd856476bd1acc8ba9c55faa3f964e9d53b53eba3b3c7de5e4e874",
     # ADR 0111: a thin image over the official idaholab/moose (pinned by digest there),
     # and Palace built from its release
-    "moose": "ghcr.io/acmeanvil/puzzle-moose:2026.08.15",
-    "palace": "ghcr.io/acmeanvil/puzzle-palace:0.20.0",
+    "moose": "ghcr.io/acmeanvil/puzzle-moose:2026.08.15@sha256:"
+    "7144036fc226702977ac2a2a1464e1299e3ea6aecf8e32f9969dcb1f066913fa",
+    "palace": "ghcr.io/acmeanvil/puzzle-palace:0.20.0@sha256:"
+    "2735bca21eee5227c36d08aaeaa4828de5848498e1d53de64ea2d8f0e87937d3",
     # ADR 0112: a thin image over the official openmc/openmc (pinned by digest there), adding
     # openmc-plasma-source and pymoab; the native route is the `openmc` pixi environment
-    "openmc": "ghcr.io/acmeanvil/puzzle-openmc:0.15.3",
-    # ADR 0112 decision 8: Cardinal (OpenMC inside MOOSE) built from source at v0.1
-    "cardinal": "ghcr.io/acmeanvil/puzzle-cardinal:0.1",
+    "openmc": "ghcr.io/acmeanvil/puzzle-openmc:0.15.3@sha256:"
+    "e39c88757e1f281d8042f62dfea7d4175a11e26f2e5a51caa23849d1e945ee74",
+    # ADR 0112 decision 8: Cardinal (OpenMC inside MOOSE) built from source at v0.1, with
+    # Double-Down
+    "cardinal": "ghcr.io/acmeanvil/puzzle-cardinal:0.1@sha256:"
+    "8de1cc9a2f1729b420d08af5b40b847bebc084406a7f2d77e21d1359e3592066",
 }
 
 # Named volumes mounted into a solver's container, kept between runs: FEniCSx's
@@ -89,7 +97,7 @@ CONTAINER_FIRST = {
 # Solvers whose image is published (pulled on first use): with an engine here, "auto"
 # takes the container even before the image is pulled (ADR 0085). Without one, a native
 # run (OpenCourant fetches its release then, `adapters.opencourant.native`).
-PUBLISHED_IMAGES = frozenset({"opencourant"})
+PUBLISHED_IMAGES = frozenset({"opencourant", "moose", "palace", "openmc", "cardinal"})
 
 # The executable that proves a solver is installed natively.
 EXECUTABLES = {
