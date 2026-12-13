@@ -135,6 +135,16 @@ def test_errors_are_classified():
     assert classify(400, "does not support tools") == "tools"
     assert classify(400, "API key not valid.") == "auth"  # Gemini's way
     assert classify(404, "") == "model" and classify(503, "") == "server"
+    # a stale thinking block names `tools` too: never "this model may not call tools"
+    assert (
+        classify(
+            400,
+            "messages.3.content.0: Invalid `signature` in `thinking` block. "
+            "The block is bound to a different conversation. The `tools` "
+            "list differs from the one this block was created with.",
+        )
+        == "history"
+    )
     e = ProviderError("x", "auth", "nvidia")
     assert "puzzle agent-key set --provider nvidia" in e.plain("NVIDIA")
 
@@ -323,6 +333,49 @@ def test_anthropic_thinking_blocks_go_back_first_and_signed(fake):
     assert sent[0] == {"type": "thinking", "thinking": "Read the outline first.",
                        "signature": "sig-abc"}  # fmt: skip
     assert sent[1]["type"] == "tool_use"
+
+
+STALE = json.dumps({"type": "error", "error": {
+    "type": "invalid_request_error",
+    "message": "messages.1.content.0: Invalid `signature` in `thinking` block. The block "
+               "is bound to a different conversation. The `tools` list differs from the "
+               "one this block was created with."}}).encode()  # fmt: skip
+
+
+def test_a_stale_thinking_block_is_let_go_and_the_request_sent_again(fake):
+    """Sonnet 5.5 thinks unasked and its blocks are bound to the tools and messages
+    before them; Puzzle loads tool groups and shortens old results as a chat goes on,
+    which once made every later message fail as "this model may not call tools"."""
+    pytest.importorskip("anthropic")
+    from puzzle.agent.providers import MessagesProvider
+
+    f = fake((400, STALE), (200, recorded("messages", "text.json")))
+    p = MessagesProvider("claude-sonnet-5-5", "sk-ant-api03-test", base_url=f.url)
+    turn = {"role": "assistant", "text": "", "tool_calls": [ToolCall("toolu_1", "outline", {})],
+            "carry": {"provider": "anthropic", "data": [
+                {"type": "thinking", "thinking": "", "signature": "sig-old"}]}}  # fmt: skip
+    messages = [*ASK, turn, {"role": "tool", "id": "toolu_1", "name": "outline",
+                             "content": "3", "is_error": False, "image": None}]  # fmt: skip
+    assert p.complete("system", messages, TOOLS).text == "Three studies."
+    first, second = (r["body"]["messages"][1]["content"] for r in f.requests)
+    assert first[0]["type"] == "thinking" and second[0]["type"] == "tool_use"
+    assert "carry" not in turn  # the chat stops sending it
+    f2 = fake((400, STALE))  # nothing left to let go: said as it is, not as "tools"
+    p2 = MessagesProvider("claude-sonnet-5-5", "sk-ant-api03-test", base_url=f2.url)
+    with pytest.raises(ProviderError) as caught:
+        p2.complete("system", ASK, TOOLS)
+    assert caught.value.kind == "history" and len(f2.requests) == 1
+
+
+def test_newer_claude_models_get_an_effort_not_a_thinking_budget():
+    from puzzle.agent.providers import _budgeted
+
+    for model in ("claude-opus-4-6", "claude-haiku-4-5", "claude-sonnet-4-20250514",
+                  "claude-3-7-sonnet-latest"):  # fmt: skip
+        assert _budgeted(model), model
+    for model in ("claude-opus-4-8", "claude-sonnet-5-5", "claude-opus-5-5",
+                  "claude-haiku-5-5", "claude-fable-5-2"):  # fmt: skip
+        assert not _budgeted(model), model
 
 
 def test_a_carry_goes_only_to_the_provider_that_made_it():

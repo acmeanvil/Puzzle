@@ -22,7 +22,7 @@ USER_AGENT = "puzzle-agent"
 _UNSTREAMED: set[str] = set()
 RETRIES = 3
 SERVER_RETRIES = 2  # a provider's own 5xx or "overloaded" answer, tried again after a moment
-KINDS = ("auth", "rate_limit", "quota", "context", "model", "tools", "network", "server")
+KINDS = ("auth", "rate_limit", "quota", "context", "model", "tools", "history", "network", "server")
 PLAIN = {
     "auth": "{who} rejected the key, or none is set: set one in Settings > Agent or with "
             "`puzzle agent-key set --provider {id}`.",
@@ -32,6 +32,7 @@ PLAIN = {
     "model": "{who} doesn't offer this model to this key; choose another in the model "
              "button.",
     "tools": "{who} refused the tool calls; this model may not call tools.",
+    "history": "{who} refused the conversation's earlier reasoning; start a new chat.",
     "network": "{who} could not be reached (offline, or the address is wrong).",
     "server": "{who} had an error of its own; try again.",
 }  # fmt: skip
@@ -69,6 +70,8 @@ def classify(status: int, text: str) -> str:
         if any(w in low for w in ("context", "too long", "too many tokens", "maximum length",
                                   "prompt is too long", "token limit")):  # fmt: skip
             return "context"
+        if "signature" in low and "thinking" in low:  # a reasoning block the history broke
+            return "history"
         if "tool" in low or "function" in low:
             return "tools"
         if "model" in low and ("not found" in low or "does not exist" in low

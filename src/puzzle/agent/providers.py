@@ -34,6 +34,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -141,17 +142,24 @@ class MessagesProvider:
             messages=to_anthropic(messages, self.name),
         )  # fmt: skip
         budget = REASONING_BUDGET.get(self.reasoning)
-        if budget:
+        if budget and _budgeted(self.model):
             args["thinking"] = {"type": "enabled", "budget_tokens": budget}
             args["max_tokens"] = budget + self.max_output_tokens
+        elif self.reasoning in REASONING_BUDGET:  # newer models refuse a budget: effort
+            args["output_config"] = {"effort": self.reasoning}
         try:
-            if on_delta is None:
-                response = self.client.messages.create(**args)
-            else:
-                with self.client.messages.stream(**args) as stream:
-                    for event in stream:
-                        _anthropic_delta(event, on_delta)
-                    response = stream.get_final_message()
+            try:
+                response = self._send(args, on_delta)
+            except anthropic.BadRequestError as exc:
+                # A thinking block is bound to the conversation before it: the tools
+                # offered and every earlier message. Puzzle loads tool groups and shortens
+                # old results as a chat goes on, so a kept block can go stale; Anthropic
+                # then refuses the request before any output. The blocks are let go and
+                # the request sent once more (the documented recovery without a beta).
+                if BOUND not in str(exc) or not _drop_thinking(messages, self.name):
+                    raise
+                args["messages"] = to_anthropic(messages, self.name)
+                response = self._send(args, on_delta)
         except anthropic.APIStatusError as exc:
             from puzzle.agent.http import classify
 
@@ -180,6 +188,40 @@ class MessagesProvider:
                 thinking.append(block.model_dump(exclude_none=True))
         reply.carry = thinking or None
         return reply
+
+    def _send(self, args: dict[str, Any], on_delta: Delta):
+        if on_delta is None:
+            return self.client.messages.create(**args)
+        with self.client.messages.stream(**args) as stream:
+            for event in stream:
+                _anthropic_delta(event, on_delta)
+            return stream.get_final_message()
+
+
+BOUND = "bound to a different conversation"  # Anthropic's words for a stale thinking block
+
+
+def _drop_thinking(messages: list[dict], provider: str) -> bool:
+    """Let go of this provider's kept thinking blocks in the conversation (in place, so
+    the chat stops sending them); whether there were any."""
+    dropped = False
+    for m in messages:
+        if m.get("role") == "assistant" and _carried(m, provider):
+            m.pop("carry", None)
+            dropped = True
+    return dropped
+
+
+def _budgeted(model: str) -> bool:
+    """Whether a model takes a thinking budget: Claude 4.6 and before. Later ones (Opus
+    4.7 on, Sonnet 5, Haiku 5.5, Fable) refuse `budget_tokens` and take an effort."""
+    found = re.search(r"claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d+))?", model)
+    if not found:
+        return True  # an older or unknown naming: as before
+    major, minor = int(found.group(1)), int(found.group(2) or 0)
+    if minor > 20:  # a date, not a minor version (claude-sonnet-4-20250514)
+        minor = 0
+    return (major, minor) <= (4, 6)
 
 
 AnthropicProvider = MessagesProvider  # its name before ADR 0084

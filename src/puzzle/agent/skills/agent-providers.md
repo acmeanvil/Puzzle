@@ -61,6 +61,7 @@ about the user beyond the outline.
 | context | the conversation is too long for the model | the agent cuts the oldest tool results itself and says so; else start a new chat |
 | model | the model is gone or not offered to this key | choose another in the model button |
 | tools | the provider refused the tool calls | choose a model known to call tools |
+| history | Claude refused the conversation's earlier reasoning (a kept thinking block went stale after tools were loaded or old results shortened) | the agent lets the blocks go and asks again by itself; if it still says so, start a new chat |
 | network | the provider couldn't be reached | check the connection or the endpoint's address |
 | server | the provider's own error | try again |
 
