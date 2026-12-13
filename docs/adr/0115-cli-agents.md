@@ -1,0 +1,169 @@
+# 0115. Drive Puzzle from Claude Code and Antigravity as agent engines
+
+- Status: Proposed
+- Date: 2026-12-13
+
+## Context
+
+The built-in agent (ADR 0015, 0084) talks to a model through a provider: an API wire
+(Anthropic, OpenAI, Gemini, the chat-style ones) that makes one model call at a time.
+Puzzle runs the loop: it sends the prompt and tools, runs the tool calls in-process
+through the same MCP tools outside agents use (`agent.mcp.build_server(outside=False)`),
+sends the results back, and repeats. The provider needs an API key, kept in the
+keychain or an environment variable, never seen by a tool.
+
+The maintainer wants two coding-agent CLIs as options as well, both inside Puzzle and
+headless:
+
+- **Claude Code** (`claude`): Anthropic's CLI, signed in with a Claude subscription or a
+  key of its own. It has a print mode (`-p`) with streamed JSON in and out, MCP servers
+  given per run (`--mcp-config`, `--strict-mcp-config`), its built-in tools limited by
+  flags, a model choice and sessions resumed by id. Its first streamed event lists the
+  tools it has.
+- **Google Antigravity CLI** (`agy`): Google's, signed in with a Google account. It
+  reads MCP servers from a JSON file (`mcpServers`, stdio `command`/`args`), and is
+  reported to have a print mode with a timeout and an option that approves every tool
+  request. One third-party package reports its print mode broken, its flags have
+  changed between 1.0 and 1.2, and no flag found so far turns its built-in tools off.
+
+Either CLI runs its own loop: it decides which tool to call and calls it itself, over
+MCP. So it is not one more provider (a provider answers one call; Puzzle loops), but a
+second kind of engine for the agent: Puzzle starts it, gives it Puzzle's tools and
+nothing else, and shows what it does.
+
+Already true, and kept:
+
+- Every project change goes through the command layer, so autonomy levels, proposals,
+  the budget gate on solves, versions and the history apply to whoever calls the tools.
+- Keys never pass through Puzzle's tools. The CLIs sign in themselves: Puzzle reads no
+  credential of theirs.
+- An outside MCP client already works: `puzzle mcp PROJECT` serves every tool, and a
+  user can add it to either CLI by hand.
+
+## Decision
+
+### 1. Two engines behind one agent
+
+`agent/engines.py` defines what the agent panel and `puzzle ask` drive: `ask(text,
+on_event, stop, attachments)` returning the reply, the conversation kept per project,
+`tokens`/usage, and the same `Event` kinds (delta, text, tool_call, tool_result, error,
+usage, status, note). Two implementations:
+
+- `Agent` as now: a provider, Puzzle's loop.
+- `CliAgent` (`agent/cli_agents.py`): a CLI's loop, one process per turn.
+
+Settings > Agent and `agent.toml` choose the engine: a provider (as now) or a CLI
+(`engine = "cli"`, `[cli.<id>]` with the program's path when not on PATH and the model
+to ask for, passed through; never a key). The model chip lists the CLIs found beside
+the providers' models ("Claude Code (CLI): opus", "Antigravity (CLI)").
+
+### 2. The CLIs' catalogue
+
+`agent/catalog.py` gains `CLI_AGENTS`: per CLI its programs, how it is found and its
+version read (`--version`), the lowest version measured, and how each of these is said
+on its command line: print mode and streamed output, the system prompt appended, the
+model, the MCP configuration for this run alone, built-in tools off, a session resumed,
+and the reader of its stream (`claude_code`, `antigravity`). A CLI is offered only
+where every entry is filled and measured (step 0).
+
+### 3. Puzzle's tools and nothing else
+
+Each turn starts the CLI:
+
+- in a scratch folder of the run, never the project folder, so a file tool that slipped
+  through would see nothing of the project;
+- with a per-run MCP configuration naming one server, `puzzle mcp PROJECT --name <cli>
+  --engine`, and the CLI told to use no other (`--strict-mcp-config` on Claude Code);
+- with its built-in tools off (file, shell, web, task tools), by its own flag;
+- with its permission prompts off for Puzzle's server only: Puzzle's gates (autonomy,
+  proposals, the budget) are the permissions.
+
+The first event of its stream lists the tools it has. A tool that isn't Puzzle's ends
+the turn before anything runs, with the error `cli_tools` saying which. A CLI that
+can't be held to Puzzle's tools is not offered.
+
+`puzzle mcp --engine` serves as the built-in agent is served: the core tool set and
+groups loaded by `tools_load` (ADR 0090 package 12, under its 8k-token prompt and 30
+tools), INSTRUCTIONS and the skills' catalogue, images only when `send_images` says so
+(these are remote models: ADR 0015). The actor is `Actor("agent", "claude-code" or
+"antigravity", model=...)`. The turn's id comes in `PUZZLE_AGENT_TURN`, so the
+turn's changes are undone as one (`undo_turn`) and text from outside Puzzle makes the
+rest of the turn's changes proposals, as for the built-in agent.
+
+### 4. Inside Puzzle
+
+The agent panel runs a CLI turn as it runs a provider's: its stream read into the
+transcript (text as Markdown, thinking folded, each tool call one folded line), the
+status line and Stop (the process tree killed, `jobs.processes`), attachments (images
+and PDFs as the CLI takes them in its streamed input; text inline), the conversation
+continued by the CLI's own session id kept with the chat (`agent/chats.py`, the user
+data folder). `MainWindow.agent_turn` holds reloads to the turn's end, as now; the
+server's changes reach the window through `history.jsonl`. A CLI's reported cost or
+tokens show as the turn's usage.
+
+### 5. Headless
+
+- `puzzle ask PROJECT "question" --engine claude-code|antigravity [--model M]
+  [--continue]` runs one turn in a terminal, printing tool calls as now; exit code 0
+  on a reply, 1 on an error.
+- `puzzle agent connect claude-code|antigravity PROJECT` prints the command that adds
+  Puzzle's server to the CLI for the user's own sessions (`claude mcp add puzzle --
+  puzzle mcp PROJECT --name claude-code`, or the `mcpServers` entry for `agy`). It
+  writes no CLI's configuration itself: that file is the user's.
+
+### 6. Signing in
+
+The CLIs keep their own sign-in. Puzzle finds a CLI, reads its version, and reports one
+that isn't signed in from its own error (the reader classifies it: `cli_signin`, "sign
+in to Claude Code in a terminal: claude"). Puzzle never starts a sign-in or reads a
+credential. Each user brings their own installed CLI and account; Puzzle ships neither.
+
+### 7. Antigravity after a check
+
+Claude Code is built first. Antigravity is offered only once step 0 shows, on an
+installed copy, that its print mode answers, that one run can use its own MCP file
+without changing the user's, that its built-in tools can be turned off, and that its
+output can be read as it streams. Until then it is listed under Settings > Agent as not
+available, with the reason.
+
+## Consequences
+
+- A user with a Claude subscription or a Google account drives Puzzle without an API
+  key, in the panel or a terminal, with the same gates and history as the built-in agent.
+- Two loops to keep: Puzzle's for providers, the CLI's own for CLIs. What a CLI does
+  between tool calls is its own (its prompt, its retries); Puzzle sees only its stream.
+- The CLIs change often: flags and stream formats are pinned by measured versions and
+  read by recorded streams in tests (`tests/data/cli_agents/`); a newer CLI is tried and
+  warned of, an older one refused.
+- A CLI turn is a process start each time (seconds); the provider path stays the fast one.
+- If a CLI later gains a tool Puzzle doesn't expect, the first-event check stops the
+  turn rather than letting it run.
+
+## Alternatives considered
+
+- **A CLI as one more provider wire.** A provider answers one call and Puzzle loops; a
+  CLI loops itself and calls tools over MCP. Wrapping it as a provider would run two
+  loops against each other. Rejected.
+- **The Claude Agent SDK** (Python, over the same CLI). One more dependency in the app
+  for one CLI of two; the plain process and stream serve both. Revisit if the CLI's
+  stream proves harder to read than the SDK.
+- **The Agent Client Protocol** (one protocol for several coding agents). Not yet known
+  for Antigravity; revisit when both speak it.
+- **Leaving the CLIs' own tools on, in the project folder.** They could then write
+  project files past the command layer, with no undo or history. Rejected.
+- **Writing the CLIs' MCP configuration for the user.** Their configuration is the user's
+  file; printing the command keeps Puzzle out of it.
+
+## Steps
+
+0. Measured, on installed copies: each CLI's version, print mode, streamed events (a
+   recorded stream per kind kept for tests), the per-run MCP configuration, tools off
+   and the first event's tool list, resume, Stop, an image attached, a signed-out run's
+   error, and a turn's time against the provider path on the same question.
+1. `engines.py`, `cli_agents.py` with Claude Code, `puzzle mcp --engine`,
+   `PUZZLE_AGENT_TURN`, `puzzle ask --engine`, `puzzle agent connect`.
+2. The panel and Settings > Agent: engine choice, the model chip, Stop, attachments,
+   resume with the chat.
+3. Antigravity, if step 0 passed for it.
+4. The skill `cli-agents` and a help section (Settings > Agent), the ADR in
+   `WITH_SKILLS` and `WITH_HELP`, the reference regenerated.
