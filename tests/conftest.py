@@ -234,13 +234,16 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 @pytest.fixture(autouse=True)
 def _fresh_settings():
-    """Every test starts from the default preferences (ADR 0024) and no materials of the
-    user's own (ADR 0020), and leaves none behind."""
+    """Every test starts from the default preferences (ADR 0024), the default agent
+    settings and no materials of the user's own (ADR 0020), and leaves none behind: a
+    Claude Code engine chosen by one test (ADR 0115) had answered another's agent."""
     import puzzle.settings as settings
+    from puzzle.agent.settings import settings_path as agent_settings
     from puzzle.materials import custom_library_path, reload_library
 
     def clean():
         settings.settings_path().unlink(missing_ok=True)
+        agent_settings().unlink(missing_ok=True)
         settings.window_state_path().unlink(missing_ok=True)
         custom = custom_library_path()
         custom.unlink(missing_ok=True)
