@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -65,11 +66,14 @@ def _bolt_index(comp, name: str) -> int:
 
 
 def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True,
-                 model: str = "", suite: str = "", cancel=None) -> MCPServer:  # fmt: skip
+                 model: str = "", suite: str = "", cancel=None,
+                 engine: bool = False) -> MCPServer:  # fmt: skip
     """The tools, for an outside agent (`outside`, refused when the project's MCP access
     is off) or for the built-in agent in-process (agent.agent), which the setting does
     not cover. `cancel` (anything with `is_set()`, the built-in agent's Stop) reaches
-    the runs its tools start.
+    the runs its tools start. `engine` (ADR 0115): a CLI started by Puzzle as the
+    agent's engine, an outside client held as the built-in agent is: text from outside
+    Puzzle makes the rest of its turn proposals.
 
     One session serves every call (ADR 0090, AGENT-7): the project is read again for
     each, but a version of it "as found" is made once, at the first change, not at each
@@ -93,7 +97,7 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         the turn's changes are proposed for the user to review (UXA-11)."""
         nonlocal actor
         turn["untrusted"] = True
-        if not outside:
+        if not outside or engine:
             actor = replace(actor, cautious=True)
 
     def progress(event) -> None:
@@ -3485,11 +3489,49 @@ def _skill_prompts(server: MCPServer) -> None:
             description=f"Use when: {skill.description}"))  # fmt: skip
 
 
-def serve(root: Path, client: str = "mcp-client") -> None:
+def serve(root: Path, client: str = "mcp-client", *, engine: bool = False,
+          model: str = "", images: bool = False) -> None:  # fmt: skip
+    """Serve over stdio. `engine` (ADR 0115): for a CLI Puzzle started as the agent's
+    engine: the turn's id from `PUZZLE_AGENT_TURN` (its changes undone as one), text
+    from outside Puzzle making the rest of the turn proposals, and `render` only with
+    `images` (the CLIs' models are remote: ADR 0015)."""
     if Session(root).project.agent.mcp == "off":
         raise PuzzleError(
             "MCP access is off for this project",
             code="not_allowed",
             details={"enable": "puzzle autonomy PROJECT --mcp local"},
         )
-    build_server(root, client).run("stdio")
+    server = build_server(root, client, model=model, engine=engine)
+    if engine:
+        engine_hooks(server, os.environ.get("PUZZLE_AGENT_TURN", ""), images=images)
+    server.run("stdio")
+
+
+def engine_hooks(server: MCPServer, turn_id: str, *, images: bool) -> None:
+    """A CLI engine's server (ADR 0115): its turn begun, `render` dropped unless
+    pictures may go, and each tool returning text from outside Puzzle marking the turn
+    untrusted (UXA-11), as `Agent._call` does for the built-in agent."""
+    from puzzle.agent import evidence
+    from puzzle.agent.toolsets import UNTRUSTED
+
+    server.begin_turn(turn_id)
+    tools = server._tool_manager._tools
+    if not images:
+        tools.pop("render", None)
+    for name in UNTRUSTED & set(tools):
+        t = tools[name]
+        t.fn = _marking(t.fn, name, server.read_untrusted, evidence.wrap_untrusted)
+
+
+def _marking(fn, name: str, mark, wrap):
+    """`fn` whose result is wrapped as untrusted text and marks the turn."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        result = fn(*args, **kwargs)
+        mark()
+        if isinstance(result, str):
+            return wrap(name, result)
+        return {"untrusted": wrap(name, json.dumps(result, default=str))}
+
+    return wrapper

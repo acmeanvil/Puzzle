@@ -451,12 +451,24 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("mcp", help="serve the project to AI agents over MCP (stdio)")
     p.add_argument("project", type=Path)
     p.add_argument("--name", default="mcp-client", help="how the agent appears in the history")
+    p.add_argument("--engine", action="store_true",
+                   help="for a CLI Puzzle starts as the agent's engine (ADR 0115): the "
+                        "turn from PUZZLE_AGENT_TURN; outside text makes the rest "
+                        "proposals")  # fmt: skip
+    p.add_argument("--images", action="store_true", help="--engine: offer the render tool")
+    p.add_argument("--model", default="", help="--engine: the model, for the history")
     p.set_defaults(handler=_mcp)
 
-    p = sub.add_parser("ask", help="ask the built-in agent (provider from agent.toml)")
+    p = sub.add_parser("ask", help="ask the agent (provider or CLI from agent.toml)")
     p.add_argument("project", type=Path)
     p.add_argument("question")
     p.add_argument("--quiet", action="store_true", help="print only the answer")
+    p.add_argument("--engine", choices=["provider", "claude-code", "antigravity"],
+                   help="a provider (Puzzle's loop) or a coding-agent CLI's (ADR 0115); "
+                        "default: agent.toml's")  # fmt: skip
+    p.add_argument("--model", help="a CLI engine's model (passed through to it)")
+    p.add_argument("--continue", dest="resume", action="store_true",
+                   help="a CLI engine: continue this project's last terminal chat")  # fmt: skip
     p.set_defaults(handler=_ask)
 
     p = sub.add_parser("check-geometry", help="what would trouble meshing: gaps, slivers, ...")
@@ -801,8 +813,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--walltime", default="01:00:00", help="HH:MM:SS")
     p.set_defaults(handler=_hosts)
 
-    p = sub.add_parser("agent", help="choose the local expert model by measurement (ADR 0022)")
-    p.add_argument("action", choices=["pick"])
+    p = sub.add_parser("agent", help="pick: choose the local expert model by measurement "
+                                     "(ADR 0022); connect CLI PROJECT: the command adding "
+                                     "Puzzle to a coding-agent CLI (ADR 0115)")  # fmt: skip
+    p.add_argument("action", choices=["pick", "connect"])
+    p.add_argument("rest", nargs="*", help="connect: the CLI (claude-code, antigravity) and "
+                                           "the project")  # fmt: skip
     p.add_argument("--base-url", default="http://localhost:11434/v1",
                    help="the local endpoint (Ollama, llama.cpp, LM Studio)")  # fmt: skip
     p.add_argument("--model", action="append", help="only these models (repeatable)")
@@ -1381,7 +1397,45 @@ def _mcp(args) -> int:
     from puzzle.agent.mcp import serve
 
     _load(args.project)
-    serve(args.project, client=args.name)
+    serve(args.project, client=args.name, engine=args.engine, model=args.model,
+          images=args.images)  # fmt: skip
+    return 0
+
+
+def _show_agent_event(e, quiet: bool) -> None:
+    if quiet or e.kind == "text":
+        return
+    if e.kind == "tool_call":
+        print(f"  -> {e.text} {e.data.get('arguments', {})}", flush=True)
+    elif e.kind in ("tool_result", "error"):
+        mark = "x" if e.kind == "error" else "<-"
+        print(f"  {mark} {(e.text.splitlines() or [''])[0][:120]}", flush=True)
+    elif e.kind == "note":
+        print(f"  ({e.text})", flush=True)
+
+
+def _ask_cli(args, cli: str) -> int:
+    """One turn through a coding-agent CLI (ADR 0115 decision 5)."""
+    from puzzle.agent import chats
+    from puzzle.agent.engines import CliEngine
+    from puzzle.errors import PuzzleError
+
+    chat = None
+    if args.resume:
+        kept = [c for c in chats.listing(args.project) if c["provider"] == f"cli:{cli}"]
+        if kept:
+            chat = chats.load(args.project, kept[0]["id"])
+    engine = CliEngine(args.project, cli, model=args.model, chat=chat, keep=True)
+    try:
+        print(engine.ask(args.question, lambda e: _show_agent_event(e, args.quiet)))
+    except PuzzleError as exc:
+        print(f"{exc} ({exc.code})")
+        return 1
+    if not args.quiet:
+        cost = f", ${engine.cost:.4f}" if engine.cost else ""
+        model = f" {engine.model}" if engine.model else ""
+        print(f"({engine.label}{model}: {engine.tokens['input']} in / "
+              f"{engine.tokens['output']} out tokens{cost})")  # fmt: skip
     return 0
 
 
@@ -1392,6 +1446,10 @@ def _ask(args) -> int:
 
     _load(args.project)
     settings = load_settings()
+    if args.engine in ("claude-code", "antigravity"):
+        return _ask_cli(args, args.engine)
+    if args.engine is None and settings.engine == "cli":
+        return _ask_cli(args, settings.cli.agent)
     try:
         provider = settings.build()
     except ProviderError as exc:
@@ -1399,17 +1457,8 @@ def _ask(args) -> int:
         return 1
     agent = Agent(args.project, provider, images=settings.images_allowed(provider))
 
-    def show(e) -> None:
-        if args.quiet or e.kind == "text":
-            return
-        if e.kind == "tool_call":
-            print(f"  -> {e.text} {e.data.get('arguments', {})}")
-        elif e.kind in ("tool_result", "error"):
-            mark = "x" if e.kind == "error" else "<-"
-            print(f"  {mark} {(e.text.splitlines() or [''])[0][:120]}")
-
     try:
-        print(agent.ask(args.question, show))
+        print(agent.ask(args.question, lambda e: _show_agent_event(e, args.quiet)))
     except ProviderError as exc:
         print(exc.plain(settings.label()))
         print(f"  ({exc})")
@@ -2118,9 +2167,23 @@ def _hosts(args) -> int:
 
 
 def _agent_pick(args) -> int:
-    """Find, fit, measure and rank the endpoint's models; recommend one (ADR 0022)."""
+    """Find, fit, measure and rank the endpoint's models; recommend one (ADR 0022).
+    `connect`: print the command adding Puzzle's server to a CLI (ADR 0115)."""
     import sys as _sys
 
+    if args.action == "connect":
+        from puzzle.agent.engines import connect_command
+        from puzzle.errors import PuzzleError
+
+        if len(args.rest) != 2:
+            print("usage: puzzle agent connect claude-code|antigravity PROJECT")
+            return 2
+        try:
+            print(connect_command(args.rest[0], Path(args.rest[1])))
+        except PuzzleError as exc:
+            print(exc)
+            return 1
+        return 0
     from puzzle.agent import pick
 
     _sys.path.insert(0, str(Path(__file__).parents[2] / "tests"))

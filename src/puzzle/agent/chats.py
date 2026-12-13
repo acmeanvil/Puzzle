@@ -54,12 +54,14 @@ class Chat:
     plan: list[dict[str, str]] = field(default_factory=list)
     turns: list[dict[str, Any]] = field(default_factory=list)
     messages: list[dict[str, Any]] = field(default_factory=list)
+    session: str = ""  # a CLI engine's own session id, to continue it (ADR 0115)
 
     def to_dict(self) -> dict[str, Any]:
         return {"format": FORMAT, "id": self.id, "title": self.title,
                 "created": self.created, "updated": self.updated,
                 "provider": self.provider, "model": self.model, "plan": self.plan,
-                "turns": self.turns, "messages": [_kept(m) for m in self.messages]}  # fmt: skip
+                "turns": self.turns, "messages": [_kept(m) for m in self.messages]} | (
+                    {"session": self.session} if self.session else {})  # fmt: skip
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Chat:
@@ -67,7 +69,8 @@ class Chat:
                    created=data.get("created", ""), updated=data.get("updated", ""),
                    provider=data.get("provider", ""), model=data.get("model", ""),
                    plan=list(data.get("plan") or []), turns=list(data.get("turns") or []),
-                   messages=[_restored(m) for m in data.get("messages") or []])  # fmt: skip
+                   messages=[_restored(m) for m in data.get("messages") or []],
+                   session=data.get("session", ""))  # fmt: skip
 
 
 def _kept(m: dict[str, Any]) -> dict[str, Any]:
@@ -130,7 +133,7 @@ def _prune(where: Path) -> None:
 
 
 def listing(root: Path) -> list[dict[str, str]]:
-    """The project's chats, newest first: id, title, updated, model."""
+    """The project's chats, newest first: id, title, updated, model, provider."""
     out = []
     for path in folder(root).glob("*.json"):
         try:
@@ -139,7 +142,8 @@ def listing(root: Path) -> list[dict[str, str]]:
             continue  # a damaged file is skipped, never fatal
         out.append({"id": data.get("id", path.stem), "title": data.get("title", ""),
                     "updated": data.get("updated", ""),
-                    "model": data.get("model", "")})  # fmt: skip
+                    "model": data.get("model", ""),
+                    "provider": data.get("provider", "")})  # fmt: skip
     return sorted(out, key=lambda c: c["updated"], reverse=True)
 
 

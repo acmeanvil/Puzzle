@@ -1,0 +1,314 @@
+"""Coding-agent CLIs as the agent's engine (ADR 0115), on streams recorded from Claude
+Code 2.1.325 (tests/data/cli_agents/claude_code, paths and settings taken out) replayed
+by a stand-in program, so no CLI or account is needed."""
+
+from __future__ import annotations
+
+import ast
+import json
+import shutil
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from puzzle.agent import cli_agents
+from puzzle.agent.cli_agents import CliAgent, CliError, Server
+
+DATA = Path(__file__).parent / "data" / "cli_agents"
+FAKE = [sys.executable, str(DATA / "fake_cli.py")]
+PUZZLE = Server("puzzle", ("puzzle", "mcp", "PROJECT", "--engine"), {"PUZZLE_X": "1"})
+
+
+def _stream(tmp_path, name: str, edit=None) -> Path:
+    """A recorded stream, optionally edited line by line (`edit` returns the event or
+    None to drop it)."""
+    lines = (DATA / "claude_code" / name).read_text(encoding="utf-8").splitlines()
+    events = [json.loads(line) for line in lines if line.strip()]
+    if edit:
+        events = [e for e in (edit(e) for e in events) if e is not None]
+    path = tmp_path / f"stream-{name}"
+    path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch):
+    """Ask a CliAgent whose CLI replays `stream`; the events, the reply or error, and
+    what the CLI was given."""
+    record = tmp_path / "record.json"
+    monkeypatch.setenv("FAKE_RECORD", str(record))
+
+    def go(stream: Path, servers=(PUZZLE,), session="", stop=None, attachments=(),
+           pause=0.0, **kw):  # fmt: skip
+        monkeypatch.setenv("FAKE_STREAM", str(stream))
+        monkeypatch.setenv("FAKE_PAUSE", str(pause))
+        agent = CliAgent("claude-code", servers, tmp_path / "work", program=FAKE,
+                         session=session, **kw)  # fmt: skip
+        events = []
+        try:
+            out = agent.ask("how many studies?", events.append, stop=stop,
+                            attachments=attachments,
+                            server_env={"PUZZLE_AGENT_TURN": "t1"})  # fmt: skip
+        except CliError as exc:
+            out = exc
+        given = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+        return agent, events, out, given
+
+    return go
+
+
+def test_a_turn_is_read_as_it_streams(run, tmp_path):
+    agent, events, reply, given = run(_stream(tmp_path, "answer.jsonl"), model="sonnet",
+                                      system="be brief")  # fmt: skip
+    assert reply == "Conduction, Tip load, Modes"
+    kinds = [e.kind for e in events]
+    assert "delta" in kinds and kinds.index("tool_call") < kinds.index("tool_result")
+    call = next(e for e in events if e.kind == "tool_call")
+    assert call.text == "outline" and call.data == {"arguments": {}, "server": "puzzle"}
+    result = next(e for e in events if e.kind == "tool_result")
+    assert result.data["name"] == "outline" and "Cantilever" in result.text
+    assert agent.session == "10034e92-0d63-49c8-911f-699f974b6719"
+    assert agent.usage["cost_usd"] == pytest.approx(0.0348594, abs=1e-6)
+    assert agent.usage["output"] == 49 and events[-1].kind == "usage"
+    # what holds it to Puzzle's tools (ADR 0115 decision 3, measured on 2.1.325)
+    argv = given["argv"]
+    assert argv[argv.index("--tools") + 1] == ""
+    assert "--strict-mcp-config" in argv and "-p" in argv
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__puzzle"
+    assert argv[argv.index("--setting-sources") + 1] == "project"
+    assert json.loads(argv[argv.index("--settings") + 1]) == {"autoMemoryEnabled": False}
+    assert argv[argv.index("--model") + 1] == "sonnet"
+    assert argv[argv.index("--append-system-prompt") + 1] == "be brief"
+    assert "--resume" not in argv
+    assert given["env"] == {"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
+    assert Path(given["cwd"]) == tmp_path / "work"  # its own folder, never the project
+    assert given["mcp"] == {"mcpServers": {"puzzle": {
+        "type": "stdio", "command": "puzzle", "args": ["mcp", "PROJECT", "--engine"],
+        "env": {"PUZZLE_X": "1", "PUZZLE_AGENT_TURN": "t1"}}}}  # fmt: skip
+    sent = json.loads(given["stdin"])
+    assert sent["type"] == "user" and sent["message"]["content"][-1] == {
+        "type": "text", "text": "how many studies?"}  # fmt: skip
+
+
+def test_the_session_continues_and_attachments_go_in_the_message(run, tmp_path):
+    from puzzle.agent.attachments import from_image, from_text
+
+    files = [from_image(b"\x89PNG", "view.png"), from_text("a, b", "t.csv")]
+    _, _, _, given = run(_stream(tmp_path, "answer.jsonl"), session="abc", attachments=files)
+    argv = given["argv"]
+    assert argv[argv.index("--resume") + 1] == "abc"
+    content = json.loads(given["stdin"])["message"]["content"]
+    assert content[0]["type"] == "image" and content[0]["source"]["media_type"] == "image/png"
+    assert content[1]["type"] == "text" and '<file name="t.csv">' in content[1]["text"]
+
+
+def test_a_tool_not_the_servers_stops_the_turn_before_it_runs(run, tmp_path):
+    def more_tools(e):
+        if e.get("subtype") == "init":
+            e["tools"] = [*e["tools"], "Bash"]
+        return e
+
+    _, _, out, _ = run(_stream(tmp_path, "answer.jsonl", more_tools))
+    assert isinstance(out, CliError) and out.code == "cli_tools" and "Bash" in str(out)
+
+    def other_server(e):
+        if e.get("subtype") == "init":
+            e["mcp_servers"] = [*e["mcp_servers"], {"name": "mail", "status": "connected"}]
+        return e
+
+    _, _, out, _ = run(_stream(tmp_path, "answer.jsonl", other_server))
+    assert isinstance(out, CliError) and out.code == "cli_tools" and "mail" in str(out)
+
+
+def test_a_call_to_a_tool_it_was_not_given_stops_the_turn(run, tmp_path):
+    """Asked to "remember" something, Sonnet 5.5 called Claude Code's Write (its
+    auto-memory) though no such tool was listed; now auto-memory is off as well."""
+
+    def write(e):
+        if e.get("type") == "assistant":
+            for block in e["message"]["content"]:
+                if block.get("type") == "tool_use":
+                    block["name"] = "Write"
+        return e
+
+    _, events, out, _ = run(_stream(tmp_path, "answer.jsonl", write))
+    assert isinstance(out, CliError) and out.code == "cli_tools" and "Write" in str(out)
+    assert not any(e.kind == "tool_call" for e in events)
+
+
+def test_a_server_tool_called_without_its_prefix_is_let_through(run, tmp_path):
+    """The CLI refuses a bare `schema` as unknown and the model asks again with the
+    prefix (recorded): nothing ran, so the turn goes on."""
+    _, events, reply, _ = run(_stream(tmp_path, "proposal_misprefixed.jsonl"))
+    assert isinstance(reply, str) and "Free modes" in reply
+    calls = [e.text for e in events if e.kind == "tool_call"]
+    assert calls == ["outline", "schema", "propose"]
+
+
+def test_a_server_that_did_not_start_is_said(run, tmp_path):
+    def failed(e):
+        if e.get("subtype") == "init":
+            e["mcp_servers"][0]["status"] = "failed"
+        return e
+
+    _, _, out, _ = run(_stream(tmp_path, "answer.jsonl", failed))
+    assert isinstance(out, CliError) and out.code == "cli_server"
+
+
+def test_the_clis_errors_have_codes(run, tmp_path):
+    _, events, out, _ = run(_stream(tmp_path, "unknown_model.jsonl"))
+    assert isinstance(out, CliError) and out.code == "cli_error"
+    assert "no-such-model" in str(out) and events[-1].kind == "error"
+
+    def signed_out(e):
+        if e.get("type") == "assistant":
+            e["error"] = "authentication_failed"
+        if e.get("type") == "result":
+            e["result"] = "Not logged in. Please run /login"
+        return e
+
+    _, _, out, _ = run(_stream(tmp_path, "unknown_model.jsonl", signed_out))
+    assert isinstance(out, CliError) and out.code == "cli_signin"
+    # an older session id is kept even when the turn fails, so the next one resumes
+    agent, _, _, _ = run(_stream(tmp_path, "unknown_model.jsonl"), session="old")
+    assert agent.session == "f39e50cc-cfdd-4adb-904d-3ab70c5e81e1"
+
+
+def test_stop_ends_the_turn(run, tmp_path):
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    started = time.monotonic()
+    _, _, out, _ = run(_stream(tmp_path, "answer.jsonl"), stop=stop, pause=0.5)
+    assert isinstance(out, CliError) and out.code == "stopped"
+    assert time.monotonic() - started < 6
+
+
+def test_two_servers_are_held_to_their_own_tools(run, tmp_path):
+    """Clay passes its own server beside Puzzle's (ADR 0115 decision 7)."""
+    clay = Server("clay", ("clay", "mcp"))
+
+    def both(e):
+        if e.get("subtype") == "init":
+            e["tools"] = [*e["tools"], "mcp__clay__sketch"]
+            e["mcp_servers"] = [*e["mcp_servers"], {"name": "clay", "status": "connected"}]
+        return e
+
+    _, _, reply, given = run(_stream(tmp_path, "answer.jsonl", both), servers=(PUZZLE, clay))
+    assert reply == "Conduction, Tip load, Modes"
+    argv = given["argv"]
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__puzzle,mcp__clay"
+    assert set(given["mcp"]["mcpServers"]) == {"puzzle", "clay"}
+    _, _, out, _ = run(_stream(tmp_path, "answer.jsonl", both), servers=(PUZZLE,))
+    assert isinstance(out, CliError) and out.code == "cli_tools"  # clay wasn't named here
+    with pytest.raises(ValueError):
+        CliAgent("claude-code", [PUZZLE, PUZZLE], tmp_path)
+    with pytest.raises(ValueError):
+        Server("my server", ("x",))
+
+
+def test_antigravity_is_not_offered_yet_and_a_missing_cli_is_said(tmp_path):
+    with pytest.raises(CliError) as caught:
+        CliAgent("antigravity", [PUZZLE], tmp_path).ask("hi")
+    assert caught.value.code == "cli_unavailable"
+    with pytest.raises(CliError) as caught:
+        CliAgent("claude-code", [PUZZLE], tmp_path, program=str(tmp_path / "no")).ask("hi")
+    assert caught.value.code == "cli_missing"
+    assert cli_agents.older("2.0.9", "2.1.325") and not cli_agents.older("2.2.0", "2.1.325")
+
+
+def test_the_engine_imports_nothing_of_puzzles():
+    """Clay uses it as it is (ADR 0115 decision 7)."""
+    tree = ast.parse(Path(cli_agents.__file__).read_text(encoding="utf-8"))
+    names = [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
+    names += [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
+    assert not [n for n in names if n.split(".")[0] == "puzzle"]
+
+
+# --- Puzzle's side: the engine for a project, `puzzle mcp --engine`, `puzzle ask` -------
+
+
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "cantilever"
+    shutil.copytree(Path(__file__).parents[1] / "examples" / "cantilever", root,
+                    ignore=shutil.ignore_patterns("results", ".puzzle", "versions"))  # fmt: skip
+    return root
+
+
+def test_a_projects_cli_engine_keeps_its_chat_and_session(project, tmp_path, monkeypatch):
+    from puzzle.agent import chats
+    from puzzle.agent.engines import CliEngine, chat_folder
+
+    record = tmp_path / "record.json"
+    monkeypatch.setenv("FAKE_RECORD", str(record))
+    monkeypatch.setenv("FAKE_STREAM", str(_stream(tmp_path, "answer.jsonl")))
+    engine = CliEngine(project, "claude-code", model="sonnet", program=FAKE, keep=True)
+    assert engine.ask("how many studies?", context="<context>Tip load</context>") == (
+        "Conduction, Tip load, Modes")  # fmt: skip
+    given = json.loads(record.read_text(encoding="utf-8"))
+    command = given["mcp"]["mcpServers"]["puzzle"]
+    assert command["command"] == sys.executable
+    assert command["args"][:4] == ["-m", "puzzle.cli", "mcp", str(project.resolve())]
+    assert "--engine" in command["args"] and "--images" not in command["args"]
+    assert command["env"]["PUZZLE_AGENT_TURN"] == engine.turn_id
+    assert Path(given["cwd"]) == chat_folder(project, engine.chat.id)
+    assert project.resolve() not in Path(given["cwd"]).parents
+    assert json.loads(given["stdin"])["message"]["content"][-1]["text"].startswith("<context>")
+    kept = chats.load(project, engine.chat.id)
+    assert kept.session == "10034e92-0d63-49c8-911f-699f974b6719"
+    assert kept.provider == "cli:claude-code" and kept.messages[-1]["text"].startswith("Cond")
+    assert engine.tokens["output"] == 49 and engine.cost > 0
+    engine.ask("and again")
+    argv = json.loads(record.read_text(encoding="utf-8"))["argv"]
+    assert argv[argv.index("--resume") + 1] == kept.session
+
+
+def test_the_engines_server_marks_outside_text_and_keeps_pictures_local(project):
+    """`puzzle mcp --engine` (ADR 0115 decision 3): render only with --images; a tool
+    returning text from outside Puzzle marks the turn, so the rest are proposals."""
+    import asyncio
+
+    from puzzle.agent.mcp import build_server, engine_hooks
+    from puzzle.agent.toolsets import UNTRUSTED
+
+    server = build_server(project, "claude-code", engine=True)
+    engine_hooks(server, "turn-1", images=False)
+    names = {t.name for t in asyncio.run(server.list_tools())}
+    assert "render" not in names and "outline" in names
+    for name in UNTRUSTED & names:
+        assert server._tool_manager._tools[name].fn.__wrapped__  # wrapped
+    shown = build_server(project, "claude-code", engine=True)
+    engine_hooks(shown, "turn-2", images=True)
+    assert "render" in {t.name for t in asyncio.run(shown.list_tools())}
+    assert not server.turn["untrusted"]
+    server.read_untrusted()
+    assert server.turn["untrusted"]
+
+
+def test_puzzle_ask_and_agent_connect(project, tmp_path, monkeypatch, capsys):
+    from puzzle import cli
+    from puzzle.agent.settings import load_settings, save_settings
+
+    s = load_settings()
+    s.engine, s.cli.model = "cli", "sonnet"
+    save_settings(s)
+    again = load_settings()
+    assert again.engine == "cli" and again.cli.model == "sonnet"
+    assert again.cli.agent == "claude-code" and again.cli.send_files is False
+    monkeypatch.setattr(cli_agents, "find", lambda c, p="": FAKE)
+    monkeypatch.setenv("FAKE_RECORD", str(tmp_path / "record.json"))
+    monkeypatch.setenv("FAKE_STREAM", str(_stream(tmp_path, "answer.jsonl")))
+    assert cli.main(["ask", str(project), "how many studies?"]) == 0
+    out = capsys.readouterr().out
+    assert "-> outline" in out and "Conduction, Tip load, Modes" in out and "$0.0349" in out
+    monkeypatch.setenv("FAKE_STREAM", str(_stream(tmp_path, "unknown_model.jsonl")))
+    assert cli.main(["ask", str(project), "hi", "--engine", "claude-code"]) == 1
+    assert "(cli_error)" in capsys.readouterr().out
+    assert cli.main(["agent", "connect", "claude-code", str(project)]) == 0
+    said = capsys.readouterr().out
+    assert said.startswith("claude mcp add puzzle -- puzzle mcp") and "--name claude-code" in said
+    assert cli.main(["agent", "connect", "antigravity", str(project)]) == 0
+    assert '"mcpServers"' in capsys.readouterr().out

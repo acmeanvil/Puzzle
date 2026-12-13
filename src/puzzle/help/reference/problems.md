@@ -31,6 +31,36 @@ The agent's compute budget is spent.
 
 Another client holds the project lock.
 
+<!-- key: problem:cli_error, error:cli_error -->
+### cli_error
+
+The coding-agent CLI reported an error or ended without a reply.
+
+<!-- key: problem:cli_missing, error:cli_missing -->
+### cli_missing
+
+The coding-agent CLI chosen as the agent's engine isn't installed or couldn't start (ADR 0115): install it, or give its program in Settings > Agent.
+
+<!-- key: problem:cli_server, error:cli_server -->
+### cli_server
+
+Puzzle's MCP server didn't start for the coding-agent CLI.
+
+<!-- key: problem:cli_signin, error:cli_signin -->
+### cli_signin
+
+The coding-agent CLI isn't signed in: sign in to it in a terminal (claude, agy); Puzzle never reads its credentials.
+
+<!-- key: problem:cli_tools, error:cli_tools -->
+### cli_tools
+
+The coding-agent CLI had or called a tool that isn't Puzzle's: the turn was stopped before it ran (ADR 0115 decision 3).
+
+<!-- key: problem:cli_unavailable, error:cli_unavailable -->
+### cli_unavailable
+
+That coding-agent CLI isn't offered as an engine yet (ADR 0115).
+
 <!-- key: problem:confirmation_required, error:confirmation_required -->
 ### confirmation_required
 

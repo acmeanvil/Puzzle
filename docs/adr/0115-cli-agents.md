@@ -59,7 +59,8 @@ the providers' models ("Claude Code (CLI): opus", "Antigravity (CLI)").
 
 ### 2. The CLIs' catalogue
 
-`agent/catalog.py` gains `CLI_AGENTS`: per CLI its programs, how it is found and its
+`agent/cli_agents.py` holds `CLIS` (built in its own file rather than `agent/catalog.py`,
+so it imports nothing of Puzzle's, decision 7): per CLI its programs, how it is found and its
 version read (`--version`), the lowest version measured, and how each of these is said
 on its command line: print mode and streamed output, the system prompt appended, the
 model, the MCP configuration for this run alone, built-in tools off, a session resumed,
@@ -82,10 +83,12 @@ The first event of its stream lists the tools it has. A tool that isn't Puzzle's
 the turn before anything runs, with the error `cli_tools` saying which. A CLI that
 can't be held to Puzzle's tools is not offered.
 
-`puzzle mcp --engine` serves as the built-in agent is served: the core tool set and
-groups loaded by `tools_load` (ADR 0090 package 12, under its 8k-token prompt and 30
-tools), INSTRUCTIONS and the skills' catalogue, images only when `send_images` says so
-(these are remote models: ADR 0015). The actor is `Actor("agent", "claude-code" or
+`puzzle mcp --engine` serves as the built-in agent is served: INSTRUCTIONS and the
+skills, images only with `--images` (agent.toml's `[cli] send_files`; these are remote
+models: ADR 0015). It serves every tool, not the core set: the 8k-token limit of ADR
+0090 package 12 was for small local models, and Claude Code took all 124 tools at
+$0.035 a turn on Opus once its cache was warm (measured below), so `tools_load` stays a
+no-op for it. The actor is `Actor("agent", "claude-code" or
 "antigravity", model=...)`. The turn's id comes in `PUZZLE_AGENT_TURN`, so the
 turn's changes are undone as one (`undo_turn`) and text from outside Puzzle makes the
 rest of the turn's changes proposals, as for the built-in agent.
@@ -172,6 +175,41 @@ step other than `call_mcp_tool` on the servers named (and agy's `finish`) stops 
 and marks it untrusted (text from outside reached the model: the rest is proposals, as
 UXA-11), before its result is used. Whether that is enough to offer it is the
 maintainer's call; Claude Code, which removes its tools, stays the first built.
+
+### Claude Code measured (step 0)
+
+On Claude Code 2.1.325 (Windows, 2026-12-13), signed in with a subscription:
+
+- **Held to Puzzle's tools:** `-p --input-format stream-json --output-format
+  stream-json --verbose --include-partial-messages --tools "" --strict-mcp-config
+  --mcp-config FILE --allowedTools mcp__puzzle --permission-prompts none
+  --setting-sources project --settings '{"autoMemoryEnabled": false}'` with
+  `ENABLE_CLAUDEAI_MCP_SERVERS=false` (the claude.ai connectors) and stdin closed after
+  the message: `init` listed only the 124 `mcp__puzzle__*` tools and one server,
+  `puzzle`, connected. `--bare` can't use a subscription and `--safe-mode` drops the
+  `--mcp-config` servers too, so neither is used.
+- **Auto-memory:** asked to "remember" a number, Sonnet 5.5 called `Write` though no
+  tool was listed; the stream check stopped the turn before it ran. With
+  `autoMemoryEnabled` false, two runs of the same prompt called only Puzzle's tools.
+- **A tool named without its prefix:** once the model called `schema` bare; Claude Code
+  refused it as unknown and the model asked again with the prefix. A call whose bare
+  name is one of the servers' own tools is let through; any other stops the turn.
+- **Stream:** `system/init` (tools, MCP servers and their status, model, session id),
+  `stream_event` partials (text and thinking deltas), `assistant` (text, `tool_use`;
+  an `error` field on a failure such as `model_not_found`), `user` (`tool_result`),
+  one `result` (`is_error`, the reply, cost and usage). An unknown model is a result
+  with `is_error` and exit 1.
+- **Resume:** `--resume SESSION` continued a conversation, from the same folder or
+  another; a failed turn's session id is kept so the next one resumes.
+- **Cost and time:** a one-tool question 6-8 s; $0.035 on Opus with a warm cache
+  ($0.39 the first time, writing it), $0.19 on Sonnet the first time and $0.006 resumed.
+- **Built (steps 1 and 4, headless):** `agent/cli_agents.py` (`CliAgent`, `Server`,
+  `CLIS`), `agent/engines.py` (`CliEngine`, `make`, `connect_command`), `puzzle mcp
+  --engine [--images] [--model]`, `puzzle ask --engine --model --continue`, `puzzle
+  agent connect`, agent.toml `engine` and `[cli]`, the chat's `session`, error codes
+  `cli_*`; tests on recorded streams in `tests/test_cli_agents.py`; the skill
+  `cli-agents` and the agent guide's Claude Code section. A proposal made through it
+  was listed "from agent claude-code" with its model and turn.
 
 ## Consequences
 

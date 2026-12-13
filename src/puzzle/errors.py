@@ -97,6 +97,15 @@ CODES = {
     "negative_radius": "an axisymmetric model must lie at x >= 0 (Y is the axis)",
     "solver_failed": "the solver ran but failed",
     "stopped": "the run was stopped before it finished",
+    "cli_missing": "the coding-agent CLI chosen as the agent's engine isn't installed or "
+    "couldn't start (ADR 0115): install it, or give its program in Settings > Agent",
+    "cli_unavailable": "that coding-agent CLI isn't offered as an engine yet (ADR 0115)",
+    "cli_signin": "the coding-agent CLI isn't signed in: sign in to it in a terminal "
+    "(claude, agy); Puzzle never reads its credentials",
+    "cli_tools": "the coding-agent CLI had or called a tool that isn't Puzzle's: the turn "
+    "was stopped before it ran (ADR 0115 decision 3)",
+    "cli_server": "Puzzle's MCP server didn't start for the coding-agent CLI",
+    "cli_error": "the coding-agent CLI reported an error or ended without a reply",
     "unsupported": "not implemented yet",
     "field_axis": "an imported field's axis (time or frequency) doesn't fit the step it is in",
     "incomplete_material": "a material lacks a property the study needs",

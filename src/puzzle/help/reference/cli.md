@@ -59,13 +59,14 @@ what the project needs next (the Advisor, ADR 0040).
 <!-- key: cli:agent -->
 ### puzzle agent
 
-choose the local expert model by measurement (ADR 0022).
+pick: choose the local expert model by measurement (ADR 0022); connect CLI PROJECT: the command adding Puzzle to a coding-agent CLI (ADR 0115).
 
-`puzzle agent [-h] [--base-url BASE_URL] [--model MODEL] [--again] [--use] [--remote] [--budget BUDGET] [--workdir WORKDIR] {pick}`
+`puzzle agent [-h] [--base-url BASE_URL] [--model MODEL] [--again] [--use] [--remote] [--budget BUDGET] [--workdir WORKDIR] {pick,connect} [rest ...]`
 
 | Argument | What |
 | --- | --- |
 | `action` |   |
+| `rest` | connect: the CLI (claude-code, antigravity) and the project |
 | `--base-url` | the local endpoint (Ollama, llama.cpp, LM Studio) |
 | `--model` | only these models (repeatable) |
 | `--again` | measure again, ignoring kept results |
@@ -104,15 +105,18 @@ the project as one .puzzle file to share (ADR 0061).
 <!-- key: cli:ask -->
 ### puzzle ask
 
-ask the built-in agent (provider from agent.toml).
+ask the agent (provider or CLI from agent.toml).
 
-`puzzle ask [-h] [--quiet] project question`
+`puzzle ask [-h] [--quiet] [--engine {provider,claude-code,antigravity}] [--model MODEL] [--continue] project question`
 
 | Argument | What |
 | --- | --- |
 | `project` |   |
 | `question` |   |
 | `--quiet` | print only the answer |
+| `--engine` | a provider (Puzzle's loop) or a coding-agent CLI's (ADR 0115); default: agent.toml's |
+| `--model` | a CLI engine's model (passed through to it) |
+| `--continue` | a CLI engine: continue this project's last terminal chat |
 
 <!-- key: cli:autonomy -->
 ### puzzle autonomy
@@ -433,12 +437,15 @@ materials removed from your library (one undo).
 
 serve the project to AI agents over MCP (stdio).
 
-`puzzle mcp [-h] [--name NAME] project`
+`puzzle mcp [-h] [--name NAME] [--engine] [--images] [--model MODEL] project`
 
 | Argument | What |
 | --- | --- |
 | `project` |   |
 | `--name` | how the agent appears in the history |
+| `--engine` | for a CLI Puzzle starts as the agent's engine (ADR 0115): the turn from PUZZLE_AGENT_TURN; outside text makes the rest proposals |
+| `--images` | --engine: offer the render tool |
+| `--model` | --engine: the model, for the history |
 
 <!-- key: cli:measure -->
 ### puzzle measure

@@ -19,6 +19,14 @@
     headers = { OpenAI-Organization = "org-..." }
     route = ":fastest"              # Hugging Face: a host or policy after the model id
 
+    engine = "cli"                  # ADR 0115: a CLI runs the loop (default "provider")
+
+    [cli]                           # the CLI used when engine = "cli"; never a key
+    agent = "claude-code"           # agent.cli_agents.CLIS
+    model = "sonnet"                # passed through to it; unset: its own default
+    program = "C:/.../claude.exe"   # when it isn't on PATH
+    send_files = false              # pictures and PDFs may go to it (ADR 0015)
+
     [[compatible]]                  # any other Chat Completions endpoint
     name = "openrouter"
     base_url = "https://openrouter.ai/api/v1"
@@ -133,6 +141,17 @@ def _is_local(url: str) -> bool:
 
 
 @dataclass
+class CliConfig:
+    """The coding-agent CLI used as the agent's engine (ADR 0115): per user, so another
+    program reading this file (Clay) starts the same agent."""
+
+    agent: str = "claude-code"
+    model: str = ""
+    program: str = ""
+    send_files: bool = False
+
+
+@dataclass
 class AgentSettings:
     provider: str = "anthropic"
     model: str = ""
@@ -142,6 +161,8 @@ class AgentSettings:
     embed_model: str = ""  # an embedding model on the local endpoint, for knowledge search
     picked: str = ""  # "2026-11-04 suite 2026.11 model M": when `agent pick` chose M
     providers: dict[str, ProviderConfig] = field(default_factory=dict)
+    engine: str = "provider"  # or "cli" (ADR 0115)
+    cli: CliConfig = field(default_factory=CliConfig)
 
     def migrate(self) -> None:
         """An old file's (no `format`) `provider = "openai"` was its one endpoint:
@@ -373,8 +394,12 @@ def load_settings(path: Path | None = None) -> AgentSettings:
     for c in data.pop("compatible", None) or []:
         if isinstance(c, dict) and c.get("name"):
             tables[f"compatible:{c['name']}"] = _config(c)
-    known = {f.name for f in fields(AgentSettings)} - {"providers"}
-    s = AgentSettings(**{k: v for k, v in data.items() if k in known}, providers=tables)
+    raw_cli = data.pop("cli", None)
+    cli = CliConfig(**{k: v for k, v in (raw_cli if isinstance(raw_cli, dict) else {}).items()
+                       if k in {f.name for f in fields(CliConfig)}})  # fmt: skip
+    known = {f.name for f in fields(AgentSettings)} - {"providers", "cli"}
+    s = AgentSettings(**{k: v for k, v in data.items() if k in known}, providers=tables,
+                      cli=cli)  # fmt: skip
     if data.get("format", 1) < FORMAT:
         s.migrate()
     s.provider = os.environ.get("PUZZLE_AGENT_PROVIDER", s.provider)
@@ -393,7 +418,7 @@ def save_settings(s: AgentSettings, path: Path | None = None) -> Path:
     defaults = AgentSettings()
     data: dict = {"format": FORMAT} | {
         k: getattr(s, k)
-        for k in ("provider", "model", "send_images", "embed_model", "picked")
+        for k in ("provider", "model", "send_images", "embed_model", "picked", "engine")
         if getattr(s, k) != getattr(defaults, k) and getattr(s, k) is not None
     }
     blank = ProviderConfig()
@@ -410,6 +435,10 @@ def save_settings(s: AgentSettings, path: Path | None = None) -> Path:
         data["providers"] = tables
     if compatible:
         data["compatible"] = compatible
+    own_cli = {f.name: getattr(s.cli, f.name) for f in fields(CliConfig)
+               if getattr(s.cli, f.name) != getattr(CliConfig(), f.name)}  # fmt: skip
+    if own_cli:
+        data["cli"] = own_cli
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(tomli_w.dumps(data), encoding="utf-8")
     return path

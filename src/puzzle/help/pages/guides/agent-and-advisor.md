@@ -4,7 +4,7 @@ section: guide
 order: 150
 keys: panel:agent, panel:advisor
 summary: Ask the built-in agent to set up, check and explain a model, choose how much it may do, and follow the Advisor's next step.
-adrs: 0090, 0015, 0022, 0040, 0057, 0074, 0084
+adrs: 0090, 0015, 0022, 0040, 0057, 0074, 0084, 0115
 ---
 
 The agent is a built-in expert: ask it in plain words to build, check, run or explain
@@ -115,6 +115,28 @@ budget". Agents can never change the autonomy themselves.
    Studio). Pick a local model… measures the ones you have and recommends the smallest
    that passes.
 
+## Claude Code as the agent
+
+With a Claude subscription and no API key, Claude Code can be the agent's engine
+instead of a provider: it runs its own loop and calls Puzzle's tools, and nothing else.
+Puzzle starts it for each turn with its own file, shell, web and memory tools off, in
+an empty folder outside the project, and stops the turn if it has or calls any tool
+that isn't Puzzle's. Its changes go through the same autonomy level, proposals, budget
+and history as the built-in agent's, under the name `claude-code`, and a turn is undone
+as one.
+
+1. Install Claude Code and sign in once in a terminal (`claude`). Puzzle never reads
+   its sign-in.
+2. In a terminal: `puzzle ask PROJECT "question" --engine claude-code`; add `--model
+   sonnet` to choose its model and `--continue` to carry on the last conversation.
+3. To make it the default, put `engine = "cli"` in `agent.toml` in your user data
+   folder, with a `[cli]` table (`agent = "claude-code"`, `model`, and `program` when
+   `claude` isn't on PATH). Pictures and PDFs go to it only with `send_files = true`.
+4. For your own Claude Code sessions, `puzzle agent connect claude-code PROJECT` prints
+   the command that adds Puzzle to it; Puzzle doesn't change Claude Code's settings.
+
+Google's Antigravity CLI is not offered yet: its own tools can't be turned off.
+
 ## How to use the Advisor
 
 1. Window → Advisor (Ctrl+3), also in the Help menu.
@@ -165,6 +187,9 @@ does. On the command line: `puzzle autonomy PROJECT --mcp off|local|network`.
   Set key….
 - A model that doesn't call tools can't act: it is checked once when chosen and refused
   if it fails.
+- A turn through Claude Code that ends with `cli_signin` needs `claude` signed in in a
+  terminal; `cli_tools` means it reached for a tool that isn't Puzzle's and was stopped
+  before it ran.
 - An error "auth" means no key or a rejected one; "quota" means the account is out of
   credit; "context" means the chat is too long: start a new chat.
 - Undoing a turn's changes one by one with Undo when **Undo this turn** does it in one.
