@@ -314,8 +314,10 @@ The maintainer's answers:
 ## Phase 4 (built, 2026-11-04)
 
 - `puzzle/mesh/mmg.py`: anisotropic adaptation with MMG (`mmg3d_O3` from the pixi
-  `mmg` environment through conda-forge's `mmgpy`, built for linux-64, osx-64 and
-  win-64 only; or `PUZZLE_MMG`), run as a separate program on Medit files.
+  `mmg` environment through conda-forge's `mmgpy` on linux-64, osx-64 and win-64, and
+  its `mmgsuite` (MMG 5.8.0 itself, no VTK) on osx-arm64, where mmgpy has no build
+  (2026-12-13); not on linux-aarch64; or `PUZZLE_MMG`), run as a separate program on
+  Medit files.
   - The metric is built from the field's Hessian: its gradient recovered at the
     nodes, then the gradient of that, symmetrised. Eigenvalues are
     λ = (2/9) |μ| / (target × range), clamped to the sizes and to a `stretch` aspect

@@ -93,6 +93,20 @@ def _channel(root: Path, platform: str, depends: list[str]) -> Path:
     return root
 
 
+def test_mmg_is_locked_on_every_desktop_platform():
+    """ADR 0066: mmgpy's mmg3d_O3 on Intel and Windows; on Apple silicon, where mmgpy has
+    no conda-forge build, MMG itself (mmgsuite) without VTK, from conda alone."""
+    lock = make_installer.read_lock()
+    for platform in ("linux-64", "osx-64", "osx-arm64", "win-64"):
+        conda, pypi = lock.packages("mmg", platform)
+        names = {p.name for p in conda}
+        assert not pypi, platform
+        wanted = "mmgsuite" if platform == "osx-arm64" else "mmgpy"
+        assert wanted in names, platform
+        if platform == "osx-arm64":
+            assert not {"vtk", "vtk-base"} & names
+
+
 def test_the_installer_is_exactly_the_lock(tmp_path):
     lock = make_installer.read_lock()
     platform = "linux-64"

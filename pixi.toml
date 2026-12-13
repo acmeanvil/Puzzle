@@ -149,16 +149,28 @@ python = "3.12.*"
 netgen = ">=6.2.2601"
 numpy = ">=1.26"
 
-# MMG, the anisotropic remesher (ADR 0066 phase 4), through mmgpy: its own environment
-# as Netgen's, run as a separate program (MMG is LGPL). conda-forge builds mmgpy for
-# these platforms only.
+# MMG, the anisotropic remesher (ADR 0066 phase 4): its own environment as Netgen's, run
+# as a separate program (`mmg3d_O3`; MMG is LGPL). conda-forge's mmgpy carries it on
+# Intel and Windows; it has no Apple silicon build, so there MMG itself (mmgsuite, the
+# same MMG 5.8.0), in its build without VTK.
 [feature.mmg]
-platforms = ["linux-64", "osx-64-macos14", "win-64"]
+platforms = ["linux-64", "osx-64-macos14", "osx-arm64-macos14", "win-64"]
 
 [feature.mmg.dependencies]
 python = "3.12.*"
-mmgpy = ">=0.18"
 numpy = ">=1.26"
+
+[feature.mmg.target.linux-64.dependencies]
+mmgpy = ">=0.18"
+
+[feature.mmg.target.osx-64.dependencies]
+mmgpy = ">=0.18"
+
+[feature.mmg.target.win-64.dependencies]
+mmgpy = ">=0.18"
+
+[feature.mmg.target.osx-arm64.dependencies]
+mmgsuite = { version = "5.8.*", build = "h*" }
 
 # PyNite (MIT), the frame solver (ADR 0079): its own environment, run as a solver by
 # adapters/pynite/frame.py (which must not import Puzzle).
