@@ -184,7 +184,8 @@ environment, in its container image, or missing. From the same page:
 - **Turn on WSL…** (Windows): solvers with no Windows build run in a Linux distribution
   of Puzzle's own, made from the solver's image.
 - **Build a solver's image…**: MOOSE's, Palace's, OpenMC's and Cardinal's images are
-  published and downloaded when you choose them. The other images under `containers/`
+  published and downloaded when you choose them, and Code_Saturne's is downloaded when
+  needed (for Intel and ARM Linux, so it runs natively in Docker on Apple silicon). The other images under `containers/`
   aren't published yet, so a missing one says how to get it: build its image with
   Docker or Podman from Puzzle's source. The installed app carries no recipes, so the
   button builds from a source checkout only. `PUZZLE_MOOSE_PATH` or `PUZZLE_PALACE_PATH`

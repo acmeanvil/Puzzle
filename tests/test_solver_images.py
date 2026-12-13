@@ -22,22 +22,22 @@ def _checkout(tmp_path, *solvers):
 
 def test_the_repository_builds_the_unpublished_and_pulls_the_published():
     found = si.buildable()
-    assert {"elmer", "code_saturne"} <= set(found)
-    for solver in ("opencourant", "moose", "palace", "openmc", "cardinal"):
+    assert {"elmer", "openfoam"} <= set(found)
+    for solver in ("opencourant", "moose", "palace", "openmc", "cardinal", "code_saturne"):
         assert solver not in found  # published: pulled, pinned by digest (ADR 0114)
         assert si.folder(solver) is None and "@sha256:" in DEFAULT_IMAGES[solver]
 
 
 def test_a_missing_solver_says_how_to_get_it(tmp_path, monkeypatch):
     monkeypatch.delenv("PUZZLE_ELMER_IMAGE", raising=False)
-    monkeypatch.delenv("PUZZLE_CODE_SATURNE_IMAGE", raising=False)
+    monkeypatch.delenv("PUZZLE_OPENFOAM_IMAGE", raising=False)
     here = _checkout(tmp_path / "src", "elmer")
     assert "puzzle solvers --image elmer" in si.hint("elmer", here)
     installed = tmp_path / "app"  # no containers/ in an installed app
-    said = si.hint("code_saturne", installed)
-    assert DEFAULT_IMAGES["code_saturne"] in said and "isn't published yet" in said
-    assert "containers/code_saturne" in said
-    for solver in ("opencourant", "moose", "palace", "pynite"):  # pulled, or no image
+    said = si.hint("openfoam", installed)
+    assert DEFAULT_IMAGES["openfoam"] in said and "isn't published yet" in said
+    assert "containers/openfoam" in said
+    for solver in ("opencourant", "moose", "palace", "code_saturne", "pynite"):
         assert si.hint(solver, installed) == ""
 
 
@@ -79,7 +79,7 @@ def test_no_engine_or_no_recipe_is_said(tmp_path, monkeypatch):
     with pytest.raises(si.ImageError, match="start Docker or Podman"):
         si.build("elmer", root=here)
     with pytest.raises(si.ImageError, match="no recipe"):
-        si.build("code_saturne", root=here)
+        si.build("openfoam", root=here)
     with pytest.raises(si.ImageError, match="pulled, not built"):
         si.build("moose", root=_checkout(tmp_path / "b", "moose"))
 
