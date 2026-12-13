@@ -6,8 +6,9 @@ pulled by digest, never built here). The other images under `containers/` aren't
 a solve finds one only once it has been built here under the tag `jobs.runtime` looks for
 (`DEFAULT_IMAGES`, or `PUZZLE_<SOLVER>_IMAGE`). `folder` finds a solver's recipe in a
 source checkout, `hint` says in the Solvers list what to do when the solver is missing,
-and `build` runs the engine's own build, its lines handed to `say`. The installed app ships no `containers/`,
-so there the hint names the source and the solver's own-install variable instead.
+and `build` runs the engine's own build, its lines handed to `say`. The installed app
+ships no `containers/`, so there the hint names the source and the solver's own-install
+variable instead.
 """
 
 from __future__ import annotations
