@@ -23,7 +23,13 @@ in in a terminal.
 
 ## Choosing it
 
-In `<user data dir>/agent.toml` (per user, never in a project):
+In the agent window: the model button lists, under "Coding-agent CLIs (your own
+sign-in)", Claude Code with its default model, sonnet, opus and haiku when `claude` is
+found, or why not. Choosing one starts a new chat; choosing a provider's model goes back
+to the API providers. The window shows a CLI turn as its own: tools in words, proposals
+as cards, Undo this turn, Stop (which ends the CLI and its server), and the chat's cost.
+
+Or in `<user data dir>/agent.toml` (per user, never in a project):
 
 ```toml
 engine = "cli"          # "provider" (the default) uses the API providers

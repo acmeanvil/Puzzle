@@ -322,6 +322,8 @@ class AgentPanel(QWidget):
         self._doing = ""
         self.models: list | None = None  # what the chip offers, read once off the GUI
         self.model_notes: list[str] = []
+        self.clis: list[tuple[str, str, str]] = []  # (id, label, why not) (ADR 0115)
+        self.cli_factory = None  # tests: a CliEngine on a fake CLI
         self.setAcceptDrops(True)
 
         self.level = QComboBox()
@@ -755,7 +757,15 @@ class AgentPanel(QWidget):
 
         return self.send(CONTINUE)
 
-    def _build_agent(self) -> Agent:
+    def _build_agent(self):
+        """The built-in agent on the chosen provider, or a coding-agent CLI when
+        agent.toml's engine is "cli" (ADR 0115): both answer `ask` with the same events."""
+        if self.cli_factory is not None:
+            return self.cli_factory(self.chat)
+        if self.provider_factory is None and load_settings().engine == "cli":
+            from puzzle.agent.engines import CliEngine
+
+            return CliEngine(self.window.session.root, chat=self.chat, keep=True)
         if self.provider_factory is not None:
             provider, images = self.provider_factory(), None
         else:
@@ -815,6 +825,8 @@ class AgentPanel(QWidget):
             t = self.agent.tokens
             held = (f" · about {self.context_tokens / 1000:.1f}k tokens in context"
                     if self.context_tokens else "")  # UXA-10's meter  # fmt: skip
+            if getattr(self.agent, "cost", 0):  # a CLI reports its cost (ADR 0115)
+                held += f" · ${self.agent.cost:.4f} this chat"
             self.status.setText(f"{self._chip_text()} · {t['input']:,} in / {t['output']:,} "
                                 f"out tokens · {seconds:.0f} s{held}")  # fmt: skip
         else:
@@ -942,6 +954,15 @@ class AgentPanel(QWidget):
     # --- the model chip (ADR 0074) ---------------------------------------------------
 
     def _chip_text(self) -> str:
+        if self.agent is not None and hasattr(self.agent, "where"):  # a CLI (ADR 0115)
+            return self.agent.where()
+        if self.agent is None and self.provider_factory is None:
+            s = load_settings()
+            if s.engine == "cli":
+                from puzzle.agent.cli_agents import CLIS
+
+                c = CLIS.get(s.cli.agent)
+                return f"{s.cli.model or 'its default model'} · {c.label if c else s.cli.agent}"
         if self.agent is not None:
             p = self.agent.provider
             try:
@@ -976,7 +997,7 @@ class AgentPanel(QWidget):
         else:
             from puzzle.agent.pick import kept_score
 
-            current = (s.provider, s.model)
+            current = (s.provider, s.model) if s.engine != "cli" else None
             scores = {c.model: kept_score(c.model) for c in self.models}
             groups: dict[str, list] = {}
             for c in self.models:
@@ -1004,22 +1025,64 @@ class AgentPanel(QWidget):
                     menu.addAction("   Type a model…", lambda p=pid: self._type_model(p))
             for note in self.model_notes:
                 menu.addAction(note).setEnabled(False)
+            self._fill_clis(menu, s)
             menu.addAction("Look again", self._reread_models)
         menu.addSeparator()
         menu.addAction("Pick a local model…", self._pick_model)
         menu.addAction("API key…", self._set_key)
         menu.addAction("Providers and keys…", self._open_settings)
 
+    def _fill_clis(self, menu, s) -> None:
+        """Coding-agent CLIs as the engine (ADR 0115): each found one's models, else why
+        it isn't offered. The CLI signs in itself; Puzzle holds no key for it."""
+        from puzzle.agent.cli_agents import CLIS
+
+        if not self.clis:
+            return
+        menu.addSeparator()
+        menu.addAction("Coding-agent CLIs (your own sign-in)").setEnabled(False)
+        for cid, label, why in self.clis:
+            if why:
+                menu.addAction(f"   {label}: {why}").setEnabled(False)
+                continue
+            for model in ("", *CLIS[cid].models):
+                action = menu.addAction(f"   {label} · {model or 'its default model'}")
+                action.setCheckable(True)
+                action.setChecked(s.engine == "cli" and s.cli.agent == cid
+                                  and s.cli.model == model)  # fmt: skip
+                action.triggered.connect(
+                    lambda _=False, cid=cid, model=model: self.choose_cli(cid, model)
+                )
+
+    def choose_cli(self, cli: str, model: str = "") -> None:
+        """Use a coding-agent CLI from the next message on: a user setting, a new chat."""
+        from puzzle.agent.cli_agents import CLIS
+        from puzzle.agent.settings import choose_cli
+
+        choose_cli(cli, model)
+        self._end_turn()
+        self.agent = None
+        self.chat = None
+        self.transcript.clear()
+        self.cards, self.turn_rows = {}, {}
+        self._show_chip()
+        self.transcript.note(f"Now using {CLIS[cli].label} ({model or 'its default model'}); "
+                             "a new chat starts. It signs in itself, and its own file, shell "
+                             "and web tools are off: it has only Puzzle's.")  # fmt: skip
+
     def _read_models(self) -> None:
+        from puzzle.agent.engines import available
         from puzzle.agent.settings import available_models
 
+        def read(_emit):
+            return available_models(), available(load_settings().cli.program)
+
         def done(found) -> None:
-            self.models, self.model_notes = found
+            (self.models, self.model_notes), self.clis = found
             if self.model_menu.isVisible():
                 self._fill_models()
 
-        self.window.background("Looking for models…", lambda _emit: available_models(),
-                               done, lock=False)  # fmt: skip
+        self.window.background("Looking for models…", read, done, lock=False)
 
     def _reread_models(self) -> None:
         self.models = None

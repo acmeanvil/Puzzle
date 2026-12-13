@@ -383,6 +383,16 @@ def choose_model(choice: ModelChoice, path: Path | None = None) -> Path:
     """Make `choice` the agent's model (a user setting, never the project's)."""
     s = load_settings(path)
     s.provider, s.model = choice.provider, choice.model
+    s.engine = "provider"
+    return save_settings(s, path)
+
+
+def choose_cli(cli: str, model: str = "", path: Path | None = None) -> Path:
+    """Make a coding-agent CLI the agent's engine (ADR 0115), with the model it is
+    given ("" its own default); the provider chosen before is kept for going back."""
+    s = load_settings(path)
+    s.engine = "cli"
+    s.cli.agent, s.cli.model = cli, model
     return save_settings(s, path)
 
 

@@ -127,12 +127,17 @@ as one.
 
 1. Install Claude Code and sign in once in a terminal (`claude`). Puzzle never reads
    its sign-in.
-2. In a terminal: `puzzle ask PROJECT "question" --engine claude-code`; add `--model
+2. In the Agent panel, click the model button: under **Coding-agent CLIs** choose
+   Claude Code with its default model, sonnet, opus or haiku. A new chat starts. Its
+   turns show as the built-in agent's do, its proposals as cards, and the status line
+   adds what the chat has cost. Each turn starts Claude Code afresh, so a reply takes a
+   few seconds longer than a provider's. Choosing a provider's model goes back.
+3. In a terminal: `puzzle ask PROJECT "question" --engine claude-code`; add `--model
    sonnet` to choose its model and `--continue` to carry on the last conversation.
-3. To make it the default, put `engine = "cli"` in `agent.toml` in your user data
-   folder, with a `[cli]` table (`agent = "claude-code"`, `model`, and `program` when
-   `claude` isn't on PATH). Pictures and PDFs go to it only with `send_files = true`.
-4. For your own Claude Code sessions, `puzzle agent connect claude-code PROJECT` prints
+4. The choice is kept in `agent.toml` in your user data folder (`engine = "cli"` and a
+   `[cli]` table: `agent`, `model`, and `program` when `claude` isn't on PATH).
+   Pictures and PDFs go to it only with `send_files = true`.
+5. For your own Claude Code sessions, `puzzle agent connect claude-code PROJECT` prints
    the command that adds Puzzle to it; Puzzle doesn't change Claude Code's settings.
 
 Google's Antigravity CLI is not offered yet: its own tools can't be turned off.

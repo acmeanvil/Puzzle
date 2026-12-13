@@ -210,6 +210,13 @@ On Claude Code 2.1.325 (Windows, 2026-12-13), signed in with a subscription:
   `cli_*`; tests on recorded streams in `tests/test_cli_agents.py`; the skill
   `cli-agents` and the agent guide's Claude Code section. A proposal made through it
   was listed "from agent claude-code" with its model and turn.
+- **Built (step 2, the panel):** the model button lists "Coding-agent CLIs" (each found
+  CLI's default model and `Cli.models`, or why not: `engines.available`), Settings >
+  Agent an Engine row and a CLI box (model, program, files); `CliEngine` turns the
+  CLI's events into the built-in agent's (`engines._as_built_in`: calls and results in
+  words, touched objects, proposals from the whole result, a run's end), so cards, Undo
+  this turn and Stop work unchanged; the status line adds the chat's cost. Measured in
+  a window on 2.1.325 (Sonnet): a rename proposed in 7 s for $0.045, shown as its card.
 
 ## Consequences
 

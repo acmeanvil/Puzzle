@@ -104,6 +104,13 @@ class CliEngine:
     def messages(self) -> list[dict]:
         return self.chat.messages
 
+    def where(self) -> str:
+        """The chip's words: "sonnet · Claude Code"."""
+        return f"{self.model or 'its default model'} · {self.label}"
+
+    def load(self, *groups: str) -> None:
+        """Nothing to load: a CLI turn's server serves every tool (decision 3)."""
+
     def reset(self) -> None:
         from puzzle.agent.chats import Chat
 
@@ -130,11 +137,12 @@ class CliEngine:
 
         if self.busy:
             raise RuntimeError("the agent is already answering; stop that turn first")
-        emit = on_event or (lambda e: None)
         self.busy = True
         chat = self.chat
         self.turn_id = uuid.uuid4().hex[:12]
-        chat.turns.append({"id": self.turn_id, "touched": [], "proposals": []})
+        record: dict[str, Any] = {"id": self.turn_id, "touched": [], "proposals": []}
+        chat.turns.append(record)
+        emit = _as_built_in(on_event or (lambda e: None), record)
         sent = [a for a in attachments if self.images or a.kind == "text"]
         held = [a.name for a in attachments if a not in sent]
         if held:
@@ -147,7 +155,7 @@ class CliEngine:
                          model=self.model, system=_prompt(self.label),
                          session=chat.session)  # fmt: skip
         message = f"{context}\n\n{text}" if context else text
-        chat.messages.append({"role": "user", "content": text,
+        chat.messages.append({"role": "user", "content": text, "turn": self.turn_id,
                               "attachments": [_kept(a) for a in sent]})  # fmt: skip
         if not chat.title:
             chat.title = title_of(text)
@@ -171,6 +179,67 @@ class CliEngine:
         if self.keep:
             self.save(chat)
         return reply
+
+
+def _as_built_in(emit: Callable[[Any], None], record: dict[str, Any]):
+    """The CLI's events as the built-in agent's (`Agent._after`): calls and results in
+    words, the objects a change touched, a proposal to review, a run's end; so the
+    agent window shows a CLI turn as it shows its own, and Undo this turn finds it."""
+    from puzzle.agent import evidence
+    from puzzle.agent.agent import _rows
+
+    def on(e) -> None:
+        if e.data.get("server", SERVER) != SERVER:  # another program's server (Clay's)
+            emit(e)
+            return
+        if e.kind == "tool_call":
+            args = e.data.get("arguments") or {}
+            emit(cli_agents.Event(e.kind, e.text, e.data | {
+                "words": evidence.call_words(e.text, args)}))  # fmt: skip
+            if e.text == "submit":
+                record.setdefault("submitted", []).append(args.get("command"))
+            return
+        if e.kind not in ("tool_result", "error") or not e.data.get("name"):
+            emit(e)
+            return
+        name, content = e.data["name"], e.data.get("content", e.text)
+        failed = e.kind == "error"
+        touched = [] if failed else evidence.touched(content)
+        pid = None if failed else evidence.proposal_of(content)
+        emit(cli_agents.Event(e.kind, e.text, {
+            "name": name, "words": evidence.result_words(name, content),
+            "touched": touched, "rows": [] if failed else _rows(content)}))  # fmt: skip
+        if touched:
+            record["touched"] += touched
+            emit(cli_agents.Event("touched", data={"objects": touched, "turn": record["id"]}))
+        if pid:
+            record["proposals"].append(pid)
+            emit(cli_agents.Event("proposal", data={"id": pid, "turn": record["id"]}))
+        command = (record.get("submitted") or [None]).pop() if name == "submit" else None
+        if isinstance(command, dict) and str(command.get("command", "")).startswith("run_"):
+            what = command.get("study") or command.get("optimisation") or ""
+            emit(cli_agents.Event("ran", data={"study": what, "failed": failed}))
+
+    return on
+
+
+def available(program: str = "") -> list[tuple[str, str, str]]:
+    """(id, label, note) for each CLI the agent window may offer: found and new enough
+    (note empty), else why not. Starts each found program once (`--version`): run it off
+    the GUI thread."""
+    out = []
+    for cid, c in cli_agents.CLIS.items():
+        if not c.offered:
+            out.append((cid, c.label, f"not offered yet: {c.note}"))
+            continue
+        found = cli_agents.find(cid, program)
+        if found is None:
+            out.append((cid, c.label, f"not installed (no {c.programs[0]} on PATH)"))
+            continue
+        v = "" if isinstance(found, list) else cli_agents.version(found)  # a list: a test's
+        old = bool(v) and cli_agents.older(v, c.measured)
+        out.append((cid, c.label, f"{v}, older than {c.measured}: update it" if old else ""))
+    return out
 
 
 def _kept(a) -> dict[str, Any]:

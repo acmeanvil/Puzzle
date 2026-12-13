@@ -245,10 +245,41 @@ class SettingsDialog(QDialog):
         for text, value in IMAGES:
             self.images.addItem(text, value)
         self.images.setCurrentIndex(max(self.images.findData(self.agent.send_images), 0))
+        self.engine = QComboBox()  # ADR 0115: Puzzle's loop on a provider, or a CLI's own
+        self.engine.addItem("Model providers (Puzzle's agent, an API key)", "provider")
+        from puzzle.agent.cli_agents import CLIS
+
+        for cid, c in CLIS.items():
+            if c.offered:
+                self.engine.addItem(f"{c.label} (your own sign-in)", f"cli:{cid}")
+        chosen = (f"cli:{self.agent.cli.agent}" if self.agent.engine == "cli"
+                  else "provider")  # fmt: skip
+        self.engine.setCurrentIndex(max(self.engine.findData(chosen), 0))
+        top.addRow("Engine", self.engine)
         top.addRow("Model provider", self.provider)
         top.addRow("Model", self.model)
         top.addRow("Images and files (default)", self.images)
         column.addLayout(top)
+        self.cli_box = QGroupBox("Coding-agent CLI")
+        cli_form = QFormLayout(self.cli_box)
+        self.cli_model = QLineEdit(self.agent.cli.model)
+        self.cli_model.setPlaceholderText("its own default; or sonnet, opus, haiku")
+        self.cli_program = QLineEdit(self.agent.cli.program)
+        self.cli_program.setPlaceholderText("found on PATH (claude)")
+        self.cli_files = QCheckBox("Send it pictures and PDFs, and let it render the view")
+        self.cli_files.setChecked(self.agent.cli.send_files)
+        cli_form.addRow("Model", self.cli_model)
+        cli_form.addRow("Program", self.cli_program)
+        cli_form.addRow("", self.cli_files)
+        note = QLabel("It signs in itself (run claude once in a terminal); Puzzle holds "
+                      "no key for it. Its own file, shell and web tools are off: it has "
+                      "only Puzzle's.")  # fmt: skip
+        note.setWordWrap(True)
+        role(note, "muted")
+        cli_form.addRow(note)
+        column.addWidget(self.cli_box)
+        self.engine.currentIndexChanged.connect(lambda _: self._engine_fields())
+        self._engine_fields()
         self.rows_box = QWidget()
         self.rows = QGridLayout(self.rows_box)
         self.rows.setContentsMargins(0, 0, 0, 0)
@@ -304,6 +335,10 @@ class SettingsDialog(QDialog):
                       else "anthropic")  # fmt: skip
         self._agent_fields()
         return page
+
+    def _engine_fields(self) -> None:
+        """The CLI's box only when a CLI is the engine."""
+        self.cli_box.setVisible(str(self.engine.currentData()).startswith("cli:"))
 
     def _project_box(self, column) -> None:
         """This project: what agents may do, and who may connect over MCP."""
@@ -556,6 +591,10 @@ class SettingsDialog(QDialog):
             from puzzle.agent.settings import AgentSettings
 
             d = AgentSettings()
+            self.engine.setCurrentIndex(self.engine.findData("provider"))
+            self.cli_model.setText(d.cli.model)
+            self.cli_program.setText(d.cli.program)
+            self.cli_files.setChecked(d.cli.send_files)
             self.provider.setCurrentIndex(self.provider.findData(d.provider))
             self.model.setText(d.model)
             self.images.setCurrentIndex(self.images.findData(d.send_images))
@@ -584,6 +623,13 @@ class SettingsDialog(QDialog):
         self.agent.provider = self.provider.currentData()
         self.agent.model = self.model.text().strip()
         self.agent.send_images = self.images.currentData()
+        engine = str(self.engine.currentData())
+        self.agent.engine = "cli" if engine.startswith("cli:") else "provider"
+        if engine.startswith("cli:"):
+            self.agent.cli.agent = engine[4:]
+        self.agent.cli.model = self.cli_model.text().strip()
+        self.agent.cli.program = self.cli_program.text().strip()
+        self.agent.cli.send_files = self.cli_files.isChecked()
         save_settings(self.agent, self.agent_path)
         self.accept()
 

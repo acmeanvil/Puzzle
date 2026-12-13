@@ -266,6 +266,130 @@ def test_a_projects_cli_engine_keeps_its_chat_and_session(project, tmp_path, mon
     assert argv[argv.index("--resume") + 1] == kept.session
 
 
+def test_a_cli_turns_events_are_the_built_in_agents(project, tmp_path, monkeypatch):
+    """The panel shows a CLI turn as its own (ADR 0115 step 2): calls and results in
+    words, a proposal as an event (its id read from the whole result, not the 400
+    characters shown), and the turn recorded for Undo this turn."""
+    from puzzle.agent.engines import CliEngine
+
+    monkeypatch.setenv("FAKE_RECORD", str(tmp_path / "record.json"))
+    monkeypatch.setenv("FAKE_STREAM", str(_stream(tmp_path, "proposal_misprefixed.jsonl")))
+    engine = CliEngine(project, "claude-code", program=FAKE)
+    events = []
+    engine.ask("rename Modes to Free modes", events.append)
+    calls = [e for e in events if e.kind == "tool_call"]
+    assert [c.text for c in calls] == ["outline", "schema", "propose"]
+    assert all(c.data["words"] for c in calls) and calls[0].data["words"] != "outline"
+    results = [e for e in events if e.kind == "tool_result"]
+    assert results and all("words" in r.data and "rows" in r.data for r in results)
+    proposed = [e for e in events if e.kind == "proposal"]
+    assert [p.data["id"] for p in proposed] == ["6bbd43d0"]
+    assert proposed[0].data["turn"] == engine.turn_id
+    assert engine.chat.turns[-1]["proposals"] == ["6bbd43d0"]
+    assert engine.chat.messages[0]["turn"] == engine.turn_id
+    assert engine.where() == "its default model · Claude Code"
+
+
+def test_the_engine_is_chosen_from_the_model_menu(tmp_path, monkeypatch):
+    from puzzle.agent import engines
+    from puzzle.agent.settings import ModelChoice, choose_cli, choose_model, load_settings
+
+    choose_cli("claude-code", "opus")
+    s = load_settings()
+    assert (s.engine, s.cli.agent, s.cli.model) == ("cli", "claude-code", "opus")
+    choose_model(ModelChoice("anthropic", "claude-sonnet-5-5", True))
+    assert load_settings().engine == "provider"  # a provider's model takes it back
+    monkeypatch.setattr(cli_agents, "find", lambda c, p="": FAKE)
+    found = dict((cid, why) for cid, _label, why in engines.available())
+    assert found["claude-code"] == "" and found["antigravity"].startswith("not offered")
+    monkeypatch.setattr(cli_agents, "find", lambda c, p="": None)
+    assert "not installed" in dict((c, w) for c, _l, w in engines.available())["claude-code"]
+
+
+def test_settings_agent_chooses_the_engine(tmp_path):
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from puzzle.agent.settings import load_settings
+    from puzzle.gui.settings_dialog import SettingsDialog
+
+    QApplication.instance() or QApplication([])
+    path = tmp_path / "agent.toml"
+    dialog = SettingsDialog(agent_path=path)
+    try:
+        assert dialog.engine.currentData() == "provider" and dialog.cli_box.isHidden()
+        names = [dialog.engine.itemText(i) for i in range(dialog.engine.count())]
+        assert not [n for n in names if "Antigravity" in n]  # not offered yet
+        dialog.engine.setCurrentIndex(dialog.engine.findData("cli:claude-code"))
+        assert not dialog.cli_box.isHidden()
+        dialog.cli_model.setText("opus")
+        dialog.cli_files.setChecked(True)
+        dialog.save()
+        s = load_settings(path)
+        assert (s.engine, s.cli.agent, s.cli.model, s.cli.send_files) == (
+            "cli", "claude-code", "opus", True)  # fmt: skip
+        again = SettingsDialog(agent_path=path)
+        assert again.engine.currentData() == "cli:claude-code"
+        again.engine.setCurrentIndex(again.engine.findData("provider"))
+        again.save()
+        assert load_settings(path).engine == "provider" and load_settings(path).cli.model == "opus"
+        again.close()
+    finally:
+        dialog.close()
+
+
+def test_the_agent_window_runs_a_cli_turn(project, tmp_path, monkeypatch):
+    """The panel with Claude Code as its engine: the reply, the tools in words, the
+    proposal as a card, the chip and the cost."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from puzzle.agent.engines import CliEngine
+    from puzzle.commands import Actor, Session
+    from puzzle.gui.window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    made = Session(project).propose(
+        [{"command": "edit", "object": "Modes", "ops": [
+            {"op": "set", "path": "name", "value": "Free modes"}]}],
+        Actor("agent", "claude-code"), rationale="rename")  # fmt: skip
+
+    def real_id(e):
+        for block in (e.get("message") or {}).get("content") or []:
+            if isinstance(block, dict) and "6bbd43d0" in str(block.get("content", "")):
+                block["content"] = block["content"].replace("6bbd43d0", made.proposal)
+        return e
+
+    monkeypatch.setenv("FAKE_RECORD", str(tmp_path / "record.json"))
+    monkeypatch.setenv("FAKE_STREAM", str(_stream(tmp_path, "proposal_misprefixed.jsonl",
+                                                  real_id)))  # fmt: skip
+    w = MainWindow(project)
+    try:
+        w.agent.cli_factory = lambda chat: CliEngine(
+            project, "claude-code", model="sonnet", program=FAKE, chat=chat, keep=True
+        )
+        w.agent.send("rename Modes to Free modes")
+        end = time.monotonic() + 60
+        while w.agent.busy or w.agent.agent is None:
+            app.processEvents()
+            assert time.monotonic() < end, "the turn did not end"
+            time.sleep(0.02)
+        app.processEvents()
+        assert list(w.agent.cards) == [made.proposal]  # the proposal as a card
+        assert "Free modes" in w.agent.transcript.toPlainText()
+        assert w.agent._chip_text() == "sonnet · Claude Code"
+        assert "this chat" in w.agent.status.text()  # its cost
+    finally:
+        from conftest import delete_windows
+
+        w.close()
+        delete_windows(app)
+
+
 def test_the_engines_server_marks_outside_text_and_keeps_pictures_local(project):
     """`puzzle mcp --engine` (ADR 0115 decision 3): render only with --images; a tool
     returning text from outside Puzzle marks the turn, so the rest are proposals."""

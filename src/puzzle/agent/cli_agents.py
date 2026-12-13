@@ -74,10 +74,12 @@ class Cli:
     measured: str
     offered: bool = True
     note: str = ""  # why it isn't offered
+    models: tuple[str, ...] = ()  # names its --model takes; "" is its own default
 
 
 CLIS: dict[str, Cli] = {
-    "claude-code": Cli("claude-code", "Claude Code", ("claude",), "2.1.325"),
+    "claude-code": Cli("claude-code", "Claude Code", ("claude",), "2.1.325",
+                       models=("sonnet", "opus", "haiku")),  # fmt: skip
     "antigravity": Cli(
         "antigravity", "Antigravity", ("agy",), "1.5.30", offered=False,
         note="its built-in tools can't be removed, so Puzzle can't yet hold it to its "
@@ -383,7 +385,7 @@ class _ClaudeCode:
             name = self.calls.get(block.get("tool_use_id", ""), "")
             text = _text_of(block.get("content"))
             self.emit(Event("error" if block.get("is_error") else "tool_result", text[:400],
-                            {"name": name}))  # fmt: skip
+                            {"name": name, "content": text}))  # fmt: skip
 
     def _result(self, e: dict[str, Any]) -> None:
         self.session = e.get("session_id", "") or self.session
