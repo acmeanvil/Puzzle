@@ -1,11 +1,19 @@
-# Puzzle's solver images (ADR 0114 decision 7), built from containers/<solver> and pushed
-# to ghcr.io/acmeanvil as public packages, run by hand (Actions -> Images -> Run workflow;
-# GitHub dispatches only from the default branch). The tag is the one in
-# `jobs.runtime.DEFAULT_IMAGES` without its digest; the job prints the digest pushed, which
-# then goes into DEFAULT_IMAGES. Each push is checked with the maintainer first.
+# Puzzle's solver images (ADR 0114 decision 7), built from containers/<solver> for Intel
+# and ARM Linux, each on a machine of its own architecture (GitHub's ubuntu-24.04-arm for
+# ARM: Apple silicon's Docker runs those natively), tested there with the solver's
+# integration tests against the image just built, pushed as `<tag>-amd64` and
+# `<tag>-arm64`, then joined under `<tag>` (one index; Docker pulls the architecture it
+# runs). The tag is the one in `jobs.runtime.DEFAULT_IMAGES` without its digest; the
+# summary prints the index's digest to pin there. Each push is checked with the
+# maintainer first.
 #
-# Cardinal builds MOOSE from source: over GitHub's six hours on its machines, so it is
-# built and pushed from the maintainer's (docker build, docker push, the same tag).
+# Started by hand (Actions -> Images -> Run workflow: GitHub dispatches only from the
+# default branch), or by pushing a tag `image-<solver>[-anything]`, e.g. image-elmer-1,
+# from any branch: the workflow of the tagged commit runs.
+#
+# Cardinal builds MOOSE from source, past GitHub's six hours: it is built and pushed from
+# the maintainer's machine. MOOSE and OpenMC start from official images that are Intel
+# only, so they aren't offered here either.
 name: Images
 
 on:
@@ -15,34 +23,39 @@ on:
         description: "the folder under containers/ to build and push"
         required: true
         type: choice
-        options: [elmer, code_saturne, openfoam, code_aster, fenicsx, calculix, moose,
-                  palace, openmc]
+        options: [elmer, code_saturne, openfoam, code_aster, fenicsx, calculix, palace]
+  push:
+    tags: ["image-*"]
 
 permissions:
   contents: read
   packages: write
 
 jobs:
-  push:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    outputs:
+      solver: ${{ steps.plan.outputs.solver }}
+      tag: ${{ steps.plan.outputs.tag }}
+      envs: ${{ steps.plan.outputs.envs }}
+      select: ${{ steps.plan.outputs.select }}
     steps:
       - uses: actions/checkout@v4
-      - name: Make room
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          docker system prune -af >/dev/null
-          df -h / | tail -1
-      - name: The tag
-        id: tag
+      - id: plan
         env:
-          SOLVER: ${{ inputs.solver }}
+          INPUT: ${{ inputs.solver }}
+          REF: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          tag=$(python3 - <<'EOF'
+          solver="$INPUT"
+          if [ -z "$solver" ]; then  # a tag image-<solver>[-anything]
+            solver="${REF#image-}"
+            solver="${solver%%-*}"
+          fi
+          [ -f "containers/$solver/Dockerfile" ] || { echo "no containers/$solver"; exit 1; }
+          tag=$(SOLVER="$solver" python3 - <<'EOF'
           import ast, os, pathlib
-          source = pathlib.Path("src/puzzle/jobs/runtime.py").read_text(encoding="utf-8")
-          tree = ast.parse(source)
+          tree = ast.parse(pathlib.Path("src/puzzle/jobs/runtime.py").read_text(encoding="utf-8"))
           for node in tree.body:
               if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "DEFAULT_IMAGES":
                   images = ast.literal_eval(node.value)
@@ -50,21 +63,94 @@ jobs:
           EOF
           )
           case "$tag" in ghcr.io/acmeanvil/*) ;; *) echo "not Puzzle's image: $tag"; exit 1;; esac
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # The tests each image must pass before it is pushed (solvers.yml's selections)
+          case "$solver" in
+            elmer) envs="dev calculix"; select="tests/integration -k elmer" ;;
+            code_saturne) envs="dev"; select="tests/integration -k code_saturne" ;;
+            *) envs="dev"; select="" ;;
+          esac
+          {
+            echo "solver=$solver"
+            echo "tag=$tag"
+            echo "envs=$envs"
+            echo "select=$select"
+          } >> "$GITHUB_OUTPUT"
+          echo "$solver -> $tag; tests: ${select:-none}"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    env:
+      SOLVER: ${{ needs.plan.outputs.solver }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      PUZZLE_RUNNER: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af >/dev/null
+          df -h / | tail -1
+      - name: Build
+        run: |
+          set -euo pipefail
+          docker build --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            -t "$TAG" -t "$TAG-${{ matrix.arch }}" "containers/$SOLVER"
+          docker image inspect "$TAG" --format '{{.Architecture}} {{.Size}}'
+          docker run --rm "$TAG" cat /etc/puzzle-solver-version
+      - if: needs.plan.outputs.select != ''
+        uses: prefix-dev/setup-pixi@v0.8.1
+        with:
+          environments: ${{ needs.plan.outputs.envs }}
+      # The solver's own tests, run against this image (tagged as solves look for it); a
+      # test skipped because the solver wasn't found fails the job.
+      - if: needs.plan.outputs.select != ''
+        env:
+          SELECT: ${{ needs.plan.outputs.select }}
+          PUZZLE_SKIP_HEAVY: "1"
+        run: |
+          set -uo pipefail
+          read -ra args <<< "$SELECT"
+          pixi run -e dev pytest -rs -o faulthandler_timeout=3600 "${args[@]}" 2>&1 | tee pytest.log
+          status=${PIPESTATUS[0]}
+          if grep -E "SKIPPED .*: $SOLVER not available" pytest.log; then
+            echo "::error::$SOLVER was not found: the image didn't run"
+            exit 1
+          fi
+          exit "$status"
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push
-        env:
-          SOLVER: ${{ inputs.solver }}
-          TAG: ${{ steps.tag.outputs.tag }}
+      - name: Push
+        run: docker push "$TAG-${{ matrix.arch }}"
+
+  join:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: One tag for both architectures
         run: |
           set -euo pipefail
-          docker build -t "$TAG" "containers/$SOLVER"
-          docker push "$TAG"
-          digest=$(docker image inspect "$TAG" --format '{{index .RepoDigests 0}}')
-          echo "pushed $TAG"
-          echo "pin in DEFAULT_IMAGES: $TAG@${digest#*@}"
-          echo "### $SOLVER: \`$TAG@${digest#*@}\`" >> "$GITHUB_STEP_SUMMARY"
+          docker buildx imagetools create -t "$TAG" "$TAG-amd64" "$TAG-arm64"
+          docker buildx imagetools inspect "$TAG"
+          digest=$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest}}' \
+                   | python3 -c "import json, sys; print(json.load(sys.stdin)['digest'])")
+          echo "pin in DEFAULT_IMAGES: $TAG@$digest"
+          echo "### \`$TAG@$digest\` (linux/amd64, linux/arm64)" >> "$GITHUB_STEP_SUMMARY"
