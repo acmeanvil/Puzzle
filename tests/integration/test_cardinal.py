@@ -223,9 +223,9 @@ def test_a_fuel_pin_at_power_falls_in_k_as_its_doppler_coefficient_says(tmp_path
         settings={"temperature_dependent_materials": False})  # fmt: skip
     p, comp, _ = D.pin_cell(tmp_path, 600.0, physics_extra=[heat], name="hot", heat=True)
     power = LINEAR_POWER * D.HEIGHT * cm
-    # Cardinal's DAGMC (no Double-Down) tracks about 4.4 million particles an hour on 4
-    # threads, a fifth of route A's: 2.4 million per pass, 3 passes (the fuel's temperature
-    # is the power's, settled after the first heat solve), about 35 minutes each
+    # 2.4 million particles per pass, 3 passes (the fuel's temperature is the power's,
+    # settled after the first heat solve): 6-8 minutes each on 4 threads with Cardinal's
+    # DAGMC on Double-Down (31 minutes without)
     settings = {"particles": 40_000, "batches": 60, "inactive": 10, "photon_transport": False}
     study = p.add(Study(name="Hot pin", component=comp.id, solver="cardinal",
                         steps=[SolveStep(type="eigenvalue", settings={

@@ -231,8 +231,8 @@ closed form), with feedback (two passes, the same), and with the structure by th
 expansion (the far face's growth +5e-15 of α∫ΔT dV/A); Mosteller's pin at 26 W with the
 fuel temperature fed back: fuel 909.6 K, k 1.16768 ± 80 pcm against OpenMC alone at
 those temperatures 1.16800 ± 31 pcm, FTC −2.273 ± 0.201 pcm/K against −2.29. Cardinal's
-DAGMC has no Double-Down: about 4.4M particles an hour on four threads, so keep its
-settings small (the pin test is 2½ hours).
+DAGMC runs on Double-Down (Embree): about 6,000 particles a second on four threads,
+as fast as OpenMC alone on that pin (without it, a fifth of that).
 
 ## Mistakes
 

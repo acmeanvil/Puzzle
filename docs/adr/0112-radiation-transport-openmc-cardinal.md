@@ -429,10 +429,13 @@ needs the skinner or a finer body split (not done).
 | Mosteller's pin cell at 26 W (10 cm tall), feedback on, three passes of 40k × 60: k at the temperatures Cardinal solved | route A (OpenMC alone) with every body at Cardinal's cell temperature | 1.16768 ± 80 pcm against 1.16800 ± 31 pcm (−32 pcm); fuel 909.6 K, gap 683.9 K, clad 606.7 K, water 602.4 K |
 | The same: fuel temperature coefficient from pass 1 (all at 600 K) to the last | Mosteller's MCNP6.2, −2.29 pcm/K | −2.273 ± 0.201 pcm/K over the fuel's 310 K rise; pass 1's k 1.17789 against route A's 1.17735 at 600 K; 2 h 36 min |
 
-Cardinal ran DAGMC without Double-Down (Embree), about 4.4 million particles an hour on
-four threads, a fifth of route A's CSG speed on the same pin: the pin test takes 2½ hours
-where route A's two pins take one. Building Double-Down into Puzzle's image is the first
-thing to do if Cardinal runs get long.
+Cardinal first ran DAGMC without Double-Down (Embree): 1,250–1,325 particles a second
+(active) on four threads, a fifth of route A's CSG speed on the same pin, 31 minutes a
+pass, and the pin test took 2 h 36 min. With Double-Down built into Puzzle's image
+(2026-12-12, the same results to every digit printed, as the seed is the same):
+5,756–6,592 particles a second, 6–8 minutes a pass, Cardinal now as fast as route A on
+this pin; the whole file, its four tests, takes 1 h 41 min, most of it route A's two
+reference pins.
 
 Not in this step: a vertex selection in a MOOSE input (Puzzle's mesh export writes no
 point elements, so MOOSE gets an empty node set; the slab's supports are rollers on faces
@@ -458,8 +461,9 @@ verification page, Radiation transport, lists each with its tolerance.
 
 Found while building and left for later, each its own piece of work:
 
-- **Double-Down in Cardinal's image**: DAGMC tracks there without Embree at about a fifth
-  of route A's speed (step 6); the first change if Cardinal's runs get long.
+- ~~**Double-Down in Cardinal's image**~~: built 2026-12-12 (MOAB's `MOAB_LIBRARIES` split
+  into arguments for CMake 3.28); Cardinal's DAGMC about 5× faster, as fast as route A
+  on the hot pin (step 6).
 - **Vertex selections in MOOSE's inputs**: the mesh export writes element blocks only, so
   a point support is an empty node set (shared with ADR 0111's MOOSE work).
 - **`PUZZLE_CARDINAL_PATH`**: a user's own Cardinal build isn't wired; Puzzle's image only.
@@ -744,9 +748,8 @@ relative error (`<name>_rel_error`), and global values with their standard devia
   recorded in every run, and route B's verification includes route A's case on the same
   model (step 0's block: 0.44 % apart, ≈1σ). The image's version line is fixed to name
   OpenMC's version (tags fetched, or `SETUPTOOLS_SCM_PRETEND_VERSION`), not "0.0.0".
-  Before publishing: a multi-stage build keeping only what runs (13.9 GB now), and
-  Double-Down with Embree (Cardinal warns DAGMC without it is up to ~100× slower on mesh
-  geometry).
+  Before publishing: a multi-stage build keeping only what runs (14.6 GB now), and
+  ~~Double-Down with Embree~~ (built 2026-12-12: about 5× on the hot pin, step 6).
 - **What the writer does (step 0)**, from the steel block run from Puzzle's files:
   - `scaling = 100` on `OpenMCCellAverageProblem`: Puzzle's metre mesh is used as is, the
     heat source comes out in W/m³, the MOOSE solve stays SI.
