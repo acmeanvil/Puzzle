@@ -193,6 +193,15 @@ def generate_mesh(
             if kinds:
                 hexable |= {v for v, k in zip(volumes[part.name], kinds, strict=True) if k}
             place(volumes[part.name], part.translation, part.rotation)
+        if comp.cracks:  # ADR 0111: each crack's face into its part, before joins and names
+            from puzzle.mesh import cracks
+
+            if faceted:
+                raise MeshError("a crack goes in a solid part, not a faceted one",
+                                code="unsupported")  # fmt: skip
+            cracks.check(comp, planar, hexes, recipe.mesher, swept)
+            gmsh.model.occ.synchronize()
+            cracks.insert(comp, volumes)
         if not faceted:
             gmsh.model.occ.synchronize()
             mixed = _fragment_conformal(comp, volumes, hexable if hexes else None)
@@ -234,6 +243,11 @@ def generate_mesh(
             blocked, revolving = _block_revolutions(comp, references, found, swept, warnings,
                                                     recipe)  # fmt: skip
         _physical_groups(comp, geometries, references, found, warnings)
+        crack_faces = {}
+        if comp.cracks:  # ADR 0111: the faces again, their fronts as groups
+            from puzzle.mesh import cracks
+
+            crack_faces = cracks.find(comp)
         hex_volumes, tet_volumes = [], []
         if hexes and not faceted and any(k is False for k in kind_of.values()):
             hex_volumes, tet_volumes = _by_kind(found, kind_of)
@@ -279,7 +293,7 @@ def generate_mesh(
                 methods=methods,
             )
         if seeds:  # the edges only, with the recipe's sizes: where their nodes will fall
-            _sizes(recipe, comp, found, warnings, project, root)
+            _sizes(recipe, comp, found, warnings, project, root, crack_faces)
             if _all_quads(recipe, comp):  # as meshed: twice the size, each edge split
                 factor = gmsh.option.getNumber("Mesh.MeshSizeFactor")
                 gmsh.option.setNumber("Mesh.MeshSizeFactor", 2 * factor)
@@ -328,7 +342,7 @@ def generate_mesh(
                     raise MeshError("some faces could not be meshed with quadrilaterals only; "
                                     "choose mixed quadrilaterals")  # fmt: skip
         else:
-            _sizes(recipe, comp, found, warnings, project, root)
+            _sizes(recipe, comp, found, warnings, project, root, crack_faces)
             _sweep_profiles(profiles, volumes)
             if recipe.element_shape == "hexahedra" and (tet_volumes or revolving):
                 # Mixed: the bodies that take hexes structured and recombined, the rest
@@ -416,6 +430,10 @@ def generate_mesh(
             )
 
         _part_contacts(comp, found, sides, 1 if planar else 2, warnings)
+        if crack_faces:  # ADR 0111: each crack's lips their own nodes
+            from puzzle.mesh import cracks
+
+            cracks.split(comp, crack_faces, warnings)
         path = out_dir / MESH_FILE
         (out_dir / "quality.json").write_text(json.dumps(quality), encoding="utf-8")
         if planar:
@@ -1344,15 +1362,21 @@ def _model_size() -> float:
     return float(np.linalg.norm([x1 - x0, y1 - y0, z1 - z0])) or 1.0
 
 
-def _sizes(recipe: MeshRecipe, comp: Component, found, warnings, project=None, root=None) -> None:
+def _sizes(recipe: MeshRecipe, comp: Component, found, warnings, project=None, root=None,
+           crack_faces=None) -> None:  # fmt: skip
     """The global size, then each control: size fields (combined by their minimum) and
     transfinite edges. Two size controls giving the same entity different sizes stop
-    the mesh with both named (ADR 0019 review: never changed silently)."""
+    the mesh with both named (ADR 0019 review: never changed silently). Cracks' fronts
+    (ADR 0111) refine as their own fields."""
     _options(recipe)
     if recipe.global_size:
         gmsh.option.setNumber("Mesh.MeshSizeMax", recipe.global_size.to_si())
     coarse = recipe.global_size.to_si() if recipe.global_size else _model_size() / 10
     fields: list[int] = []
+    if crack_faces:
+        from puzzle.mesh import cracks
+
+        fields += cracks.size_fields(comp, crack_faces, coarse, GROWTH)
     _refuse_conflicting_sizes(recipe)
 
     def entities_of(control) -> tuple[int, list[int]]:

@@ -3,7 +3,7 @@ title: Structural statics
 section: verification
 order: 20
 keys: verification:structural
-summary: Static stress and deflection checked against closed forms and published benchmarks: the cantilever bar, NAFEMS LE1, local axes, body and remote loads, springs, orthotropic, plastic and hyperelastic materials, MOOSE, 2D models, element choices, large deflection, shells, beams, symmetry and hexahedral meshing.
+summary: Static stress and deflection checked against closed forms and published benchmarks: the cantilever bar, NAFEMS LE1, local axes, body and remote loads, springs, orthotropic, plastic and hyperelastic materials, MOOSE, 2D models, element choices, large deflection, shells, beams, symmetry, hexahedral meshing and cracks.
 adrs: 0019, 0023, 0027, 0037, 0048, 0049, 0055, 0072, 0081, 0082, 0111
 ---
 
@@ -40,6 +40,7 @@ response are on [Dynamics, buckling and explicit](help:verification/dynamics).
 | Table sections and angles | Timoshenko, tables | CalculiX, Code_Aster | 1e-4 to 4 % | +0.00 % |
 | Symmetry, cyclic, periodic | σL/E, Lamé, TL/GJ | per case | 1e-4 to 0.5 % | 1.3e-5, +0.077 % |
 | Hexahedra by blocks and sweeps | F / A, Lamé, Castigliano | CalculiX, Code_Aster | 0.5 %, 1 % | 0.02 %, −0.005 %, +0.25 % |
+| Cracks: edge, inclined, half penny | Tada; σ√(πa) cos²β, sin β cos β; Sneddon | Code_Aster | 0.2 % to 0.6 % | +0.48 %; +0.39 %, −0.42 %; −0.06 % |
 
 A test runs once per installed solver and skips the rest (`tests/solvers.py` `over`), so
 a solver missing from a machine means that row was not checked there. A solver left out
@@ -606,6 +607,38 @@ also asserts the element kinds.
 
 $$\delta = P R^3 \left( \frac{\pi / 4}{E I} + \frac{3 \pi / 4 - 2}{G J} \right) + \frac{P R \pi / 2}{\kappa G A}$$
 
+<!-- key: verification:structural-cracks -->
+## Cracks
+
+`tests/integration/test_cracks.py` (ADR 0111): cracks meshed open in second-order
+tetrahedra. The front's elements are a tenth of the crack's depth, with their mid-side
+nodes at the quarter points. Code_Aster's CALC_G reads G on two rings (2h to 4h and 3h
+to 6h), and K is scaled to give G back. The plates are held along z on both large
+faces (plane strain) and pulled at σ = 1 MPa (`tests/crack_cases.py`). The tolerances
+are on the mean along the front.
+
+- `test_an_edge_crack_against_tada`: an edge crack a = 0.3 W in a plate 6 W tall,
+  compared with Tada's K_I = σ√(πa) F(a/W), whose fit is within 0.5 %. Measured
+  (2026-12-12): K_I +0.477 % (−0.24 % to +1.49 % along the front), G +0.96 %, the outer
+  ring's G within 0.008 % of the inner's, and K_II/K_I 8e-3. Tolerances: K_I 0.6 %,
+  G 1.2 %.
+- `test_an_inclined_centre_crack_in_mixed_mode`: a centre crack 2a long at β = 30° in a
+  plate 20a wide. It is compared with K_I = σ√(πa) cos²β and K_II = σ√(πa) sin β cos β,
+  each with the width's sec^½(πa/2W). Measured: K_I +0.31 % and +0.39 %, |K_II| −0.28 %
+  and −0.42 % at the two ends, where K_II's sign is opposite (each front's own frame).
+  Tolerances: 0.5 % and 0.6 %.
+- `test_a_half_penny_crack_against_sneddon`: half of a penny crack of radius a, cut by
+  a symmetry plane, in a block 16a on a side. It is compared with Sneddon's
+  K_I = 2σ√(a/π). Measured: K_I −0.064 % (−0.59 % to +1.57 %), G −0.126 %, the outer
+  ring +0.023 %, |K_II|/K_I 1.1e-2 and |K_III|/K_I 6.5e-3. Tolerances: 0.2 % on K_I and
+  G.
+
+$$K_I = \frac{2}{\pi}\,\sigma\sqrt{\pi a}$$
+
+Code_Aster's own K (from its G's theta field) read 4 to 8 % high on the curved front
+while its G held, which is why K is scaled. First-order tetrahedra read 2 to 4 % low on
+the edge crack, so they are refused. See [Cracks](help:guides/cracks).
+
 ## Consistency checks
 
 Two files check that the same model solved two ways gives the same answer, rather than
@@ -636,6 +669,10 @@ a closed form:
   McGraw-Hill 1959: square plates, tables 8 and 35.
 - W. D. Pilkey, D. F. Pilkey, *Peterson's Stress Concentration Factors*, 3rd edition,
   Wiley 2008: the finite-width correction for a hole.
+- H. Tada, P. C. Paris, G. R. Irwin, *The Stress Analysis of Cracks Handbook*, 3rd
+  edition, ASME Press 2000: the single-edge crack in tension, the inclined crack.
+- I. N. Sneddon, "The distribution of stress in the neighbourhood of a crack in an
+  elastic solid", *Proceedings of the Royal Society A* 187 (1946) 229-260.
 - G. R. Cowper, "The shear coefficient in Timoshenko's beam theory", *Journal of
   Applied Mechanics* 33 (1966) 335-340.
 - R. H. MacNeal, R. L. Harder, "A proposed standard set of problems to test finite

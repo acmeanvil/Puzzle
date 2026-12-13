@@ -1624,3 +1624,78 @@ start 4.38 µm), volume −2.81 %, content to 1.1e-4; dye pushed down a 10 by 2 
 by MOOSE's own steady laminar flow, transferred, its volume +0.68 % of V0 + U H w t and
 its centreline front −2.3 % of Poiseuille's 1.5 U (the velocity there +0.29 %: the tip
 rounds). Thirty minutes for the three.
+
+### Cracks: XFEM set aside, a meshed crack on Code_Aster (2026-12-12)
+
+XFEM was planned on MOOSE: planar cracks with straight fronts, and K and J along them.
+Two ways of doing it were measured and set aside.
+
+- **MOOSE's XFEM** cuts hexahedra only: its tetrahedra take no cut. Its 3D front snaps
+  back to element faces, and its crack-tip enrichment would not run in 3D here.
+- **Code_Aster's X-FEM** (`DEFI_FISS_XFEM`, `CALC_G_XFEM`) on a penny crack in tet4 read
+  G +2.3 % at h = a/10 and +10.3 % at a/16: it moved away from Sneddon as the mesh was
+  refined. On tet10 the static solve used 31,000 s of CPU and hit the time limit.
+
+The maintainer's choice (2026-12-12): drop XFEM and try a crack meshed open on
+Code_Aster. If that failed, the MOOSE plan would stand. It succeeded and is built.
+Fronts move with the mesh, not with a level set, so a growing crack is remeshing work
+for later.
+
+- **The model.** `Component.cracks`: `Crack` (name, part, shape rectangle or ellipse,
+  centre, normal, axis in its plane, length along the axis, width across, an optional
+  `front_size`, by default the crack's area inside the part over its front's length,
+  ÷ 10). `graph._own` drops an empty list, so other projects keep their hashes.
+- **The mesh** (`mesh/cracks.py`), in four stages:
+  1. `insert`: the face is placed and fragmented into its part's volumes, and the pieces
+     outside are dropped, found by `isInside` of their centre of mass, since an
+     embedded face has no volume adjacency.
+  2. `find`, after naming:
+     - the crack's faces are those whose points lie in its plane inside its outline;
+     - an edge whose midpoint is on the body's surface opens, and the rest are fronts,
+       chained end to end;
+     - a front that closes, or turns more than 20° at a joint, is refused;
+     - each front becomes a group `<part>/<crack>~front<k>`.
+  3. `size_fields`: h at the front, growing from 6h.
+  4. `split`, after meshing: Gmsh's Crack plugin, with `OpenBoundaryPhysicalGroup` for
+     the opened edges, duplicates the lips' nodes. The surface faces and edges on the
+     new nodes' side are renumbered to them, and the lips become `~lower` and `~upper`
+     (upper on the side the normal points to). The nodes are then renumbered.
+- **Code_Aster** (`adapters/code_aster/cracks.py`):
+  - each front's node group;
+  - `MODI_MAILLAGE NOEUD_QUART` moves its mid-side nodes to the quarter points;
+  - after `MECA_STATIQUE`, `DEFI_FOND_FISS` with both lips, and `CALC_G` (G and K) on
+    two rings, 2h–4h and 3h–6h;
+  - every written face group takes its part's material (CALCUL_20 asked for one on the
+    lips and loaded faces).
+- **K from G.** CALC_G's K read 4–8 % high on the penny's curved front while its G held.
+  POST_K1_K2_K3 read −1.2 % with scatter. So each point's K is scaled by √(G/G_IRWIN),
+  which gives G back. On a straight front the scaling leaves K as it was.
+- **Results:** the global field `crack_front` (crack, front, s, x, y, z, K_I, K_II,
+  K_III, G, G_outer). Tools: MCP `crack_add` and `crack_results`; skill `cracks`; guide
+  Cracks.
+- **Refused:**
+  - steps other than a linear static structural one: contact, plasticity, large
+    deflection, pretension, initial stress, heat;
+  - first-order meshes (2–4 % low on the edge crack);
+  - hexahedra, Netgen, 2D models, revolved and faceted parts;
+  - closed fronts and fronts with corners;
+  - every other solver (`Capabilities.cracks`).
+- **A clamped bottom was the error, not the plugin.** An eighth of a penny with a
+  clamped face 8a below read G +7.5 %; on rollers the same mesh read −1.1 %.
+
+**Measured** (2026-12-12, `tests/integration/test_cracks.py`, tet10, front a/10, mean
+along the front):
+
+| Benchmark | Reference | K_I | Other measures |
+| --- | --- | --- | --- |
+| Edge crack, a = 0.3 W | Tada | +0.477 % | G +0.96 %, outer ring 0.008 % |
+| Inclined centre crack at 30° | width-corrected closed form | +0.31 % and +0.39 % | \|K_II\| −0.28 % and −0.42 %, opposite signs at the two ends |
+| Half penny | Sneddon | −0.064 % | G −0.126 %, outer ring +0.023 %, K_II and K_III ≤ 1.1e-2 K_I |
+
+The three run in about a minute (the penny 47 s). In scratch runs:
+
+- the edge crack at a/20 read +0.11 %;
+- tet4 read 2–4 % low;
+- MUMPS with RENUM AUTO wanted 42 GB for 300k unknowns. Code_Aster's `ordering` setting
+  METIS is the way round on a fine mesh; it isn't written by default, so defaults don't
+  move other results.

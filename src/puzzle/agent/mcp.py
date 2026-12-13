@@ -1783,6 +1783,101 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         return s.submit(command, actor, rationale=rationale).to_dict()
 
     @tool(
+        description="Put a crack in a solid part (ADR 0111): a flat face meshed open, its "
+        "lips apart, its front's elements a tenth of the crack's depth (`front_size_m` to "
+        "set it) with their mid-side nodes at the quarter points. `shape` 'rectangle' "
+        "(`length_m` along `axis`, `width_m` across) or 'ellipse' (its two diameters), "
+        "centred at `centre` (m) with `normal`; the part of it outside the part is cut "
+        "away, so an edge or through crack is a rectangle running past the faces it opens "
+        "on. Its front must stay straight or smoothly curved: a front closing inside the "
+        "part (an embedded crack) or with corners is refused; cut a penny by a symmetry "
+        "plane. Code_Aster reads G and K_I, K_II, K_III along each front in a linear static "
+        "structural step on second-order tetrahedra (crack_results); other solvers refuse "
+        "a study with a crack. The same `name` replaces it; `remove` takes it away. One "
+        "edit; at 'propose' a proposal."
+    )
+    @guarded
+    def crack_add(component: str, part: str, name: str = "Crack", shape: str = "rectangle",
+                  centre: list[float] | None = None, normal: list[float] | None = None,
+                  axis: list[float] | None = None, length_m: float = 0.0,
+                  width_m: float = 0.0, front_size_m: float | None = None,
+                  remove: bool = False, rationale: str = "") -> dict[str, Any]:  # fmt: skip
+        from puzzle.commands import resolve
+        from puzzle.model.schema import Component, Crack, Quantity
+
+        s = session()
+        comp = resolve(s.project, component, Component)
+        kept = [c for c in comp.cracks if c.name != name]
+        if remove:
+            if len(kept) == len(comp.cracks):
+                raise PuzzleError(f"{comp.name} has no crack '{name}'", code="not_found")
+        else:
+            if part not in [p.name for p in comp.parts]:
+                raise PuzzleError(f"{comp.name} has no part '{part}'", code="not_found")
+            from pydantic import ValidationError
+
+            m = lambda v: Quantity(value=v, unit="m")  # noqa: E731
+            try:
+                kept.append(Crack(
+                    name=name, part=part, shape=shape, centre=tuple(centre or (0, 0, 0)),
+                    normal=tuple(normal or (0, 0, 1)), axis=tuple(axis or (1, 0, 0)),
+                    length=m(length_m), width=m(width_m),
+                    front_size=None if front_size_m is None else m(front_size_m)))  # fmt: skip
+            except ValidationError as e:
+                reasons = "; ".join(err["msg"] for err in e.errors())
+                raise PuzzleError(f"not a crack: {reasons}", code="invalid") from e
+        value = [c.model_dump(mode="json") for c in kept]
+        command = {"command": "edit", "object": str(comp.id),
+                   "ops": [{"op": "set", "path": "cracks", "value": value}]}  # fmt: skip
+        return s.submit(command, actor, rationale=rationale).to_dict()
+
+    @tool(
+        description="A crack's G and stress intensity factors along its fronts from a "
+        "study's latest run (ADR 0111, Code_Aster): per crack and front, the points' "
+        "curvilinear position `s` (m) and place, K_I, K_II, K_III (Pa·√m) and G (J/m²), "
+        "with each one's mean, least and greatest; `G_outer` is G on a second ring "
+        "further out, and its difference from G says how far the result is from path "
+        "independence (under 0.1 % on the benchmarks). K_II and K_III are in each front's "
+        "own frame (e1 ahead of the front, e2 toward the upper lip, the side the crack's "
+        "normal points to), so the two ends of a centre crack read opposite K_II. "
+        "Measured: K_I within 0.5 % of closed forms with the default front size."
+    )
+    @guarded
+    def crack_results(study: str, crack: str | None = None,
+                      points: bool = False) -> dict[str, Any]:  # fmt: skip
+        import numpy as np
+
+        from puzzle.commands import resolve
+        from puzzle.model.schema import Component, Study
+
+        found = resolve(session().project, study, Study)
+        names = [c.name for c in session().project.get(found.component, Component).cracks]
+        record, _mesh, res = latest(study)
+        f = res.last("crack_front")
+        if f is None:
+            raise PuzzleError(f"the latest run of '{study}' has no crack results",
+                              code="not_found")  # fmt: skip
+        cols = {c: np.asarray(f.values[:, i]) for i, c in enumerate(f.components)}
+        out = []
+        for k in sorted(set(cols["crack"].astype(int))):
+            label = names[k - 1] if k - 1 < len(names) else str(k)
+            if crack is not None and crack != label:
+                continue
+            for front in sorted(set(cols["front"][cols["crack"] == k].astype(int))):
+                mine = (cols["crack"] == k) & (cols["front"] == front)
+                entry = {"crack": label, "front": int(front), "points": int(mine.sum())}
+                for c in ("K_I", "K_II", "K_III", "G", "G_outer"):
+                    v = cols[c][mine]
+                    entry[c] = {"mean": float(v.mean()), "min": float(v.min()),
+                                "max": float(v.max())}  # fmt: skip
+                if points:
+                    entry["along"] = [{c: float(cols[c][i]) for c in f.components
+                                       if c not in ("crack", "front")}
+                                      for i in np.flatnonzero(mine)]  # fmt: skip
+                out.append(entry)
+        return {"run_id": record.run_id, "fronts": out}
+
+    @tool(
         description="Put a symmetry or antisymmetry plane on a component (ADR 0081): "
         "`selection` a flat face (a straight edge in 2D), 'Part/Name'; `kind` "
         "'symmetry' (nothing moves through it; on every physics that has one: solid, heat "

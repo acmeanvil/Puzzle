@@ -80,6 +80,7 @@ Solve steps per job: 1.
 | contacts | bonded_conformal, bonded_nonconformal, frictional, frictionless, no_separation, rough |
 | threads | bonded, frictionless, no_separation |
 | welds | line |
+| cracks | yes |
 | cyclic | solid_mechanics |
 | dimensions | 2d_axisymmetric, 2d_planar, 3d |
 | time schemes | backward_euler, crank_nicolson, theta |

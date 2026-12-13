@@ -98,6 +98,8 @@ class Capabilities:
     """Contact types a threaded contact (ADR 0076) may have here: bonded, no_separation..."""
     welds: frozenset[str] = frozenset()
     """Weld formulations written here (ADR 0078): line (the light weld), modelled."""
+    cracks: bool = False
+    """Whether it reads G and K along cracks' fronts (ADR 0111, `Component.cracks`)."""
     couplings: frozenset[str] = frozenset()
     frame_analysis: bool = False
     """Load combinations, P-Delta and the Direct Analysis Method (ADR 0079 step 2)."""
@@ -450,6 +452,11 @@ class SolverAdapter(ABC):
                            "conductance following the contact pressure")
                         + f" ('{c.name}')"
                     )  # fmt: skip
+        problems += [  # ADR 0111: a crack is meshed open; only a solver reading it takes it
+            f"{self.name} does not read a crack's G and K ('{c.name}'): Code_Aster does"
+            for c in getattr(component, "cracks", [])
+            if not caps.cracks
+        ]
         problems += [  # ADR 0078: welds this solver doesn't write are refused
             f"{self.name} does not write a {w.formulation} weld ('{w.name}')"
             + (" in a 2D model" if component.dimension != "3d" else "")

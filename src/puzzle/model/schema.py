@@ -1831,6 +1831,62 @@ class Weld(BaseModel):
         return self
 
 
+class Crack(BaseModel):
+    """A planar crack in a part (ADR 0111): a rectangle or an ellipse placed by its
+    centre, its normal and an axis in its plane. The piece inside the part is meshed as
+    two faces with nodes of their own (the lower lip, and the upper one the normal points
+    into); its fronts are its edges inside the body, which must be smooth and open (an
+    edge, a through, an inclined or a surface crack, or one cut by a symmetry plane).
+    Code_Aster gives G and K_I, K_II, K_III along each front (`post.crack_fields`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    part: str = Field(description="the part instance it lies in")
+    shape: Literal["rectangle", "ellipse"] = "rectangle"
+    centre: tuple[float, float, float] = Field(description="its centre, global (m)")
+    normal: tuple[float, float, float] = Field(
+        description="normal to its plane, pointing into the upper lip"
+    )
+    axis: tuple[float, float, float] = Field(
+        description="the direction of its length, in its plane (its component along the "
+        "normal is dropped)"
+    )
+    length: Quantity = Field(description="along the axis: a rectangle's side, an ellipse's "
+                             "diameter; the part outside the body is dropped")  # fmt: skip
+    width: Quantity = Field(description="across the axis, in its plane")
+    front_size: Quantity | None = Field(
+        default=None, description="the elements' size at the fronts (empty: a tenth of the "
+        "crack's depth, its area inside the part over the fronts' length)")  # fmt: skip
+
+    @model_validator(mode="after")
+    def _directions(self) -> Crack:
+        import numpy as np
+
+        n, a = np.asarray(self.normal, float), np.asarray(self.axis, float)
+        if np.linalg.norm(n) == 0:
+            raise ValueError(f"crack '{self.name}': its normal is zero")
+        if np.linalg.norm(np.cross(n, a)) < 1e-9 * max(np.linalg.norm(a), 1e-300):
+            raise ValueError(f"crack '{self.name}': its axis must lie in its plane, not "
+                             "along its normal")  # fmt: skip
+        return self
+
+    def frame(self):
+        """(centre, e1 along the axis, e2 = n × e1, n), unit vectors, global."""
+        import numpy as np
+
+        n = np.asarray(self.normal, float)
+        n = n / np.linalg.norm(n)
+        a = np.asarray(self.axis, float)
+        e1 = a - (a @ n) * n
+        e1 = e1 / np.linalg.norm(e1)
+        return np.asarray(self.centre, float), e1, np.cross(n, e1), n
+
+    def group(self, which: str) -> str:
+        """Its mesh groups: `lower`/`upper` (the lips) and `front1`, `front2`... (edges)."""
+        return f"{self.part}/{self.name}~{which}"
+
+
 class BeamFastener(BaseModel):
     """A bolt, pin or rivet as a beam between two selections, with no geometry (ADR 0027).
 
@@ -2116,6 +2172,9 @@ class Component(ProjectObject):
     welds: list[Weld] = Field(
         default_factory=list, description="welds between parts along paths (ADR 0078)"
     )
+    cracks: list[Crack] = Field(
+        default_factory=list, description="planar cracks in parts, meshed with their lips "
+        "apart (ADR 0111)")  # fmt: skip
     bolt_rules: list[BoltRule] = Field(
         default_factory=list, description="which holes get bolts, to run again (ADR 0050)"
     )

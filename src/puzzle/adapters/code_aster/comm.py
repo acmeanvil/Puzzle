@@ -16,6 +16,10 @@ from pathlib import Path
 import numpy as np
 
 from puzzle.adapters.code_aster import thread_springs
+from puzzle.adapters.code_aster.cracks import check as crack_check
+from puzzle.adapters.code_aster.cracks import groups as crack_groups
+from puzzle.adapters.code_aster.cracks import post as crack_post
+from puzzle.adapters.code_aster.cracks import prelude as crack_prelude
 from puzzle.adapters.code_aster.thread_springs import THREADS
 from puzzle.adapters.common import (
     BODY_LOADS,
@@ -400,6 +404,7 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
             + fastener_selections(fasteners)
             + tie_groups
             + [c.selection for c in comp.elements if c.selection in mesh.groups]
+            + crack_groups(comp, mesh)  # ADR 0111: lips and fronts
         )
     )
     for g in groups:
@@ -658,9 +663,13 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
     )
     massif = _material_axes(project, comp, names, thermal)
     discrete = "2D_DIS_T" if mesh.planar else "DIS_T"
+    nonlinear = bool(touching or nlgeom or plastic or gaps or initial or chain or mixed or bolts
+                     or (threads and threads.gaps))  # fmt: skip
+    crack_check(comp, step, thermal, nonlinear, mesh)  # ADR 0111
     out = [
         "DEBUT(LANG='EN')",
         "mesh = LIRE_MAILLAGE(FORMAT='MED', UNITE=20)",
+        *crack_prelude(comp, mesh, names),  # ADR 0111: quarter-point nodes at the fronts
         *(
             [
                 "mesh = DEFI_GROUP(reuse=mesh, MAILLAGE=mesh, CREA_GROUP_NO=_F(GROUP_MA=("
@@ -847,6 +856,13 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
                 f"{traction})"
             )
         assignments.append(f"_F(GROUP_MA='{names[a.selection]}', MATER=mat{i})")
+    if comp.cracks:  # ADR 0111: CALC_G reads every face's material too, lips and loaded
+        for g in [g for g in names if g in mesh.groups and mesh.groups[g].dim == 2]:  # (CALCUL_20)
+            part = g.split("/", 1)[0]
+            i = next((i for i, a in enumerate(comp.materials, start=1)
+                      if a.selection.split("/", 1)[0] == part), 1)  # fmt: skip
+            if i not in graded:
+                assignments.append(f"_F(GROUP_MA='{names[g]}', MATER=mat{i})")
     for i, c in enumerate(fasteners, start=1):  # each bolt in its own material
         m = project.get(c.material, Material)  # expanding under a temperature load
         out.append(f"matf{i} = DEFI_MATERIAU({_material(m, False, thermal_load is not None)})")
@@ -1356,6 +1372,10 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
             *([_table("res", "EFGE_NOEU", "beam_forces")] if beam_parts or bolt_beams else []),
             _table("res", "REAC_NODA", "reaction_force"),
         ]
+    crack_files: list[tuple[str, int]] = []
+    if comp.cracks:  # ADR 0111: G and K along each front
+        lines, crack_files = crack_post(comp, mesh, names, workdir, FORMAT_R)
+        out += lines
     out.append("FIN()")
     comm = workdir / f"{JOB}.comm"
     text = with_settings("\n".join(out) + "\n", study, step, pivots=not bolt_threads)
@@ -1389,6 +1409,7 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
                 f"F mmed {JOB}.med D 20",
                 f"F mess {JOB}.mess R 6",
                 *[f"F libr {name}.csv R {unit}" for name, unit in TABLES.items() if name in used],
+                *[f"F libr {name} R {unit}" for name, unit in crack_files],
                 *(
                     [f"F libr transferred-temperature.txt D {TEMPERATURE_UNIT}"]
                     if thermal_load is not None

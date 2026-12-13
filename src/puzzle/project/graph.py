@@ -231,6 +231,8 @@ def _own(obj: ProjectObject, *, drop: frozenset[str] = frozenset()) -> dict:
         data.pop("member_design", None)  # ADR 0079: how members are checked, after the solve
         if not data.get("welds"):  # ADR 0078: no welds, as before them
             data.pop("welds", None)
+        if not data.get("cracks"):  # ADR 0111: no cracks, as before them
+            data.pop("cracks", None)
         for key in ("member_releases", "member_offsets"):  # ADR 0079: none, as before
             if not data.get(key):
                 data.pop(key, None)

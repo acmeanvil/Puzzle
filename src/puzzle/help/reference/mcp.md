@@ -121,6 +121,20 @@ A component's couplings (ADR 0111): physics solved together in one run. Lists ev
 
 Arguments: `add`, `component`, `rationale`, `remove`.
 
+<!-- key: mcp:crack_add -->
+### crack_add
+
+Put a crack in a solid part (ADR 0111): a flat face meshed open, its lips apart, its front's elements a tenth of the crack's depth (`front_size_m` to set it) with their mid-side nodes at the quarter points. `shape` 'rectangle' (`length_m` along `axis`, `width_m` across) or 'ellipse' (its two diameters), centred at `centre` (m) with `normal`; the part of it outside the part is cut away, so an edge or through crack is a rectangle running past the faces it opens on. Its front must stay straight or smoothly curved: a front closing inside the part (an embedded crack) or with corners is refused; cut a penny by a symmetry plane. Code_Aster reads G and K_I, K_II, K_III along each front in a linear static structural step on second-order tetrahedra (crack_results); other solvers refuse a study with a crack. The same `name` replaces it; `remove` takes it away. One edit; at 'propose' a proposal.
+
+Arguments: `axis`, `centre`, `component`, `front_size_m`, `length_m`, `name`, `normal`, `part`, `rationale`, `remove`, `shape`, `width_m`.
+
+<!-- key: mcp:crack_results -->
+### crack_results
+
+A crack's G and stress intensity factors along its fronts from a study's latest run (ADR 0111, Code_Aster): per crack and front, the points' curvilinear position `s` (m) and place, K_I, K_II, K_III (Pa·√m) and G (J/m²), with each one's mean, least and greatest; `G_outer` is G on a second ring further out, and its difference from G says how far the result is from path independence (under 0.1 % on the benchmarks). K_II and K_III are in each front's own frame (e1 ahead of the front, e2 toward the upper lip, the side the crack's normal points to), so the two ends of a centre crack read opposite K_II. Measured: K_I within 0.5 % of closed forms with the default front size.
+
+Arguments: `crack`, `points`, `study`.
+
 <!-- key: mcp:derived_result -->
 ### derived_result
 
@@ -762,7 +776,7 @@ Load a group of tools by area (the built-in agent starts with a core set; readin
 - welds: welds: adding, modelled or line, results, fatigue
 - frames: frames of members, section tables, member design, seismic, combinations
 - mesh: mesh quality, element types, convergence, error estimates, adaptivity, mesh shoot-outs
-- physics: symmetry, magnetics and wavelength checks, explicit dynamics estimates, modes and matrices, couplings, coupled studies, electromagnetic ports
+- physics: symmetry, cracks, magnetics and wavelength checks, explicit dynamics estimates, modes and matrices, couplings, coupled studies, electromagnetic ports
 - materials: checking materials, exporting the library, fitting rubber constants
 - fields: imported fields: importing and checking them
 - results: more results: derived results, probes and paths, integrals, histories, exports, solver logs

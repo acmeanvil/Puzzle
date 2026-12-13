@@ -51,9 +51,11 @@ GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
              "mesh shoot-outs",
              ("mesh_quality", "mesh_shootout", "mesh_adapt", "error_estimate",
               "mesh_convergence", "elements_list", "element_choose")),
-    "physics": ("symmetry, magnetics and wavelength checks, explicit dynamics estimates, "
-                "modes and matrices, couplings, coupled studies, electromagnetic ports",
-                ("symmetry_plane", "symmetry_repeat", "magnetic_check", "wave_check",
+    "physics": ("symmetry, cracks, magnetics and wavelength checks, explicit dynamics "
+                "estimates, modes and matrices, couplings, coupled studies, electromagnetic "
+                "ports",
+                ("symmetry_plane", "symmetry_repeat", "crack_add", "crack_results",
+                 "magnetic_check", "wave_check",
                  "explicit_estimate", "em_results", "couplings", "coupled_study", "ports")),
     "materials": ("checking materials, exporting the library, fitting rubber constants",
                   ("material_check", "materials_export", "material_fit_hyperelastic")),
@@ -93,7 +95,8 @@ READ_ONLY = frozenset({
     "error_estimate", "magnetic_check", "wave_check", "operator_value", "operator_help",
     "model_values",
     "schematic", "runs", "bolt_results", "contact_results", "thread_forms",
-    "thread_results", "weld_results", "weld_fatigue", "run_log", "run_progress",
+    "thread_results", "weld_results", "weld_fatigue", "crack_results", "run_log",
+    "run_progress",
     "sections_find", "bolt_sizes", "fastener_tables", "bolt_vdi2230", "result_summary",
     "result_stats", "result_value_at", "result_integral", "result_total",
     "result_history", "render", "tools_load", "plan",

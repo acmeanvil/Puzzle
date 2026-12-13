@@ -86,6 +86,7 @@ class CodeAsterAdapter(SolverAdapter):
             {"beam_fastener:rigid", "beam_fastener:distributing", "beam_fastener:thread"}
         ),  # ADR 0076 step 4: tapped ends
         welds=frozenset({"line"}),  # ADR 0078 step 3: SEG2 DIS_T springs, as CalculiX's
+        cracks=True,  # ADR 0111: CALC_G on quarter-point tet10, tests/integration/test_cracks.py
         beams=True,  # ADR 0027, tests/integration/test_beams.py
         shared_settings=frozenset(  # ADR 0023
             {
@@ -341,6 +342,9 @@ class CodeAsterAdapter(SolverAdapter):
         _harmonic(results)
         _whole_part(results, input_file)
         _fastener_fields(results, input_file)  # before the bolts' nodes are dropped
+        from puzzle.adapters.code_aster.cracks import read as read_cracks
+
+        read_cracks(results, input_file)  # ADR 0111: G and K along the fronts
         return drop_helper_nodes(results, input_file)
 
 
