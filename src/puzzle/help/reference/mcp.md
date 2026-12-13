@@ -531,7 +531,7 @@ Every result tool (ADR 0032, 0042) read for its source's current run: point prob
 <!-- key: mcp:problems -->
 ### problems
 
-Consistency problems of the project, each with a code.
+Consistency problems of the project, each with a code; also each study whose solver isn't installed on this machine (`solver_not_installed`).
 
 <!-- key: mcp:project_archive -->
 ### project_archive
@@ -729,7 +729,7 @@ Arguments: `solvers`, `study`.
 <!-- key: mcp:solvers_list -->
 ### solvers_list
 
-The solvers on this computer and how a solve runs each now: native (its program), in a container (its image) or missing (why); CalculiX's note says PARDISO or SPOOLES, and `pardiso` the state of CalculiX with PARDISO built here (built, building, failed with the reason, ready, unavailable).
+The solvers on this computer (ADR 0114): each one's group (core: always installed; extended: PyNite, OpenCourant, MOOSE, Palace, OpenMC, Cardinal, chosen by the user), what it adds, its size, its `state` (installed, installing, not_chosen, missing) with the reason, and `runs`: how a solve runs it now (native with its program, container with its image, machine, or missing with why; CalculiX's note says PARDISO or SPOOLES). `pardiso` is the state of CalculiX with PARDISO built here. Read it before proposing a study on an extended solver. You can't install one: tell the user Settings > Solvers > Choose solvers… (gigabytes to download).
 
 <!-- key: mcp:submit -->
 ### submit

@@ -612,9 +612,19 @@ def add_physics(window, comp: Component, kind: str):
         if equation is None:
             return None
         value["equation"] = equation
-    return window.submit(
+    done = window.submit(
         Edit(object=str(comp.id), ops=[EditOp(op="append", path="physics", value=value)])
     )
+    from puzzle.solver_catalog import physics_note  # ADR 0114: only uninstalled ones run it
+
+    note = physics_note(kind)
+    if done is not None and note is not None and hasattr(window, "toasts"):
+        from puzzle.gui.solver_choice import choose_solvers
+
+        text, runs = note
+        window.toasts.show(text, ("Choose solvers…", lambda: choose_solvers(
+            window, tick=runs[0])), state="info")  # fmt: skip
+    return done
 
 
 def ask_custom_equation(window) -> dict | None:
@@ -1002,8 +1012,10 @@ def _fitting(step, comp) -> list[str]:
     adapters = available_adapters()
     kinds = {p.type for p in getattr(comp, "physics", [])}
     coupled = set(getattr(comp, "couplings", []) or [])
+    from puzzle.solver_catalog import ready_first
+
     order = [*AUTO_ORDER, *sorted(set(adapters) - set(AUTO_ORDER))]
-    return [
+    return ready_first([
         k
         for k in order
         if k in adapters
@@ -1011,7 +1023,7 @@ def _fitting(step, comp) -> list[str]:
         and kinds
         and all(step in adapters[k].capabilities.physics.get(t, ()) for t in kinds)
         and coupled <= adapters[k].capabilities.couplings
-    ]
+    ])  # fmt: skip
 
 
 def _auto_solver(step, comp) -> str:
@@ -1023,11 +1035,12 @@ def _solver_choices(step, comp) -> list:
     """Automatic (naming the one it picks), then every solver; those that can't run
     this analysis say so beside their name."""
     from puzzle.adapters import available_adapters
+    from puzzle.solver_catalog import label as installed_label
 
     fits = _fitting(step, comp)
     out = [(f"Automatic ({solver_label(fits[0])})" if fits else "Automatic", "")]
     for k in sorted(available_adapters()):
-        out.append((solver_label(k) if k in fits or not fits else
+        out.append((installed_label(k) if k in fits or not fits else
                     f"{solver_label(k)} (doesn't run this)", k))  # fmt: skip
     return out
 
@@ -1083,7 +1096,9 @@ def new_analysis(window, geometry: str | None = None):
     def solvers(v) -> list:
         found = plan.fits(v.get("analysis") or "static")
         out = [(f"Automatic ({solver_label(found[0])})" if found else "Automatic", "")]
-        return out + [(solver_label(k), k) for k in sorted(found)]
+        from puzzle.solver_catalog import label as installed_label
+
+        return out + [(installed_label(k), k) for k in sorted(found)]
 
     def material(v):  # the analysis' own (air for waves) until one is chosen
         own = plan.MATERIALS.get(v.get("analysis") or "static")

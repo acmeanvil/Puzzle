@@ -160,10 +160,13 @@ def _import(solver: str, tarball: Path, config: dict) -> dict:
     return data
 
 
-def install_from_tarball(solver: str, tarball: Path, entrypoint=(), env=()) -> dict:
-    """A root file system (a tar) as the solver's distribution."""
+def install_from_tarball(solver: str, tarball: Path, entrypoint=(), env=(), workdir: str = "",
+                         source: str = "") -> dict:  # fmt: skip
+    """A root file system (a tar) as the solver's distribution: one shipped, or one
+    read from the image's registry (`jobs.registry.pull_rootfs`, ADR 0114)."""
     return _import(solver, Path(tarball), {"entrypoint": list(entrypoint), "env": list(env),
-                                           "from": str(tarball)})  # fmt: skip
+                                           "workdir": workdir,
+                                           "from": source or str(tarball)})  # fmt: skip
 
 
 def install_from_image(solver: str, image: str | None = None, engine: str = "docker",

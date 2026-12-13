@@ -18,6 +18,7 @@ WITH_SKILLS = {
     "0111",  # MOOSE and Palace: rf-electromagnetics so far
     "0112",  # radiation transport: nuclear-data (step 1), radiation-transport (step 2)
     "0090",  # package 11: New analysis (UX-3)
+    "0114",  # solvers chosen at install: installed-solvers
     "0083",
     "0085",
     "0084",

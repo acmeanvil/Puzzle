@@ -104,6 +104,18 @@ class SolversPanel(QWidget):
         )
         self.wsl.clicked.connect(self._enable_wsl)
         self.wsl.setVisible(False)  # shown once a look finds WSL off (Windows only)
+        self.choose = QPushButton("Choose solvers…")  # ADR 0114
+        self.choose.setToolTip("Tick the extended solvers to install (PyNite, OpenCourant, "
+                               "MOOSE, Palace, OpenMC, Cardinal) and the nuclear data")  # fmt: skip
+        self.choose.clicked.connect(lambda: self._choose())
+        self.retry = QPushButton("Retry failed installs")
+        self.retry.clicked.connect(lambda: self._retry())
+        self.retry.setVisible(False)
+        chooser = QHBoxLayout()
+        chooser.addWidget(self.choose)
+        chooser.addWidget(self.retry)
+        chooser.addStretch()
+        self.installs: dict[str, str] = {}
         row = QHBoxLayout()
         row.addWidget(self.build)
         row.addWidget(self.repair)
@@ -115,6 +127,7 @@ class SolversPanel(QWidget):
         layout.addWidget(heading)
         layout.addWidget(self.checking)
         layout.addLayout(self.list)
+        layout.addLayout(chooser)
         layout.addWidget(QLabel("CalculiX with PARDISO:"))
         layout.addWidget(self.pardiso)
         layout.addWidget(self.line)
@@ -269,14 +282,73 @@ class SolversPanel(QWidget):
                            "next opens"}  # fmt: skip
         self.line.setText(words[s.state])
 
+    def _main_window(self):
+        """The window whose forms and toasts Choose solvers… uses (the Settings dialog's
+        parent), or None in a panel shown alone."""
+        w = self.window()
+        while w is not None and not hasattr(w, "ask_form"):
+            w = w.parent()
+        return w
+
+    def _choose(self):
+        """Choose solvers… (ADR 0114); the list is read again after."""
+        from puzzle.gui.solver_choice import choose_solvers
+
+        window = self._main_window()
+        if window is None:
+            return None
+        choice = choose_solvers(window)
+        _STATE["rows"] = None
+        self._show()
+        return choice
+
+    def _retry(self) -> None:
+        """Failed installs queued again and the background install started."""
+        from puzzle import solver_catalog as cat
+        from puzzle import solver_install
+
+        failed = [s for s in cat.CATALOG if solver_install.status(s).state == "failed"]
+        solver_install.queue(failed)
+        solver_install.start()
+        _STATE["line"] = "trying again: " + ", ".join(cat.name(s) for s in failed)
+        self._show()
+
+    def _install_text(self, solver: str, how: str) -> str | None:
+        """What ADR 0114's catalogue says of a row, when it says more than detection."""
+        from puzzle import solver_catalog as cat
+        from puzzle import solver_install
+
+        if solver not in cat.CATALOG:
+            return None
+        s = cat.state(solver)
+        job = solver_install.status(solver)
+        if s.state == "not_chosen":
+            size = cat.size_text(solver)
+            return "Not installed: not chosen" + (f" ({size})" if size else "")
+        if s.state == "installing":
+            share = f", {job.fraction:.0%}" if job.fraction else ""
+            return f"Being installed{share}: {job.detail}"
+        if job.state == "failed" and how == "missing":
+            return f"Didn't install: {job.detail}"
+        return None
+
     def _build(self) -> None:
         if start_build():
             _STATE["line"] = "starting the build"
         self._show()
 
     def _show(self) -> None:
-        from puzzle import solver_builds
+        from puzzle import solver_builds, solver_install
+        from puzzle import solver_catalog as cat
 
+        installs = {s: f"{j.state}:{j.fraction}" for s in cat.CATALOG
+                    if (j := solver_install.status(s)).state != "none"}  # fmt: skip
+        if installs != self.installs:  # an install moved on: read the rows again
+            self.installs = installs
+            self.shown_rows = None
+            if any(v.startswith("installed") for v in installs.values()):
+                _STATE["rows"] = None
+        self.retry.setVisible(any(v.startswith("failed") for v in installs.values()))
         rows = _STATE["rows"]
         if rows is None and not building():
             self._look()
@@ -285,7 +357,9 @@ class SolversPanel(QWidget):
             while self.list.rowCount():
                 self.list.removeRow(0)
             for r in rows:
-                text = f"{HOW[r.how]}: {r.where}" + (f" ({r.note})" if r.note else "")
+                text = self._install_text(r.solver, r.how) or (
+                    f"{HOW[r.how]}: {r.where}" + (f" ({r.note})" if r.note else "")
+                )
                 value = QLabel(text)
                 value.setWordWrap(True)
                 self.list.addRow(r.name, value)

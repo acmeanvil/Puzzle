@@ -293,6 +293,13 @@ def _study_run(
     from puzzle import budget
     from puzzle.jobs.runtime import remote_host
 
+    if remote_host() is None:  # ADR 0114: a solver not installed here, said before writing
+        from puzzle import solver_catalog
+
+        missing = solver_catalog.refusal(study.solver)
+        if missing is not None:
+            raise StudyError(missing.reason, code="solver_not_installed", path=study.name,
+                             details={"solver": study.solver, "state": missing.state})  # fmt: skip
     # A fresh solve: an agent's is counted, and refused once its budget is spent (the
     # other study of a pair is counted in its lead's).
     _gate, timeout_s = (None, timeout_s) if _coupling is not None else budget.begin(

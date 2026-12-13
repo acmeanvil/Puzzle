@@ -20,6 +20,7 @@ WITH_HELP = {
     "0111",  # MOOSE and Palace: the analyses guide
     "0112",  # radiation transport: the radiation-transport guide (nuclear data; OpenMC studies)
     "0090",  # package 11: New analysis (UX-3)
+    "0114",  # solvers chosen at install: studies-and-solvers, Choosing which solvers
     "0005",
     "0011",
     "0014",

@@ -775,7 +775,7 @@ view a result.
 
 the solvers here and how each runs (ADR 0068).
 
-`puzzle solvers [-h] [--build] [--repair ENV] [--setup] [--clear-wait] [--image SOLVER] [--json]`
+`puzzle solvers [-h] [--build] [--repair ENV] [--setup] [--clear-wait] [--image SOLVER] [--choose SOLVERS] [--drop SOLVERS] [--data LIBRARY] [--install] [--json]`
 
 | Argument | What |
 | --- | --- |
@@ -784,6 +784,10 @@ the solvers here and how each runs (ADR 0068).
 | `--setup` | set up the solver environments the macOS installer leaves for first launch, now and here (the window does it by itself) |
 | `--clear-wait` | clear the PARDISO build's 24-hour wait after a failure, so it is tried the next time Puzzle opens (Settings > Advanced) |
 | `--image` | build a solver's image from Puzzle's source (containers/SOLVER: moose, palace, ...) with Docker or Podman (ADR 0111) |
+| `--choose` | add extended solvers to install, comma-separated or `all` (pynite, opencourant, moose, palace, openmc, cardinal; ADR 0114) |
+| `--drop` | take extended solvers away (their downloads are deleted) |
+| `--data` | nuclear data to install with OpenMC or Cardinal (endf-b-vii.1, endf-b-viii.0; repeat for both; `none`) |
+| `--install` | fetch what the choice still lacks now, here, and wait |
 | `--json` |   |
 
 <!-- key: cli:split-parts -->

@@ -31,7 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--env", action="append", help="a pixi environment (default: the installer's)")
     args = p.parse_args(argv)
     found = licences.environments(ROOT)
-    wanted = args.env or [make_installer.BASE, *make_installer.EXTRA]
+    wanted = args.env or [make_installer.BASE, *make_installer.EXTRA,
+                          *make_installer.CHOSEN_ENVS]  # fmt: skip
     envs = {("puzzle" if n == make_installer.BASE else n): found[n] for n in wanted if n in found}
     missing = [n for n in wanted if n not in found]
     if missing:

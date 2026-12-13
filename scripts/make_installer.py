@@ -43,7 +43,7 @@ BASE = "app"
 # calculix-pardiso holds the compilers, MKL and libraries only: CalculiX with PARDISO is
 # built from them on the user's machine (step 4, `puzzle.solver_builds`), never shipped
 # linked. The lock has none for Apple silicon (no MKL), so it is left out there.
-EXTRA = (
+CORE_ENVS = (
     "calculix",
     "calculix-pardiso",
     "fenicsx",
@@ -52,8 +52,14 @@ EXTRA = (
     "mmg",
     "scripts",
     "runner",
-    "pynite",  # ADR 0079: frames
 )
+EXTRA = CORE_ENVS  # the name tests and older scripts use
+# ADR 0114: extended solvers that come as conda environments are not installed: their
+# explicit lists ship as <prefix>/solver-lists/<name>.txt, for `puzzle.solver_install`
+# to create when the user chooses them (PyNite, ADR 0079). Their packages are named by
+# URL, so Puzzle's own (pynitefea) come from the published channel when it has them.
+CHOSEN_ENVS = ("pynite",)
+SOLVER_LISTS = "solver-lists"
 # Puzzle's channel, for the lock's PyPI ones (hidapi on osx-arm64 only, ADR 0069).
 OURS = ("puzzle-fem", "py-slvs", "manifold3d", "hidapi", "pynitefea")
 TYPES = {"linux": "sh", "osx": "pkg", "win": "exe"}
@@ -73,6 +79,16 @@ if [ -d "$PREFIX/pkgs/envs" ]; then
 fi
 if [ -d "$HOME/Applications/Puzzle.app" ]; then
     rm -rf "$HOME/Applications/Puzzle.app"
+fi
+"""
+# ADR 0114 on Linux: a .sh has no pages, so a scripted install says its extended solvers
+# in PUZZLE_SOLVERS (pynite,moose or all) and PUZZLE_INSTALL_NUCLEAR_DATA=1; unset, Puzzle asks
+# when it first opens.
+SH_CHOICE = """#!/bin/sh
+# Written by scripts/make_installer.py: see SH_CHOICE there.
+if [ -n "${PUZZLE_SOLVERS:-}" ]; then
+    printf '{"solvers": "%s", "data": %s}\\n' "$PUZZLE_SOLVERS" \\
+        "${PUZZLE_INSTALL_NUCLEAR_DATA:-0}" > "$PREFIX/solver-choice.json"
 fi
 """
 # Signing (step 3) is on only when these are set, as CI does from its secrets once the
@@ -334,22 +350,26 @@ def write(lock: Lock, platform: str, sources: list[str], out: Path, kind: str,
     (folder / "envs").mkdir(parents=True, exist_ok=True)
     (folder / "base.txt").write_text(_explicit(base + added), encoding="utf-8")
     extra = {}
-    for name in EXTRA:
-        packages, pypi = lock.packages(name, platform)
+    for name in CORE_ENVS:
+        packages = _env_packages(lock, name, platform, sources)
         if not packages:
             continue
-        if pypi:  # each must be one of Puzzle's own packages (PyNite in `pynite`)
-            unknown = [u for u in pypi if not any(_pypi_name(u) == n for n in OURS)]
-            if unknown:
-                raise SystemExit(f"'{name}' has PyPI packages with no conda package: {unknown}")
-            own = ours(sources, platform,
-                       [n for n in OURS if any(_pypi_name(u) == n for u in pypi)])  # fmt: skip
-            if missing := unmet(own, packages):
-                raise SystemExit(f"'{name}': Puzzle's packages need what the lock lacks: "
-                                 + ", ".join(missing))  # fmt: skip
-            packages = packages + own
         (folder / "envs" / f"{name}.txt").write_text(_explicit(packages), encoding="utf-8")
         extra[name] = {"environment_file": f"envs/{name}.txt", "menu_packages": []}
+    files: list[dict[str, str]] = []
+    lists = folder / SOLVER_LISTS
+    lists.mkdir(exist_ok=True)
+    published = [s for s in sources if re.match(r"^https?://", s)]
+    for name in CHOSEN_ENVS:  # ADR 0114: shipped as a list, installed when chosen
+        packages = _env_packages(lock, name, platform, published + sources)
+        if not packages:
+            continue
+        local = [p.name for p in packages if p.url.startswith("file:")]
+        if local:
+            print(f"note: {name}'s list names {', '.join(local)} on this computer only "
+                  "(not in the published channel yet): fine for a test install here")  # fmt: skip
+        (lists / f"{name}.txt").write_text(_explicit(packages), encoding="utf-8")
+        files.append({f"{SOLVER_LISTS}/{name}.txt": f"{SOLVER_LISTS}/{name}.txt"})
     (folder / "LICENSE.txt").write_text(
         (ROOT / "LICENSE").read_text(encoding="utf-8"), encoding="utf-8"
     )
@@ -370,7 +390,15 @@ def write(lock: Lock, platform: str, sources: list[str], out: Path, kind: str,
         "virtual_specs": [_at_least(v) for v in lock.virtual_for(platform) if _bounded(v)],
     }
     if licences is not None:  # ADR 0068 decision 9: <prefix>/licenses, Help → Licences
-        info["extra_files"] = _licence_files(Path(licences), folder)
+        files += _licence_files(Path(licences), folder)
+    if files:
+        info["extra_files"] = files
+    if kind == "sh":  # ADR 0114: no page in a .sh; PUZZLE_SOLVERS when it is set
+        (folder / "solver-choice.sh").write_text(SH_CHOICE, encoding="utf-8", newline="\n")
+        info["post_install"] = "solver-choice.sh"
+    if platform.startswith("win"):  # ADR 0114: the solvers page, /SOLVERS= when silent
+        (folder / "solvers.nsi").write_text(solvers_page(), encoding="utf-8")
+        info["post_install_pages"] = ["solvers.nsi"]
     if kind == "pkg" and extra:
         (folder / "defer-envs.sh").write_text(DEFER, encoding="utf-8", newline="\n")
         info["pre_install"] = "defer-envs.sh"
@@ -386,6 +414,139 @@ def write(lock: Lock, platform: str, sources: list[str], out: Path, kind: str,
         encoding="utf-8",
     )
     return folder
+
+
+def _env_packages(lock: Lock, name: str, platform: str, sources: list[str]) -> list[Package]:
+    """An extra environment's packages, its PyPI ones as Puzzle's own conda packages
+    (PyNite in `pynite`); empty when the lock has none for `platform`."""
+    packages, pypi = lock.packages(name, platform)
+    if not packages or not pypi:
+        return packages
+    unknown = [u for u in pypi if not any(_pypi_name(u) == n for n in OURS)]
+    if unknown:
+        raise SystemExit(f"'{name}' has PyPI packages with no conda package: {unknown}")
+    own = ours(sources, platform, [n for n in OURS if any(_pypi_name(u) == n for u in pypi)])
+    if missing := unmet(own, packages):
+        raise SystemExit(f"'{name}': Puzzle's packages need what the lock lacks: "
+                         + ", ".join(missing))  # fmt: skip
+    return packages + own
+
+
+def _catalog():
+    """`puzzle.solver_catalog` read from the source (the packaging env has no Puzzle)."""
+    import importlib.util
+
+    path = ROOT / "src" / "puzzle" / "solver_catalog.py"
+    spec = importlib.util.spec_from_file_location("_solver_catalog", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up
+    spec.loader.exec_module(module)
+    return module
+
+
+NAMES = {"pynite": "PyNite", "opencourant": "OpenCourant", "moose": "MOOSE",
+         "palace": "Palace", "openmc": "OpenMC", "cardinal": "Cardinal"}  # fmt: skip
+# The page is 300 dialog units wide: each box says what its solver adds in a few words.
+SHORT = {"pynite": "frames of beams and columns", "opencourant": "explicit dynamics, impact",
+         "moose": "physics solved together, porous flow, phase field",
+         "palace": "electromagnetic waves", "openmc": "radiation transport",
+         "cardinal": "radiation transport with heat fed back"}  # fmt: skip
+
+
+def _nsis(text: str) -> str:
+    """A string for an NSIS command, in double quotes ($ and quotes escaped)."""
+    return '"' + text.replace("$", "$$").replace('"', '$\\"') + '"'
+
+
+def solvers_page() -> str:
+    """The Windows installer's page (ADR 0114 decision 2): a box per extended solver and
+    one for all, and the nuclear data; it writes `$INSTDIR\\solver-choice.json`, which
+    Puzzle reads on first launch (`solver_catalog.load`). A silent install takes
+    `/SOLVERS=pynite,moose|all` and `/NUCLEARDATA=1` instead; with neither, Puzzle asks
+    when it first opens."""
+    cat = _catalog()
+    data = next(label for _lib, label, default, _c in cat.NUCLEAR_DATA if default)
+    rows = []
+    for k, s in enumerate(cat.EXTENDED):
+        e = cat.CATALOG[s]
+        size = cat.size_text(s)
+        needs = f", brings {', '.join(NAMES[n] for n in e.needs)}" if e.needs else ""
+        text = f"{NAMES[s]}: {SHORT[s]}" + (f" ({size}{needs})" if size else "")
+        rows.append((s, text, 40 + 13 * k))
+    out = ["# Written by scripts/make_installer.py (ADR 0114): the solvers page.",
+           "Var PuzzleSolversAll", "Var PuzzleSolversData", "Var PuzzleSolversText",
+           *[f"Var PuzzleSolver_{s}" for s, _t, _y in rows],
+           "Page Custom PuzzleSolvers_Create PuzzleSolvers_Leave", "",
+           "Function PuzzleSolvers_Create",
+           '    !insertmacro MUI_HEADER_TEXT_PAGE "Choose solvers" '
+           '"The six original solvers are installed. Tick the others you want."',
+           "    nsDialogs::Create /NOUNLOAD 1018", "    Pop $0",
+           "    ${NSD_CreateLabel} 0 0 100% 24u "
+           + _nsis("CalculiX, Elmer, Code_Aster, FEniCSx, Code_Saturne and OpenFOAM are "
+                   "always installed. Puzzle downloads the solvers ticked here in the "
+                   "background when it first opens; Settings > Solvers changes this "
+                   "later."),
+           "    Pop $0",
+           "    ${NSD_CreateCheckbox} 0 26u 100% 12u \"All extended solvers\"",
+           "    Pop $PuzzleSolversAll"]  # fmt: skip
+    for s, text, y in rows:
+        out += [f"    ${{NSD_CreateCheckbox}} 12u {y}u 100% 12u {_nsis(text)}",
+                f"    Pop $PuzzleSolver_{s}"]  # fmt: skip
+    y = rows[-1][2] + 16
+    out += [f"    ${{NSD_CreateCheckbox}} 0 {y}u 100% 12u "
+            + _nsis(f"With OpenMC or Cardinal, also download nuclear data: {data}"),
+            "    Pop $PuzzleSolversData",
+            "    ${NSD_Check} $PuzzleSolversData",
+            "    nsDialogs::Show",
+            "FunctionEnd", "",
+            "Function PuzzleSolvers_Leave",
+            '    StrCpy $PuzzleSolversText ""',
+            "    ${NSD_GetState} $PuzzleSolversAll $0",
+            "    ${If} $0 == ${BST_CHECKED}",
+            '        StrCpy $PuzzleSolversText "all"',
+            "    ${Else}"]  # fmt: skip
+    for s, _t, _y in rows:
+        out += [f"        ${{NSD_GetState}} $PuzzleSolver_{s} $0",
+                "        ${If} $0 == ${BST_CHECKED}",
+                f'            StrCpy $PuzzleSolversText "$PuzzleSolversText,{s}"',
+                "        ${EndIf}"]  # fmt: skip
+    out += ["    ${EndIf}",
+            "    ${NSD_GetState} $PuzzleSolversData $0",
+            "    ${If} $0 == ${BST_CHECKED}",
+            "        StrCpy $0 1",
+            "    ${Else}",
+            "        StrCpy $0 0",
+            "    ${EndIf}",
+            "    Push $0",
+            "    Push $PuzzleSolversText",
+            "    Call PuzzleSolvers_Write",
+            "FunctionEnd", "",
+            "# solvers text, then 0|1 on the stack: the file Puzzle reads on first launch",
+            "Function PuzzleSolvers_Write",
+            "    Pop $1",
+            "    Pop $2",
+            '    FileOpen $3 "$INSTDIR\\solver-choice.json" w',
+            '    FileWrite $3 "{$\\"solvers$\\": $\\"$1$\\", $\\"data$\\": $2}"',
+            "    FileClose $3",
+            "FunctionEnd", "",
+            "Function .onInstSuccess",
+            "    ${If} ${Silent}",
+            "        ${GetParameters} $R0",
+            "        ClearErrors",
+            '        ${GetOptions} $R0 "/SOLVERS=" $R1',
+            "        ${IfNot} ${Errors}",
+            "            ClearErrors",
+            '            ${GetOptions} $R0 "/NUCLEARDATA=" $R2',
+            "            ${If} ${Errors}",
+            "                StrCpy $R2 0",
+            "            ${EndIf}",
+            "            Push $R2",
+            "            Push $R1",
+            "            Call PuzzleSolvers_Write",
+            "        ${EndIf}",
+            "    ${EndIf}",
+            "FunctionEnd", ""]  # fmt: skip
+    return "\n".join(out)
 
 
 def _licence_files(source: Path, folder: Path) -> list[dict[str, str]]:

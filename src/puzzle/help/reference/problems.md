@@ -286,6 +286,11 @@ A script operator raised an error, or left no result (ADR 0062).
 
 The solver ran but failed.
 
+<!-- key: problem:solver_not_installed, error:solver_not_installed -->
+### solver_not_installed
+
+The study's solver isn't installed here (not chosen, still installing, or its install failed): Settings > Solvers > Choose solvers… (ADR 0114).
+
 <!-- key: problem:stale_store, error:stale_store -->
 ### stale_store
 

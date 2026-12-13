@@ -1165,10 +1165,16 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         except ValueError as exc:  # a name that is neither an element nor a nuclide
             raise PuzzleError(str(exc), code="invalid") from None
 
-    @tool(description="Consistency problems of the project, each with a code.")
+    @tool(
+        description="Consistency problems of the project, each with a code; also each "
+        "study whose solver isn't installed on this machine (`solver_not_installed`)."
+    )
     @guarded
     def problems() -> list[dict[str, Any]]:
-        return [p.to_dict() for p in session().project.problems()]
+        from puzzle.solver_catalog import warnings
+
+        project = session().project
+        return [p.to_dict() for p in [*project.problems(), *warnings(project)]]
 
     @tool(description="Materials in the library whose name or group contains `text`.")
     @guarded
@@ -1330,17 +1336,22 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
 
     # --- the solvers here (ADR 0068 step 4) -------------------------------------------
 
-    @tool(description="The solvers on this computer and how a solve runs each now: "
-          "native (its program), in a container (its image) or missing (why); CalculiX's "
-          "note says PARDISO or SPOOLES, and `pardiso` the state of CalculiX with PARDISO "
-          "built here (built, building, failed with the reason, ready, unavailable).")  # fmt: skip
+    @tool(description="The solvers on this computer (ADR 0114): each one's group (core: "
+          "always installed; extended: PyNite, OpenCourant, MOOSE, Palace, OpenMC, "
+          "Cardinal, chosen by the user), what it adds, its size, its `state` (installed, "
+          "installing, not_chosen, missing) with the reason, and `runs`: how a solve runs it "
+          "now (native with its program, container with its image, machine, or missing "
+          "with why; CalculiX's note says PARDISO or SPOOLES). `pardiso` is the state of "
+          "CalculiX with PARDISO built here. Read it before proposing a study on an "
+          "extended solver. You can't install one: tell the user Settings > Solvers > "
+          "Choose solvers… (gigabytes to download).")  # fmt: skip
     @guarded
     def solvers_list() -> dict[str, Any]:
         from dataclasses import asdict
 
-        from puzzle import solver_builds
+        from puzzle import solver_builds, solver_catalog
 
-        return {"solvers": [asdict(r) for r in solver_builds.solvers()],
+        return {"solvers": solver_catalog.rows(detect=True),
                 "pardiso": asdict(solver_builds.status())}  # fmt: skip
 
     @tool(description="Start building CalculiX with Intel MKL's PARDISO on this computer, "

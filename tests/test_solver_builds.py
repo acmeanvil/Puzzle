@@ -168,7 +168,9 @@ def test_mcp_lists_the_solvers(tmp_path, monkeypatch):
     monkeypatch.setattr(sb, "status", lambda: sb.Status("unavailable", "no MKL here"))
     server = build_server(tmp_path)
     out = asyncio.run(server.call_tool("solvers_list", {})).structured_content
-    assert out["solvers"][0]["note"] == "PARDISO"
+    ccx = next(r for r in out["solvers"] if r["solver"] == "calculix")
+    assert ccx["runs"]["note"] == "PARDISO" and ccx["group"] == "core"  # ADR 0114's rows
+    assert ccx["state"] == "installed"
     assert out["pardiso"]["state"] == "unavailable"
     from puzzle.commands import Session
 

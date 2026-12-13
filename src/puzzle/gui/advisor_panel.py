@@ -344,6 +344,10 @@ class AdvisorPanel(QWidget):
             return w.mesh_selected()
         if study is None:
             return None
+        if action.startswith("install:"):  # ADR 0114: the solver ticked in Choose solvers…
+            from puzzle.gui.solver_choice import choose_solvers
+
+            return choose_solvers(w, tick=action.split(":", 1)[1])
         if action.startswith("solver:"):  # ADR 0111: a coupled model onto a solver solving it
             from puzzle.commands.model import Edit, EditOp
 

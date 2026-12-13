@@ -68,7 +68,9 @@ def fits(analysis: str) -> list[str]:
     step = ANALYSES[analysis][2]
     adapters = available_adapters()
     order = [*SOLVERS, *sorted(set(adapters) - set(SOLVERS))]
-    return [
+    from puzzle.solver_catalog import ready_first  # ADR 0114: installed ones first
+
+    return ready_first([
         name
         for name in order
         if name in adapters
@@ -76,7 +78,7 @@ def fits(analysis: str) -> list[str]:
             step in adapters[name].capabilities.physics.get(p, ()) for p in physics_of(analysis)
         )
         and set(COUPLINGS.get(analysis, ())) <= adapters[name].capabilities.couplings
-    ]
+    ])  # fmt: skip
 
 
 def solver_for(analysis: str) -> str:

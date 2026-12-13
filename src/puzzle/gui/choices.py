@@ -257,8 +257,9 @@ def _field(project, obj, owner, field, in_list):
         return [(n, n) for n in names] if names else None
     if field == "solver" or (field == "solvers" and in_list):
         from puzzle.adapters import available_adapters
+        from puzzle.solver_catalog import label as installed_label  # ADR 0114
 
-        return [(solver_label(k), k) for k in sorted(available_adapters())]
+        return [(installed_label(k), k) for k in sorted(available_adapters())]
     if field == "physics" and in_list and component is not None:
         kinds = dict.fromkeys(p.type for p in component.physics)
         return [(label(k), k) for k in kinds]

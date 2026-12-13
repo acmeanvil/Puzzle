@@ -4,7 +4,7 @@ section: guide
 order: 100
 keys: kind:study, section:studies, tree:step, kind:preset, section:solver presets, kind:transfer, section:transfers, panel:jobs
 summary: Say what to solve and with which solver, tune how it solves, chain studies, run them here or on another machine, and follow their progress.
-adrs: 0011, 0018, 0021, 0023, 0051, 0053, 0054, 0067, 0068, 0073, 0090
+adrs: 0011, 0018, 0021, 0023, 0051, 0053, 0054, 0067, 0068, 0073, 0090, 0114
 ---
 
 A study is one analysis of one component: its steps (static, modal, transient...), the
@@ -34,8 +34,15 @@ contact each solver takes. In short:
   shells; heat.
 - **Elmer** and **FEniCSx**: heat, electrostatics, magnetics, eddy currents; structures
   without sliding contact.
-- **Code_Saturne** and **OpenFOAM**: incompressible flow. **PyNite**: frames.
-  **OpenCourant**: explicit dynamics (impacts, drops).
+- **Code_Saturne** and **OpenFOAM**: incompressible flow.
+
+Those six are the core, always installed. The extended solvers are installed only when
+you choose them (Choosing which solvers to install, below):
+**PyNite** (frames), **OpenCourant** (explicit dynamics: impacts, drops), **MOOSE**
+(physics solved together, porous flow, phase field, level set), **Palace**
+(electromagnetic waves), **OpenMC** (radiation transport) and **Cardinal** (radiation
+transport with heat and structure solved together). A solver that isn't installed is
+marked "(not installed)" in the solver dropdown.
 
 <!-- key: form:solver_shootout -->
 ## How to compare solvers: the shoot-out
@@ -185,6 +192,54 @@ environment, in its container image, or missing. From the same page:
 `puzzle solvers` prints the same list in a terminal, `puzzle solvers --build` builds
 CalculiX with PARDISO, and `puzzle solvers --image moose` builds MOOSE's image.
 
+<!-- key: solvers -->
+### Choosing which solvers to install
+
+The six core solvers (CalculiX, Elmer, Code_Aster, FEniCSx, Code_Saturne, OpenFOAM)
+are always installed. The six extended ones are large or specialised, so you choose
+them, one by one or all together:
+
+| Solver | What it adds | Size |
+| --- | --- | --- |
+| PyNite | Frames of beams and columns: combinations, P-Delta, member checks, seismic | 1.0 GB |
+| OpenCourant | Explicit dynamics: impact, crash, waves | not measured |
+| MOOSE | Physics solved together, porous flow, phase field, level set | 8.1 GB |
+| Palace | Electromagnetic waves: eigenmodes, S-parameters, capacitance, inductance | 1.1 GB |
+| OpenMC | Radiation transport: heating, flux, damage, tritium, activation, dose | 8.4 GB |
+| Cardinal | OpenMC with heat and structure solved together (brings OpenMC) | 14.6 GB |
+
+Where you choose them:
+
+- **The Windows installer** has a page with a box per solver, and one for all of them.
+- **The first time Puzzle opens** (macOS and Linux, or when the installer's page was
+  skipped), the Choose solvers form asks the same.
+- **Settings > Solvers > Choose solvers…** changes the choice at any time. Untick one to
+  remove it (Puzzle asks first; its download is deleted).
+- In a terminal: `puzzle solvers --choose moose,palace` (or `all`),
+  `puzzle solvers --drop palace`, and `--install` to fetch them there and wait.
+
+Puzzle downloads what you chose in the background, one solver at a time, and goes on
+when you close it. A message says when each is ready, and Settings > Solvers shows how
+far each has come; one that failed shows why, with **Retry failed installs**. Elmer,
+Code_Saturne and OpenFOAM (and Code_Aster on a Mac) run from container images, so they
+are fetched the same way after installing, without asking. On Windows with no Docker,
+each image is read into a WSL distribution of Puzzle's own instead (turn on WSL first:
+Settings > Solvers > Turn on WSL…).
+
+**Nuclear data.** OpenMC and Cardinal need cross-section libraries. When you tick
+either, the form offers the ones Puzzle can download: ENDF/B-VII.1 (fission, 1.7 GB,
+ticked by default) and ENDF/B-VIII.0 (3.4 GB), each with its depletion chain. FENDL-3.2c
+(fusion) and IRDFF-II (dosimetry) can't be downloaded by a program; Settings > Solvers,
+under Nuclear data, says where to get them.
+
+**When a solver isn't installed**, Puzzle says so before you run: a study on it shows a
+warning in Problems, the Advisor offers Choose solvers…, adding a physics only it solves
+(porous flow on MOOSE, say) shows a message, and running the study is refused with the
+reason (`solver_not_installed`). Automatic picks an installed solver whenever one will
+do. The agent sees the same list and states through
+[solvers_list](help:mcp:solvers_list) and tells you what to install; it never installs
+anything itself.
+
 ### After installing on a Mac
 
 The macOS installer installs Puzzle itself; Puzzle sets up its solvers the first time
@@ -193,8 +248,9 @@ It takes some minutes, longer on an older Mac. A message says when each solver i
 ready, CalculiX first, and Settings > Solvers shows how far it is. A solve started
 before its solver is ready says the solver isn't set up yet. Closing Puzzle doesn't
 stop the set-up; one that failed is tried again the next time Puzzle opens.
-`puzzle solvers --setup` does it in a terminal. Windows and Linux installers set
-everything up while installing.
+`puzzle solvers --setup` does it in a terminal. Windows and Linux installers set up
+their solver environments while installing; the images and the extended solvers you
+chose come after, as above.
 
 ## Mistakes to avoid
 

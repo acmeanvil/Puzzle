@@ -286,8 +286,14 @@ def advise(
     with contextlib.suppress(Exception):  # an adapter that can't load says nothing here
         trouble += [p for found in check_study(project, study).values() for p in found]
     coupled = _coupled_solver(component, study)
+    from puzzle.solver_catalog import refusal
+
+    missing = refusal(study.solver)  # ADR 0114: chosen or not, installing, failed
     if coupled is not None:
         add("study", "needed", *coupled)
+    elif missing is not None:
+        add("study", "needed", f"{study.name}: {missing.reason}.", f"install:{study.solver}",
+            "Choose solvers…")  # fmt: skip
     elif trouble:
         add("study", "needed", f"{study.name}: {trouble[0]}", "solver_settings" if
             "setting" in trouble[0] else "show_problems", "Show the problems")  # fmt: skip

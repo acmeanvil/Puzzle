@@ -806,6 +806,7 @@ class MainWindow(QMainWindow):
             return
         before = solver_setup.status()
         if before.state == "none":
+            self._fetch_solvers()
             QTimer.singleShot(8000, self._build_solvers)
             return
         if before.state != "running" and not solver_setup.start():
@@ -826,10 +827,44 @@ class MainWindow(QMainWindow):
             timer.stop()
             if s.state == "none":
                 self.toasts.show("The solvers are set up")
+                self._fetch_solvers()
                 QTimer.singleShot(8000, self._build_solvers)
             else:
                 self.toasts.show(f"Some solvers could not be set up ({s.detail}). Puzzle "
                                  "tries again when it next opens.", state="error")  # fmt: skip
+
+        timer.timeout.connect(check)
+        timer.start()
+
+    def _fetch_solvers(self) -> None:
+        """ADR 0114: on an installed app, ask once which extended solvers to install
+        (when the installer's page didn't), then fetch in the background what the
+        install lacks, saying when each is ready or why it failed."""
+        from PySide6.QtGui import QGuiApplication
+
+        from puzzle import solver_catalog as cat
+        from puzzle import solver_install
+        from puzzle.gui.solver_choice import first_launch
+
+        if QGuiApplication.platformName() == "offscreen" or not cat.installed_app():
+            return
+        first_launch(self)
+        seen = {s: solver_install.status(s).state for s in cat.CATALOG}
+        timer = QTimer(self, interval=10000)
+
+        def check() -> None:
+            for s in cat.CATALOG:
+                now = solver_install.status(s).state
+                if now != seen[s] and now == "installed":
+                    self.toasts.show(f"{cat.name(s)} is installed and ready")
+                elif now != seen[s] and now == "failed":
+                    why = solver_install.status(s).detail
+                    self.toasts.show(f"{cat.name(s)} didn't install: {why}", state="error")
+                seen[s] = now
+            if not solver_install.running():
+                timer.stop()
+                if self.session is not None:
+                    self.refresh_problems()
 
         timer.timeout.connect(check)
         timer.start()
@@ -1227,6 +1262,12 @@ class MainWindow(QMainWindow):
 
         for w in magnetic_warnings(s.project):  # ADR 0047: the skin depth, not blocking
             item = QListWidgetItem(f"{w.object} (mesh warning): {w.message}")
+            item.setData(Qt.ItemDataRole.UserRole, w.object)
+            self.problems.addItem(item)
+        from puzzle.solver_catalog import warnings as solver_warnings
+
+        for w in solver_warnings(s.project):  # ADR 0114: this machine's, not the model's
+            item = QListWidgetItem(f"{w.object} (solver): {w.message}")
             item.setData(Qt.ItemDataRole.UserRole, w.object)
             self.problems.addItem(item)
         for geo, findings in self.geometry_findings.items():  # from "Check geometry"

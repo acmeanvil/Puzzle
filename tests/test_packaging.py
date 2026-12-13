@@ -111,9 +111,17 @@ def test_the_installer_is_exactly_the_lock(tmp_path):
     assert len(lines) == 1 + len(base) + 3  # every locked package, by URL and md5, plus ours
     assert all("#" in line and len(line.rsplit("#", 1)[1]) == 32 for line in lines[1:])
     assert not any("pypi.org" in line or "pythonhosted" in line for line in lines)
-    frames = (folder / "envs" / "pynite.txt").read_text(encoding="utf-8")
+    # ADR 0114: PyNite is extended, shipped as a list for Puzzle to install when chosen
+    assert not (folder / "envs" / "pynite.txt").exists()
+    frames = (folder / "solver-lists" / "pynite.txt").read_text(encoding="utf-8")
     assert "pynitefea-1.0-0.conda" in frames and "pythonhosted" not in frames
     construct = (folder / "construct.yaml").read_text(encoding="utf-8")
+    assert '"envs/pynite.txt"' not in construct
+    assert '{"solver-lists/pynite.txt": "solver-lists/pynite.txt"}' in construct
+    assert "post_install_pages" not in construct  # the solvers page is Windows'
+    assert 'post_install: "solver-choice.sh"' in construct  # PUZZLE_SOLVERS when scripted
+    script = (folder / "solver-choice.sh").read_bytes()
+    assert b"\r" not in script and b'"$PUZZLE_SOLVERS"' in script
     assert 'environment_file: "base.txt"' in construct and "\nspecs:" not in construct
     assert 'menu_packages:\n  - "puzzle-fem"' in construct
     assert "initialize_conda: false" in construct
@@ -130,6 +138,37 @@ def test_the_installer_is_exactly_the_lock(tmp_path):
     ):
         assert (folder / "envs" / f"{name}.txt").exists(), name
         assert f'environment_file: "envs/{name}.txt"' in construct
+
+
+def test_the_windows_installer_asks_for_the_extended_solvers(tmp_path):
+    """ADR 0114 decision 2: a page after the files are in, writing what Puzzle reads on
+    first launch, and the same from /SOLVERS= and /NUCLEARDATA= when silent."""
+    import json
+    import re
+
+    from puzzle import solver_catalog as cat
+
+    channel = _channel(tmp_path / "ch", "win-64", [])
+    folder = make_installer.write(make_installer.read_lock(), "win-64", [str(channel)],
+                                  tmp_path / "out", "exe")  # fmt: skip
+    construct = (folder / "construct.yaml").read_text(encoding="utf-8")
+    assert 'post_install_pages:\n  - "solvers.nsi"' in construct
+    page = (folder / "solvers.nsi").read_text(encoding="utf-8")
+    for s in cat.EXTENDED:
+        assert f"Var PuzzleSolver_{s}" in page and f",{s}" in page
+    assert "MOOSE: physics solved together" in page and "(8.1 GB)" in page
+    assert "brings OpenMC" in page  # Cardinal
+    assert '"$INSTDIR\\solver-choice.json"' in page
+    assert '"/SOLVERS="' in page and '"/NUCLEARDATA="' in page
+    assert "Function .onInstSuccess" in page and "${Silent}" in page
+    # what the page writes, as NSIS writes it, is what Puzzle reads
+    written = '{"solvers": ",moose,cardinal", "data": 1}'
+    choice = cat.from_page(json.loads(written))
+    assert choice.chosen == ["moose", "openmc", "cardinal"] and choice.data == ["endf-b-vii.1"]
+    assert '$\\"solvers$\\": $\\"$1$\\", $\\"data$\\": $2' in page
+    # each line fits in the page: 6 solver rows, the data box ending inside 140 units
+    ys = [int(m) for m in re.findall(r"NSD_CreateCheckbox\} \S+ (\d+)u", page)]
+    assert len(ys) == 8 and max(ys) + 12 <= 140
 
 
 def test_code_aster_is_left_out_where_the_lock_has_none(tmp_path):

@@ -14,6 +14,8 @@ CODES = {
     # Problems found in the model before a run (Project.problems): the run is refused
     "unconstrained": "a solid-mechanics study on a component with no fixed or displacement "
     "condition: it would move as a rigid body",
+    "solver_not_installed": "the study's solver isn't installed here (not chosen, still "
+    "installing, or its install failed): Settings > Solvers > Choose solvers… (ADR 0114)",
     "suppressed": "every part of the study's component is suppressed: nothing to solve",
     "missing_reference": "an object refers to another that no longer exists",
     "missing_file": "a geometry or an imported field reads a file that isn't in the project folder",

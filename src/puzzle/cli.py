@@ -741,6 +741,16 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--image", metavar="SOLVER",
                    help="build a solver's image from Puzzle's source (containers/SOLVER: "
                    "moose, palace, ...) with Docker or Podman (ADR 0111)")  # fmt: skip
+    p.add_argument("--choose", metavar="SOLVERS",
+                   help="add extended solvers to install, comma-separated or `all` "
+                   "(pynite, opencourant, moose, palace, openmc, cardinal; ADR 0114)")  # fmt: skip
+    p.add_argument("--drop", metavar="SOLVERS",
+                   help="take extended solvers away (their downloads are deleted)")  # fmt: skip
+    p.add_argument("--data", metavar="LIBRARY", action="append",
+                   help="nuclear data to install with OpenMC or Cardinal "
+                   "(endf-b-vii.1, endf-b-viii.0; repeat for both; `none`)")  # fmt: skip
+    p.add_argument("--install", action="store_true",
+                   help="fetch what the choice still lacks now, here, and wait")  # fmt: skip
     p.add_argument("--json", action="store_true")
     p.set_defaults(handler=_solvers)
 
@@ -2348,12 +2358,73 @@ def _clusters(args) -> int:
     return 0
 
 
+def _solver_names(text: str) -> list[str]:
+    from puzzle import solver_catalog as cat
+
+    if text.strip() == "all":
+        return list(cat.EXTENDED)
+    names = [s.strip().lower().replace("-", "_") for s in text.split(",") if s.strip()]
+    unknown = [s for s in names if s not in cat.EXTENDED]
+    if unknown:
+        raise CliError(f"not an extended solver: {', '.join(unknown)} "
+                       f"(choose from {', '.join(cat.EXTENDED)})")  # fmt: skip
+    return names
+
+
+def _choose_solvers(args) -> int:
+    """ADR 0114 from a terminal: the choice changed and saved, what was dropped removed,
+    and with --install what's still missing fetched here and now."""
+    from puzzle import solver_catalog as cat
+    from puzzle import solver_install
+
+    before = cat.load()
+    chosen = list(before.chosen)
+    chosen += [s for s in _solver_names(args.choose or "") if s not in chosen]
+    dropped = [s for s in _solver_names(args.drop or "") if s in chosen]
+    chosen = cat.with_needs([s for s in chosen if s not in dropped])
+    dropped = [s for s in dropped if s not in chosen]  # still needed by another: kept
+    known = [lib for lib, *_ in cat.NUCLEAR_DATA]
+    if args.data:
+        data = [] if args.data == ["none"] else args.data
+        unknown = [lib for lib in data if lib not in known]
+        if unknown:
+            raise CliError(f"not nuclear data Puzzle downloads: {', '.join(unknown)} "
+                           f"(choose from {', '.join(known)}; "
+                           f"{', '.join(cat.BY_HAND)} are installed by hand)")  # fmt: skip
+    else:
+        data = list(before.data)
+    wants = any(cat.CATALOG[s].data for s in chosen)
+    choice = cat.save(cat.Choice(chosen=chosen, data=data if wants else [], asked=True,
+                                 declined_data=wants and not data))  # fmt: skip
+    added = [s for s in choice.chosen if s not in before.chosen]
+    solver_install.queue(added)
+    for s in dropped:
+        solver_install.remove(s, say=lambda line: print(line, flush=True))
+    print("Extended solvers chosen: " + (", ".join(cat.name(s) for s in choice.chosen)
+                                         or "none"))  # fmt: skip
+    if choice.data:
+        print("Nuclear data: " + ", ".join(choice.data))
+    if args.install:
+        outcome = solver_install.run(say=lambda line: print(line, flush=True))
+        if not outcome:
+            print("Nothing to fetch: every chosen solver is here")
+        failed = {k: v for k, v in outcome.items() if v != "installed"}
+        if failed:
+            raise CliError("not installed: " + "; ".join(f"{k} {v}" for k, v in failed.items()))
+    elif added or choice.data:
+        print("Run `puzzle solvers --install` to fetch them now, or open Puzzle: it fetches "
+              "them in the background")  # fmt: skip
+    return 0
+
+
 def _solvers(args) -> int:
     import json
     from dataclasses import asdict
 
     from puzzle import solver_builds
 
+    if args.choose or args.drop or args.data or args.install:
+        return _choose_solvers(args)
     if args.repair:
         from puzzle import solver_repair
 
@@ -2396,7 +2467,10 @@ def _solvers(args) -> int:
     rows = solver_builds.solvers()
     pardiso = solver_builds.status()
     if args.json:
+        from puzzle import solver_catalog
+
         print(json.dumps({"solvers": [asdict(r) for r in rows],
+                          "catalog": solver_catalog.rows(detect=False),
                           "pardiso": asdict(pardiso)}, indent=1))  # fmt: skip
         return 0
     words = {
@@ -2405,8 +2479,14 @@ def _solvers(args) -> int:
         "missing": "not available",
         "machine": "Linux machine",
     }
+    from puzzle import solver_catalog as cat
+
     for r in rows:
         note = f"  [{r.note}]" if r.note else ""
+        s = cat.state(r.solver) if r.solver in cat.CATALOG else None
+        if s is not None and s.state in ("not_chosen", "installing"):
+            print(f"{r.name:13} {s.state.replace('_', ' '):15} {s.reason}")
+            continue
         print(f"{r.name:13} {words[r.how]:15} {r.where}{note}")
     print(f"CalculiX with PARDISO: {pardiso.state}: {pardiso.detail}")
     from puzzle import solver_setup
