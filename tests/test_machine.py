@@ -54,6 +54,8 @@ def test_runtime_for_takes_the_machine_when_no_container_runs(monkeypatch):
     monkeypatch.setattr(machine, "runtime", lambda solver: sentinel if solver == "elmer" else None)
     monkeypatch.setattr(runtime.ContainerRuntime, "available", lambda self, exe: False)
     monkeypatch.setattr(runtime.NativeRuntime, "available", lambda self, exe: False)
+    # Elmer's image is published (ADR 0114): an engine that answers would pull it
+    monkeypatch.setattr(runtime, "_engine_up", lambda container: False)
     monkeypatch.delenv("PUZZLE_RUNTIME", raising=False)
     monkeypatch.delenv("PUZZLE_ELMER_RUNTIME", raising=False)
     assert runtime.runtime_for("elmer") is sentinel
