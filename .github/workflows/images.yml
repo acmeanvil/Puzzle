@@ -1,5 +1,5 @@
 # Puzzle's solver images (ADR 0114 decision 7), built from containers/<solver> for Intel
-# and ARM Linux, each on a machine of its own architecture (GitHub's ubuntu-24.04-arm for
+# and ARM Linux (Code_Aster Intel only), each on a machine of its own architecture (GitHub's ubuntu-24.04-arm for
 # ARM: Apple silicon's Docker runs those natively), tested there with the solver's
 # integration tests against the image just built, pushed as `<tag>-amd64` and
 # `<tag>-arm64`, then joined under `<tag>` (one index; Docker pulls the architecture it
@@ -39,6 +39,9 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       envs: ${{ steps.plan.outputs.envs }}
       select: ${{ steps.plan.outputs.select }}
+      archs: ${{ steps.plan.outputs.archs }}
+      context: ${{ steps.plan.outputs.context }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - id: plan
@@ -63,33 +66,46 @@ jobs:
           EOF
           )
           case "$tag" in ghcr.io/acmeanvil/*) ;; *) echo "not Puzzle's image: $tag"; exit 1;; esac
-          # The tests each image must pass before it is pushed (solvers.yml's selections)
+          # The tests each image must pass before it is pushed (solvers.yml's selections),
+          # the architectures it is built for (Code_Aster: conda-forge has no ARM Linux
+          # build, so Intel alone, which Apple silicon runs through Rosetta) and its build
+          # context (FEniCSx's is the repository: it installs from pixi.lock).
+          archs="amd64 arm64"; context="containers/$solver"
           case "$solver" in
             elmer) envs="dev calculix"; select="tests/integration -k elmer" ;;
             code_saturne) envs="dev"; select="tests/integration -k code_saturne" ;;
+            code_aster) envs="dev calculix"; select="tests/integration -k code_aster"; archs="amd64" ;;
+            openfoam) envs="dev"; select="tests/integration -k openfoam" ;;
+            fenicsx) envs="dev calculix"; select="tests/integration -k fenicsx"; context="." ;;
             *) envs="dev"; select="" ;;
           esac
+          matrix=$(for a in $archs; do
+                     case $a in amd64) r=ubuntu-latest ;; arm64) r=ubuntu-24.04-arm ;; esac
+                     printf '{"runner":"%s","arch":"%s"}\n' "$r" "$a"
+                   done | jq -sc .)
           {
             echo "solver=$solver"
             echo "tag=$tag"
             echo "envs=$envs"
             echo "select=$select"
+            echo "archs=$archs"
+            echo "context=$context"
+            echo "matrix=$matrix"
           } >> "$GITHUB_OUTPUT"
-          echo "$solver -> $tag; tests: ${select:-none}"
+          echo "$solver -> $tag ($archs, context $context); tests: ${select:-none}"
 
   build:
     needs: plan
     strategy:
       fail-fast: true
       matrix:
-        include:
-          - { runner: ubuntu-latest, arch: amd64 }
-          - { runner: ubuntu-24.04-arm, arch: arm64 }
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 350
     env:
       SOLVER: ${{ needs.plan.outputs.solver }}
       TAG: ${{ needs.plan.outputs.tag }}
+      CONTEXT: ${{ needs.plan.outputs.context }}
       PUZZLE_RUNNER: "off"
     steps:
       - uses: actions/checkout@v4
@@ -102,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           docker build --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
-            -t "$TAG" -t "$TAG-${{ matrix.arch }}" "containers/$SOLVER"
+            -t "$TAG" -t "$TAG-${{ matrix.arch }}" -f "containers/$SOLVER/Dockerfile" "$CONTEXT"
           docker image inspect "$TAG" --format '{{.Architecture}} {{.Size}}'
           docker run --rm "$TAG" cat /etc/puzzle-solver-version
       - if: needs.plan.outputs.select != ''
@@ -117,6 +133,7 @@ jobs:
           PUZZLE_SKIP_HEAVY: "1"
         run: |
           set -uo pipefail
+          export "PUZZLE_${SOLVER^^}_RUNTIME=docker"  # the image, never a native build
           read -ra args <<< "$SELECT"
           pixi run -e dev pytest -rs -o faulthandler_timeout=3600 "${args[@]}" 2>&1 | tee pytest.log
           status=${PIPESTATUS[0]}
@@ -138,6 +155,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      ARCHS: ${{ needs.plan.outputs.archs }}
     steps:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -145,12 +163,13 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: One tag for both architectures
+      - name: One tag for its architectures
         run: |
           set -euo pipefail
-          docker buildx imagetools create -t "$TAG" "$TAG-amd64" "$TAG-arm64"
+          sources=(); for a in $ARCHS; do sources+=("$TAG-$a"); done
+          docker buildx imagetools create -t "$TAG" "${sources[@]}"
           docker buildx imagetools inspect "$TAG"
           digest=$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest}}' \
                    | python3 -c "import json, sys; print(json.load(sys.stdin)['digest'])")
           echo "pin in DEFAULT_IMAGES: $TAG@$digest"
-          echo "### \`$TAG@$digest\` (linux/amd64, linux/arm64)" >> "$GITHUB_STEP_SUMMARY"
+          echo "### \`$TAG@$digest\` ($ARCHS)" >> "$GITHUB_STEP_SUMMARY"
