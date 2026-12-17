@@ -120,7 +120,9 @@ jobs:
           docker build --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
             -t "$TAG" -t "$TAG-${{ matrix.arch }}" -f "containers/$SOLVER/Dockerfile" "$CONTEXT"
           docker image inspect "$TAG" --format '{{.Architecture}} {{.Size}}'
-          docker run --rm "$TAG" cat /etc/puzzle-solver-version
+          # where jobs.versions reads it: /etc, or the conda images' /opt/conda
+          docker run --rm --entrypoint sh "$TAG" -c \
+            "cat /etc/puzzle-solver-version 2>/dev/null || cat /opt/conda/puzzle-solver-version"
       - if: needs.plan.outputs.select != ''
         uses: prefix-dev/setup-pixi@v0.8.1
         with:

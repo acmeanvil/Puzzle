@@ -9,7 +9,8 @@ ARG FOAM_VERSION=2412
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && curl -fsSL https://dl.openfoam.com/add-debian-repo.sh | bash \
     && apt-get update && apt-get install -y --no-install-recommends openfoam${FOAM_VERSION} \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && echo "v${FOAM_VERSION}" > /etc/puzzle-solver-version
 # OpenFOAM's bashrc reads its positional arguments as settings or files to source,
 # so the command's arguments are kept aside while it is sourced.
 RUN printf '#!/bin/bash\nargs=("$@")\nset --\n. /usr/lib/openfoam/openfoam%s/etc/bashrc\nexec "${args[@]}"\n' \

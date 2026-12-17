@@ -29,10 +29,10 @@ from functools import cache
 from pathlib import Path
 
 # Images built from containers/<solver>/Dockerfile. MOOSE, Palace, OpenMC, Cardinal,
-# Code_Saturne and Elmer are published on ghcr.io (ADR 0114 decision 7, 2026-12-13) and
-# pinned by digest after their tag: Docker and Podman resolve such a reference by the
-# digest (Code_Saturne's and Elmer's an index of Intel and ARM Linux, the machine's own
-# pulled). The others aren't yet:
+# Code_Saturne and Elmer are published on ghcr.io (ADR 0114 decision 7, 2026-12-13),
+# FEniCSx 2026-12-17, and pinned by digest after their tag: Docker and Podman resolve
+# such a reference by the digest (Code_Saturne's, Elmer's and FEniCSx's an index of Intel
+# and ARM Linux, the machine's own pulled). The others aren't yet:
 # `.github/workflows/images.yml` pushes one and prints the digest to pin.
 DEFAULT_IMAGES = {
     "calculix": "ghcr.io/acmeanvil/puzzle-calculix:2.23",
@@ -43,7 +43,9 @@ DEFAULT_IMAGES = {
     "code_saturne": "ghcr.io/acmeanvil/puzzle-code-saturne:9.2@sha256:"
     "ef85247a27b74a80f134a89eb1a5884fcea60413a6e5811ff5fdddc1cc794275",
     "openfoam": "ghcr.io/acmeanvil/puzzle-openfoam:2412",
-    "fenicsx": "ghcr.io/acmeanvil/puzzle-fenicsx:0.11",
+    # Intel and ARM; first on Windows, where conda-forge's dolfinx has no PETSc
+    "fenicsx": "ghcr.io/acmeanvil/puzzle-fenicsx:0.11@sha256:"
+    "014f78ac3c4deeee5002cdfc76d031e91f454b260e4d7b17ca5a90b94ba6a6de",
     # ADR 0085: OpenCourant's own image (release latest-20261011), pinned by its digest
     # alone, which Docker, Podman and Apptainer (docker://) all take
     "opencourant": "docker.io/opencourant/opencourant@sha256:"
@@ -103,7 +105,7 @@ CONTAINER_FIRST = {
 # takes the container even before the image is pulled (ADR 0085). Without one, a native
 # run (OpenCourant fetches its release then, `adapters.opencourant.native`).
 PUBLISHED_IMAGES = frozenset(
-    {"opencourant", "moose", "palace", "openmc", "cardinal", "code_saturne", "elmer"}
+    {"opencourant", "moose", "palace", "openmc", "cardinal", "code_saturne", "elmer", "fenicsx"}
 )
 
 # The executable that proves a solver is installed natively.
