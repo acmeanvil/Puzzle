@@ -107,10 +107,35 @@ def test_container_first_where_the_image_beats_native(monkeypatch):
     chosen = runtime_for("fenicsx")
     assert isinstance(chosen, ContainerRuntime) and chosen.image == DEFAULT_IMAGES["fenicsx"]
     monkeypatch.setattr(runtime.ContainerRuntime, "available", lambda self, exe: False)
-    assert isinstance(runtime_for("fenicsx"), NativeRuntime)  # no image: native as before
+    monkeypatch.setattr(runtime, "_engine_up", lambda container: True)
+    pulled = runtime_for("fenicsx")  # published (ADR 0114): an engine that answers pulls it
+    assert isinstance(pulled, ContainerRuntime) and pulled.image == DEFAULT_IMAGES["fenicsx"]
+    monkeypatch.setattr(runtime, "_engine_up", lambda container: False)
+    monkeypatch.setattr(runtime, "_machine", lambda solver: None)
+    assert isinstance(runtime_for("fenicsx"), NativeRuntime)  # no engine: native as before
     monkeypatch.setattr(runtime.ContainerRuntime, "available", lambda self, exe: True)
     monkeypatch.setattr(runtime.sys, "platform", "linux")
     assert isinstance(runtime_for("fenicsx"), NativeRuntime)  # native has PETSc there
+
+
+def test_a_published_image_is_pulled_where_no_native_build_is(monkeypatch):
+    """OpenFOAM on a Mac: not container-first there, no native build, no image yet; an
+    engine that answers pulls the published image rather than calling it missing."""
+    from puzzle.jobs import runtime
+
+    monkeypatch.delenv("PUZZLE_RUNTIME", raising=False)
+    monkeypatch.delenv("PUZZLE_OPENFOAM_RUNTIME", raising=False)
+    monkeypatch.setattr(runtime.sys, "platform", "darwin")
+    monkeypatch.setattr(runtime.NativeRuntime, "available", lambda self, exe: False)
+    monkeypatch.setattr(runtime.ContainerRuntime, "available", lambda self, exe: False)
+    monkeypatch.setattr(runtime, "_machine", lambda solver: None)
+    monkeypatch.setattr(runtime, "_engine_up", lambda container: True)
+    chosen = runtime_for("openfoam")
+    assert isinstance(chosen, ContainerRuntime) and chosen.image == DEFAULT_IMAGES["openfoam"]
+    monkeypatch.setattr(runtime, "_engine_up", lambda container: False)
+    assert isinstance(runtime_for("openfoam"), NativeRuntime)  # nothing answers: missing
+    monkeypatch.setattr(runtime, "_engine_up", lambda container: True)
+    assert isinstance(runtime_for("calculix"), NativeRuntime)  # unpublished: never pulled
 
 
 def test_availability_checks(tmp_path):

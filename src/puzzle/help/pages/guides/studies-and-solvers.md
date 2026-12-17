@@ -184,11 +184,12 @@ environment, in its container image, or missing. From the same page:
 - **Turn on WSL…** (Windows): solvers with no Windows build run in a Linux distribution
   of Puzzle's own, made from the solver's image.
 - **Build a solver's image…**: MOOSE's, Palace's, OpenMC's and Cardinal's images are
-  published and downloaded when you choose them, and Code_Saturne's and Elmer's are
-  downloaded when needed (for Intel and ARM Linux, so they run natively in Docker on
-  Apple silicon). The other images under `containers/`
-  aren't published yet, so a missing one says how to get it: build its image with
-  Docker or Podman from Puzzle's source. The installed app carries no recipes, so the
+  published and downloaded when you choose them, and Code_Saturne's, Elmer's, FEniCSx's
+  and OpenFOAM's are downloaded when needed (for Intel and ARM Linux, so they run
+  natively in Docker on Apple silicon), as is Code_Aster's (Intel only: Apple silicon
+  runs it through Rosetta). CalculiX's image isn't published, since CalculiX runs
+  natively everywhere; to use it anyway, build it with Docker or Podman from Puzzle's
+  source. The installed app carries no recipes, so the
   button builds from a source checkout only. `PUZZLE_MOOSE_PATH` or `PUZZLE_PALACE_PATH`
   point Puzzle at your own build's programs instead of the image.
 

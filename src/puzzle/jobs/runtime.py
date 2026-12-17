@@ -30,19 +30,22 @@ from pathlib import Path
 
 # Images built from containers/<solver>/Dockerfile. MOOSE, Palace, OpenMC, Cardinal,
 # Code_Saturne and Elmer are published on ghcr.io (ADR 0114 decision 7, 2026-12-13),
-# FEniCSx 2026-12-17, and pinned by digest after their tag: Docker and Podman resolve
-# such a reference by the digest (Code_Saturne's, Elmer's and FEniCSx's an index of Intel
-# and ARM Linux, the machine's own pulled). The others aren't yet:
-# `.github/workflows/images.yml` pushes one and prints the digest to pin.
+# FEniCSx, OpenFOAM and Code_Aster 2026-12-17, and pinned by digest after their tag:
+# Docker and Podman resolve such a reference by the digest (all but Code_Aster's an index
+# of Intel and ARM Linux, the machine's own pulled). CalculiX's isn't (it runs natively
+# everywhere): `.github/workflows/images.yml` pushes one and prints the digest to pin.
 DEFAULT_IMAGES = {
     "calculix": "ghcr.io/acmeanvil/puzzle-calculix:2.23",
     # linux/amd64 and linux/arm64 under one tag, each tested before it was pushed
     "elmer": "ghcr.io/acmeanvil/puzzle-elmer:26.2@sha256:"
     "9556da6e78a93cf871fd1902abc0b98d4e2e8b750135871127a92f8f71db7d85",
-    "code_aster": "ghcr.io/acmeanvil/puzzle-code-aster:18.1",
+    # Intel only (conda-forge has no ARM Linux Code_Aster): Apple silicon runs it in Rosetta
+    "code_aster": "ghcr.io/acmeanvil/puzzle-code-aster:18.1@sha256:"
+    "66b9929cebae5691441d106b3d8c1a578d3fe8c57bd0fdd24a6829bbd1aa3043",
     "code_saturne": "ghcr.io/acmeanvil/puzzle-code-saturne:9.2@sha256:"
     "ef85247a27b74a80f134a89eb1a5884fcea60413a6e5811ff5fdddc1cc794275",
-    "openfoam": "ghcr.io/acmeanvil/puzzle-openfoam:2412",
+    "openfoam": "ghcr.io/acmeanvil/puzzle-openfoam:2412@sha256:"
+    "1805ea7101c916785d30e73698835ae4fbc7d63b1603cbdcf6108b404a35deec",
     # Intel and ARM; first on Windows, where conda-forge's dolfinx has no PETSc
     "fenicsx": "ghcr.io/acmeanvil/puzzle-fenicsx:0.11@sha256:"
     "014f78ac3c4deeee5002cdfc76d031e91f454b260e4d7b17ca5a90b94ba6a6de",
@@ -105,7 +108,18 @@ CONTAINER_FIRST = {
 # takes the container even before the image is pulled (ADR 0085). Without one, a native
 # run (OpenCourant fetches its release then, `adapters.opencourant.native`).
 PUBLISHED_IMAGES = frozenset(
-    {"opencourant", "moose", "palace", "openmc", "cardinal", "code_saturne", "elmer", "fenicsx"}
+    {
+        "opencourant",
+        "moose",
+        "palace",
+        "openmc",
+        "cardinal",
+        "code_saturne",
+        "elmer",
+        "fenicsx",
+        "openfoam",
+        "code_aster",
+    }
 )
 
 # The executable that proves a solver is installed natively.
@@ -624,6 +638,10 @@ def _runtime_for(solver: str) -> Runtime:
         for container in containers if image else []:
             if container.available(executable):
                 return container
+        if image and solver in PUBLISHED_IMAGES:  # no native build, no image yet: pull it
+            for container in containers:
+                if _engine_up(container):
+                    return container
         return _machine(solver) or native
     raise ValueError(f"PUZZLE_RUNTIME must be auto, native, docker, podman or wsl, not '{kind}'")
 

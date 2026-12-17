@@ -261,7 +261,12 @@ hours, so it is pushed from the maintainer's machine. Code_Saturne's and Elmer's
 Intel and ARM Linux under one tag, each tested on its own architecture before it was pushed.
 Elmer's ARM build had read a winding's DC inductance −2.04 %. The cause was the flux linkage
 moving with Elmer's tree gauge on ARM's mesh, not the build. A lone open winding now takes
-2W/I² (ADR 0047, amended), and both builds passed.
+2W/I² (ADR 0047, amended), and both builds passed. FEniCSx's and OpenFOAM's followed for
+Intel and ARM (2026-12-17; FEniCSx built from the repository's `pixi.lock`, 144 tests on
+each architecture, OpenFOAM 15), and Code_Aster's for Intel alone (conda-forge has no ARM
+Linux build; Apple silicon runs it through Rosetta; 249 tests). Its first push was refused
+at the tag, the moment the package was made, and went through on a rerun. CalculiX's is
+the one left unpublished: CalculiX runs natively everywhere.
 
 ## Decided (2026-12-12, maintainer)
 

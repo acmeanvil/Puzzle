@@ -15,7 +15,7 @@ One image per solver and version (ADR 0007). Puzzle mounts each job's directory 
 | Cardinal | [cardinal/](cardinal/Dockerfile) | `ghcr.io/acmeanvil/puzzle-cardinal:0.1` (ADR 0112: OpenMC inside MOOSE, built from source at v0.1 with OpenMC and DAGMC on, NekRS off; about 20 min after PETSc, 13.9 GB; no nuclear data inside, a library is mounted and named by `OPENMC_CROSS_SECTIONS`) |
 | FEniCSx | [fenicsx/](fenicsx/Dockerfile) | `ghcr.io/acmeanvil/puzzle-fenicsx:0.11` (the locked linux-64 `fenicsx` pixi environment: PETSc with MUMPS and SLEPc, which conda-forge has no Windows build of) |
 
-Status: the CalculiX image builds and passes the integration smoke test (`PUZZLE_RUNTIME=docker pytest tests/integration`). The Elmer image builds and ElmerSolver 26.2 and ElmerGrid start; it has no solver test yet (that comes with the Elmer adapter), and it is built without MUMPS because Debian trixie doesn't package ParMETIS. No images are published yet, so build them locally:
+Status: every image but CalculiX's is published on ghcr.io/acmeanvil and pinned by digest in `jobs.runtime.DEFAULT_IMAGES` (ADR 0114): Elmer, Code_Saturne, FEniCSx and OpenFOAM for Intel and ARM Linux and Code_Aster for Intel, each built and tested by `.github/workflows/images.yml` before it was pushed; MOOSE, Palace, OpenMC and Cardinal pushed from the maintainer's machine. Puzzle pulls a published image when a solve needs it. Elmer's is built without MUMPS because Debian trixie doesn't package ParMETIS. To build one locally (a published image is pulled, never built, by `puzzle solvers --image`):
 
 ```sh
 docker build -t ghcr.io/acmeanvil/puzzle-calculix:2.23 containers/calculix
