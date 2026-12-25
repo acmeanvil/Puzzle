@@ -143,6 +143,9 @@ jobs:
         run: |
           set -uo pipefail
           export "PUZZLE_${SOLVER^^}_RUNTIME=docker"  # the image, never a native build
+          # this build, not the digest pinned in DEFAULT_IMAGES (a republished image's tag
+          # is the old one's, so the pin would name the image being replaced)
+          export "PUZZLE_${SOLVER^^}_IMAGE=$TAG"
           read -ra args <<< "$SELECT"
           pixi run -e dev pytest -rs -o faulthandler_timeout=3600 "${args[@]}" 2>&1 | tee pytest.log
           status=${PIPESTATUS[0]}
