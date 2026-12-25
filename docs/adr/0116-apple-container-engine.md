@@ -1,6 +1,6 @@
 # 0116. Run solver images with Apple's `container` on Apple silicon
 
-- Status: Proposed
+- Status: Accepted (the maintainer, 2026-12-24)
 - Date: 2026-12-16
 
 ## Context
@@ -36,6 +36,8 @@ Not yet known, and measured before anything is built (step 0): how a solve's run
 6. **Shown and explained.** Settings > Solvers' rows say which engine a solver runs in (`puzzle solvers` too); the Solvers page offers Apple's engine on a Mac that can run it and has no engine yet, with a line on Docker's licence and Podman as the alternatives; `solver_images.hint` names it; the skill `installed-solvers` and the guide's section on how solvers run explain the choice; MCP `solvers_list` reports the engine.
 
 7. **Claimed only when measured.** Steps: 0 measurements on the maintainer's Apple silicon Mac against Docker Desktop (the open questions above; Elmer's and Code_Saturne's integration tests on both engines; a warm sweep; Stop mid-solve); 1 the engine (`EngineCli`, `ENGINES` by platform, probes, kill, memory) with unit tests on recorded command lines; 2 warm batches and the job runner; 3 Settings, the Solvers page, help, skill; 4 the solver test files that run in images (Elmer, Code_Saturne, Code_Aster, OpenFOAM, MOOSE, Palace, OpenMC, OpenCourant) passing with `PUZZLE_RUNTIME=container`, recorded in this ADR. GitHub's macOS runners have no virtualization for it, so these runs are local.
+
+   Step 0's measurements are `scripts/measure_container_engine.py` (2026-12-24): run on the Mac with Docker Desktop running and `container system start` done, it answers each open question above on both engines (service start, cold and warm starts, default cores and memory, ownership with `--user`, `-v …:ro` and `--mount …,readonly`, small- and large-file writes through the mount, MPI in one container, LE1 on Elmer natively and Code_Aster under Rosetta, timed and compared) and writes them to `container-engine.json`, recorded here before step 1.
 
 ## Consequences
 
