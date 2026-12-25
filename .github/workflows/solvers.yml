@@ -229,7 +229,7 @@ jobs:
 
       # A failure here and not on the maintainer's machine is often the platform's (Gmsh
       # meshes differently, the container runs as this runner's user): keep what each solve
-      # was given and said.
+      # was given, said and was meshed with.
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -238,5 +238,6 @@ jobs:
             /tmp/pytest-of-runner/**/config.json
             /tmp/pytest-of-runner/**/*.i
             /tmp/pytest-of-runner/**/solver.log
+            /tmp/pytest-of-runner/**/mesh.msh
           if-no-files-found: ignore
           retention-days: 7
