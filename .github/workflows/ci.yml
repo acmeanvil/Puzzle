@@ -34,7 +34,10 @@ jobs:
       matrix:
         os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.machines || ((github.ref == 'refs/heads/main' || github.base_ref == 'main') && '["ubuntu-latest", "windows-latest", "macos-latest", "macos-15-intel"]' || '["ubuntu-latest", "windows-latest"]')) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 240
+    # The Intel Mac solves about 1.8 times slower than Apple silicon (2.5 on the Hertz
+    # contacts): the whole run there is near five hours, and was cancelled at 240 minutes
+    # on every push to main since 2026-11-18. GitHub's limit is 360.
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 355 || 240 }}
     steps:
       - uses: actions/checkout@v4
       - uses: prefix-dev/setup-pixi@v0.8.1

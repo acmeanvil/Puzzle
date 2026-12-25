@@ -65,9 +65,9 @@ jobs:
               "needs": "palace", "select": "tests/integration/test_palace.py tests/integration/test_palace_inductance.py tests/integration/test_palace_ports.py tests/integration/test_palace_wave_ports.py tests/integration/test_palace_floquet.py tests/integration/test_electrostatics.py -k palace"},
              {"solver": "moose", "envs": "dev calculix", "thin": "moose",
               "needs": "moose calculix", "select": "tests/integration/test_moose.py tests/integration/test_joule_heating.py tests/integration/test_press_fit.py tests/integration/test_hertz.py tests/integration/test_contact.py tests/integration/test_contact_results.py tests/integration/test_gap_conductance.py tests/integration/test_benchmarks.py tests/integration/test_nafems_le1.py tests/integration/test_body_loads.py tests/integration/test_dynamics.py tests/integration/test_plasticity.py tests/integration/test_element_choice.py tests/integration/test_hyperelasticity.py tests/integration/test_channel_flow.py tests/integration/test_heated_channel.py tests/integration/test_turbulent_channel.py tests/integration/test_porous_flow.py tests/integration/test_consolidation.py tests/integration/test_fsi.py tests/integration/test_phase_field.py tests/integration/test_level_set.py tests/integration/test_coupled_studies.py tests/integration/test_coupled_thermal_stress.py tests/integration/test_symmetry_solved.py -k moose"},
-             {"solver": "openmc", "envs": "dev openmc",
+             {"solver": "openmc", "envs": "dev openmc", "openmc_runtime": "native",
               "needs": "openmc", "select": "tests/integration/test_radiation_runtimes.py -k njoy"},
-             {"solver": "openmc_image", "envs": "dev", "thin": "openmc",
+             {"solver": "openmc_image", "envs": "dev", "thin": "openmc", "openmc_runtime": "docker",
               "needs": "openmc", "select": "tests/integration/test_radiation_runtimes.py -k njoy"},
              {"solver": "cardinal", "envs": "dev", "thin": "cardinal", "data": "endf-b-vii.1",
               "needs": "cardinal", "select": "tests/integration/test_radiation_runtimes.py -k cardinal"},
@@ -89,6 +89,9 @@ jobs:
     timeout-minutes: 350
     env:
       PUZZLE_RUNNER: "off"
+      # OpenMC's two jobs, each its own build: Puzzle prefers the published image wherever
+      # an engine answers (ADR 0114), so the native job would otherwise ask for the image
+      PUZZLE_OPENMC_RUNTIME: ${{ matrix.openmc_runtime }}
     steps:
       - uses: actions/checkout@v4
       - uses: prefix-dev/setup-pixi@v0.8.1
@@ -223,3 +226,17 @@ jobs:
           name: pytest-${{ matrix.solver }}
           path: pytest.log
           if-no-files-found: ignore
+
+      # A failure here and not on the maintainer's machine is often the platform's (Gmsh
+      # meshes differently, the container runs as this runner's user): keep what each solve
+      # was given and said.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runs-${{ matrix.solver }}
+          path: |
+            /tmp/pytest-of-runner/**/config.json
+            /tmp/pytest-of-runner/**/*.i
+            /tmp/pytest-of-runner/**/solver.log
+          if-no-files-found: ignore
+          retention-days: 7

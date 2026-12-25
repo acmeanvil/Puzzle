@@ -345,7 +345,8 @@ def test_a_projects_cli_engine_keeps_its_chat_and_session(project, tmp_path, mon
     assert command["args"][:4] == ["-m", "puzzle.cli", "mcp", str(project.resolve())]
     assert "--engine" in command["args"] and "--images" not in command["args"]
     assert command["env"]["PUZZLE_AGENT_TURN"] == engine.turn_id
-    assert Path(given["cwd"]) == chat_folder(project, engine.chat.id)
+    # resolved: the CLI's own getcwd() on macOS says /private/var for /var
+    assert Path(given["cwd"]).resolve() == chat_folder(project, engine.chat.id).resolve()
     assert project.resolve() not in Path(given["cwd"]).parents
     assert json.loads(given["stdin"])["message"]["content"][-1]["text"].startswith("<context>")
     kept = chats.load(project, engine.chat.id)

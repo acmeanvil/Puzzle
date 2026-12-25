@@ -13,7 +13,9 @@
 #
 # Cardinal builds MOOSE from source, past GitHub's six hours: it is built and pushed from
 # the maintainer's machine. MOOSE and OpenMC start from official images that are Intel
-# only, so they aren't offered here either.
+# only, so they are built for Intel alone (Apple silicon runs them through Rosetta). Tests
+# here run the container as the runner's user (uid 1001), as Linux and macOS users do:
+# both had worked only as root (Docker on Windows) until they ran here.
 name: Images
 
 on:
@@ -23,7 +25,7 @@ on:
         description: "the folder under containers/ to build and push"
         required: true
         type: choice
-        options: [elmer, code_saturne, openfoam, code_aster, fenicsx, calculix, palace]
+        options: [elmer, code_saturne, openfoam, code_aster, fenicsx, calculix, palace, moose, openmc]
   push:
     tags: ["image-*"]
 
@@ -77,6 +79,11 @@ jobs:
             code_aster) envs="dev calculix"; select="tests/integration -k code_aster"; archs="amd64" ;;
             openfoam) envs="dev"; select="tests/integration -k openfoam" ;;
             fenicsx) envs="dev calculix"; select="tests/integration -k fenicsx"; context="." ;;
+            # solvers.yml's selections; MOOSE's compares with CalculiX in places
+            moose) envs="dev calculix"; archs="amd64"
+                   select="tests/integration/test_moose.py tests/integration/test_joule_heating.py tests/integration/test_press_fit.py tests/integration/test_hertz.py tests/integration/test_contact.py tests/integration/test_contact_results.py tests/integration/test_gap_conductance.py tests/integration/test_benchmarks.py tests/integration/test_nafems_le1.py tests/integration/test_body_loads.py tests/integration/test_dynamics.py tests/integration/test_plasticity.py tests/integration/test_element_choice.py tests/integration/test_hyperelasticity.py tests/integration/test_channel_flow.py tests/integration/test_heated_channel.py tests/integration/test_turbulent_channel.py tests/integration/test_porous_flow.py tests/integration/test_consolidation.py tests/integration/test_fsi.py tests/integration/test_phase_field.py tests/integration/test_level_set.py tests/integration/test_coupled_studies.py tests/integration/test_coupled_thermal_stress.py tests/integration/test_symmetry_solved.py -k moose" ;;
+            openmc) envs="dev"; archs="amd64"
+                    select="tests/integration/test_radiation_runtimes.py -k njoy" ;;
             *) envs="dev"; select="" ;;
           esac
           matrix=$(for a in $archs; do

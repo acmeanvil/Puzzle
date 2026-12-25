@@ -12,7 +12,12 @@ RUN /openmc_venv/bin/pip install --no-cache-dir "setuptools<81" \
         "openmc-plasma-source==${PLASMA_SOURCE_VERSION}" \
     && cd /root/MOAB/build/pymoab \
     && /openmc_venv/bin/pip install --no-cache-dir --no-build-isolation --no-deps . \
-    && /openmc_venv/bin/python -c "import openmc, openmc_plasma_source, pymoab.core"
+    && /openmc_venv/bin/python -c "import openmc, openmc_plasma_source, pymoab.core" \
+    && chmod a+rx /root
+# The official image builds DAGMC, libMesh and MOAB under /root (LD_LIBRARY_PATH names
+# /root/DAGMC/lib), and /root is closed to other users: Puzzle runs the container as the
+# user on Linux and macOS (`--user`), where `import openmc.lib` failed on libdagmc.so. Root
+# itself (Docker on Windows) never noticed.
 # Docker on Windows runs the container as root; OpenMPI's launcher refuses root unless told.
 ENV PATH=/openmc_venv/bin:$PATH \
     OMPI_ALLOW_RUN_AS_ROOT=1 \
