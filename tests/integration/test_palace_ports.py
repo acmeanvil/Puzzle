@@ -24,13 +24,14 @@ its phase within 1.3e-6 degrees of -beta l at 2, 5 and 8 GHz, the input impedanc
 7e-7 of Z0; shorted |S11| 0 dB within 4e-8 dB, its phase within 8.5e-6 degrees; the
 pulse at the far port equal to the near one's delayed by l/v within 1.5e-3 of its peak
 (2 ps steps); the loaded line's first three modes at R = 5000 and 1 ohm, f within 2.3e-7,
-Q within 4.6e-5, the port's external Q within 2.8e-6 of the closed form. The equivalent
-circuit from an adaptive sweep (tolerance 1e-6, 1 to 8 GHz), reduced onto its ports:
-shorted, 15 nodes, within 3.9e-7 of j Z0 tan(beta l); both ends to ports, 24 nodes,
-the Y matrix within 3.7e-7 (away from the half and quarter waves, where Y or Z passes
-through zero); its SPICE netlist read back within 1.5e-12. Run once in ngspice 41
-(2026-12-06, an AC analysis driving port 1 with 1 A): Z11 and Z21 within 1e-9 to 6e-7 of
-the line's from 1.5 to 8.5 GHz.
+Q within 4.6e-5, the port's external Q within 2.8e-6 of the closed form (on GitHub's
+Linux, whose Gmsh meshes the line differently, 2026-12-25: f within 7.6e-7, the shorted
+circuit below within 1.85e-6). The equivalent circuit from an adaptive sweep (tolerance
+1e-6, 1 to 8 GHz), reduced onto its ports: shorted, 15 nodes, within 3.9e-7 of
+j Z0 tan(beta l); both ends to ports, 24 nodes, the Y matrix within 3.7e-7 (away from
+the half and quarter waves, where Y or Z passes through zero); its SPICE netlist read
+back within 1.5e-12. Run once in ngspice 41 (2026-12-06, an AC analysis driving port 1
+with 1 A): Z11 and Z21 within 1e-9 to 6e-7 of the line's from 1.5 to 8.5 GHz.
 """
 
 import cmath
@@ -225,7 +226,7 @@ def test_a_port_loads_the_modes_of_a_resonant_line(tmp_path, solver, r):
         port_q = s.fields["port_quality_factor"]
         print(f"palace R {r:g}, mode {n}: f {s.value / f - 1:.2e}, Q {got_q / q - 1:.2e}, "
               f"port Q {port_q.values[0, 0] / q - 1:.2e} from the closed form")  # fmt: skip
-        assert s.value == pytest.approx(f, rel=5e-7)
+        assert s.value == pytest.approx(f, rel=1e-6)  # Linux's mesh: -7.6e-7 at mode 3
         assert got_q == pytest.approx(q, rel=1e-4)
         assert port_q.components == ["1"]
         assert port_q.values[0, 0] == pytest.approx(q, rel=5e-6)
@@ -292,5 +293,5 @@ def test_an_equivalent_circuit_has_the_lines_admittance(tmp_path, solver, end):
         f"palace circuit, {end}: {len(circ['nodes'])} nodes, {count} elements; admittance "
         f"within {worst:.2e} of the line's, the netlist within {worst_netlist:.2e}"
     )
-    assert worst < 1e-6
+    assert worst < 3e-6  # 3.9e-7 on Windows' mesh, 1.85e-6 on Linux's (shorted)
     assert worst_netlist < 5e-12

@@ -120,7 +120,9 @@ normal and Phi about it (measured from the first pair's direction); the angle ho
 over the sweep. S comes back per diffraction order (Floquet S-parameters, "port(m,n)
 polarization–excitation"), and the straight-through order as the ordinary S. Palace's TE
 is defined from each port's own normal, so a TE wave passing straight through reads
-S21 = −t.
+S21 = −t. Palace has a known fault here (its issue 1368, open): on some meshes of a
+periodic cell it gives wrong S-parameters and nothing in the solve shows it, so a run
+with Floquet ports warns you; solve again at a second mesh size and compare.
 
 Where the guide carries several modes, Mode counts them from the fastest (the one whose
 effective index, β/k0, is nearest the material's own). Target index picks another way:

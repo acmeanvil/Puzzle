@@ -22,7 +22,8 @@ order 3 and up, and 40 at order 1 (extrapolated as h², the error falling from 4
   an eigenmode study's highest mode against the mesh, once it is known (after the
   solve); `sizes`/`size_commands`: a size control per body at λ / `PER_WAVELENGTH`;
   `sweep_warnings`: an adaptive sweep that stopped at its sample cap short of its
-  tolerance, and an equivalent circuit with roots growing in time.
+  tolerance, and an equivalent circuit with roots growing in time; `floquet_warnings`:
+  Floquet ports, which Palace answers wrongly on some meshes of a periodic cell.
 
 Warnings never refuse a run (as the skin depth's).
 """
@@ -164,9 +165,29 @@ def _measured(project, study, mesh, hz: float, when: str) -> list[Warning_]:
 
 def mesh_warnings(project: Project, study: Study, mesh) -> list[Warning_]:
     """At a solve's start: the elements meshed against the wavelength at the sweep's or
-    pulse's top frequency."""
+    pulse's top frequency, and Floquet ports' known fault."""
     hz = frequency(study)
-    return _measured(project, study, mesh, hz, "") if hz else []
+    return (_measured(project, study, mesh, hz, "") if hz else []) + floquet_warnings(
+        project, study
+    )
+
+
+def floquet_warnings(project: Project, study: Study) -> list[Warning_]:
+    """Palace issue 1368 (open, 2026-12-11; its maintainers trace it to MFEM's periodic
+    mesh identification): on some meshes of a periodic cell a Floquet port's S comes out
+    wrong with a converged residual, the field along one periodic pair lost. It follows
+    the mesh, not the platform or the element size: Puzzle's normal-incidence sheet read
+    |S11| 0.14 against 0.54 on GitHub's Linux mesh and right on Windows' (2026-12-25).
+    Nothing in the solve says so, so the run is told to check at a second mesh size."""
+    comp = project.objects.get(study.component)
+    ports = [f for p in (comp.physics if comp else []) for f in p.features
+             if f.type == "floquet_port"]  # fmt: skip
+    if not ports:
+        return []
+    return [Warning_("floquet_mesh", study.name,
+        "Floquet ports: Palace gives wrong S-parameters on some meshes of a periodic cell "
+        "(its issue 1368, open), with nothing in the solve to show it; solve again at a "
+        "second mesh size and compare before relying on the result")]  # fmt: skip
 
 
 def mode_warnings(project: Project, study: Study, mesh, results) -> list[Warning_]:

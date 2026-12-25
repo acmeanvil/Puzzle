@@ -121,6 +121,20 @@ def test_the_elements_meshed_are_checked_at_a_solve_start():
     assert waves.mesh_warnings(p, study, _cubes(0.003)) == []
 
 
+def test_a_floquet_port_is_warned_of_palaces_mesh_fault():
+    """Palace issue 1368: some meshes of a periodic cell give a Floquet port a wrong S
+    with nothing to show it, so a study with one is told to check a second mesh."""
+    from puzzle.model import Feature
+
+    p, comp, study = _project(3, _sweep())
+    assert waves.floquet_warnings(p, study) == []
+    comp.physics[0].features.append(Feature(type="floquet_port", selection="Guide/Top"))
+    found = waves.floquet_warnings(p, study)
+    assert [w.code for w in found] == ["floquet_mesh"]
+    assert "issue 1368" in found[0].message
+    assert [w.code for w in waves.mesh_warnings(p, study, _cubes(0.003))] == ["floquet_mesh"]
+
+
 def test_an_eigenmode_study_is_checked_against_its_highest_mode():
     p, _, study = _project(5, SolveStep(type="modal", settings={"modes": 2}))
     low = Results("palace", [StepResult(1, "modal", 2e9, mode=1),
