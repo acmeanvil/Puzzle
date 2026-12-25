@@ -79,6 +79,8 @@ CODES = {
     "ambiguous": "the name matches several objects; use the id",
     "invalid": "the value does not fit the schema",
     "inconsistent": "the project fails a consistency check",
+    "unknown_value": "a feature was given a value name its type doesn't take; the error "
+    "lists the names it does (ADR 0091 item 2)",
     "not_allowed": "the actor's autonomy level does not permit this",
     "budget_exceeded": "the agent's compute budget is spent",
     "confirmation_required": "the change needs a further confirmation",

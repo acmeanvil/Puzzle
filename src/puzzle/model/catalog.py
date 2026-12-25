@@ -620,6 +620,33 @@ WAVE_TRANSIENT_DEFAULTS = {
 }
 
 
+# Value names a feature takes beyond its catalog defaults: optional ones the adapters
+# read when given (a remote load's point, a turbulent inlet's intensity and hydraulic
+# diameter, a conducting wall's relative permeability).
+OPTIONAL_VALUES = {
+    "remote_force": ("px", "py", "pz"),
+    "remote_force_rigid": ("px", "py", "pz"),
+    "remote_displacement": ("px", "py", "pz"),
+    "velocity_inlet": ("intensity", "hydraulic_diameter"),
+    "surface_impedance": ("mu_r",),
+}
+
+
+def value_names(feature: str, physics=None) -> list[str] | None:
+    """The value names a feature of type `feature` takes (ADR 0091 item 2, amending ADR
+    0015): its catalog defaults in every physics listing it, plus OPTIONAL_VALUES. A
+    custom PDE's conditions are named by its unknowns (or x, y, z for a vector one).
+    None: a type the catalog doesn't list, whose names aren't checked here."""
+    pde = getattr(physics, "type", None) == "custom_pde"
+    if pde and feature in ("dirichlet", "neumann"):
+        unknowns = [u.name for u in physics.equation.unknowns] if physics.equation else []
+        return ["value", *unknowns, "x", "y", "z"]
+    names = [k for kind in CATALOG.values() for s in kind if s.type == feature for k in s.values]
+    if not names and not any(s.type == feature for kind in CATALOG.values() for s in kind):
+        return None
+    return list(dict.fromkeys([*names, *OPTIONAL_VALUES.get(feature, ())]))
+
+
 def specs(physics: str) -> list[FeatureSpec]:
     return CATALOG.get(physics, [])
 

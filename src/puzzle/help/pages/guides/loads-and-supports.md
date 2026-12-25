@@ -4,7 +4,7 @@ section: guide
 order: 60
 keys: kind:amplitude, section:amplitudes, kind:parameters, section:parameters
 summary: Hold a model and load it: supports, forces, pressures, remote and body loads, heat loads, loads over time, and values that follow a parameter.
-adrs: 0037, 0090
+adrs: 0037, 0090, 0015
 ---
 
 Loads, supports and other conditions are **features** of a component's physics. Each
@@ -135,6 +135,9 @@ load in the schematic ([Schematic and operators](help:guides/schematic-and-opera
   force or remote load without axes on a selection sharing those nodes is refused.
 - 2D models refuse remote loads and pretension.
 - An amplitude on a feature its solver can't vary over time is refused, not ignored.
+- A value name the feature doesn't take (gravity's `z` where it takes `gx`, `gy`, `gz`)
+  is refused as `unknown_value`, with the names it does take. A project saved before
+  this keeps the names it held (ADR 0015's amendment of 2026-12-25).
 
 ## For agents and scripts
 

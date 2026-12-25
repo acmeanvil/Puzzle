@@ -1349,6 +1349,7 @@ def _execute(project: Project, cmd: _Command) -> dict[str, Any]:
             raise PuzzleError(
                 "the project has its units already: edit them instead", code="invalid"
             )
+        _refuse_unknown_values(obj, None)
         project.add(obj)
         try:
             _refuse_wiring(project, obj)
@@ -1365,7 +1366,9 @@ def _execute(project: Project, cmd: _Command) -> dict[str, Any]:
             raise PuzzleError("an object's id cannot change", code="invalid", path=obj.name)
         if obj.kind == "operator" and data.get("layout") == "setting":
             data["layout"] = "long"  # ADR-E-7: as it has been read since, now its own
-        project.objects[obj.id] = _validate(type(obj), data, obj.name)
+        edited = _validate(type(obj), data, obj.name)
+        _refuse_unknown_values(edited, obj)
+        project.objects[obj.id] = edited
         try:
             _refuse_wiring(project, project.objects[obj.id])
         except PuzzleError:
@@ -1440,6 +1443,36 @@ def _refuse_wiring(project: Project, obj: ProjectObject) -> None:
         operators.refuse_cycles(project)
     if obj.kind == "group":
         _refuse_group_cycles(project, obj)
+
+
+def _refuse_unknown_values(obj: ProjectObject, before: ProjectObject | None) -> None:
+    """A feature given a value name its type doesn't take is refused, with the names it
+    does take (ADR 0091 item 2, amending ADR 0015): adapters read values by name, so
+    gravity given "z" for "gz" was dropped without a word. A name the object already
+    held for that feature type stays allowed, so an older project still edits."""
+    if not isinstance(obj, Component):
+        return
+    from puzzle.model.catalog import value_names
+
+    held = {(f.type, k) for p in getattr(before, "physics", []) for f in p.features
+            for k in f.values}  # fmt: skip
+    for i, physics in enumerate(obj.physics):
+        for j, f in enumerate(physics.features):
+            names = value_names(f.type, physics)
+            if names is None:
+                continue
+            for key in f.values:
+                if key in names or (f.type, key) in held:
+                    continue
+                label = f.type.replace("_", " ")
+                takes = (f"its values are {', '.join(names)}" if names
+                         else "it takes no values")  # fmt: skip
+                raise PuzzleError(
+                    f"unknown value '{key}' for {label}; {takes}",
+                    code="unknown_value",
+                    path=f"{obj.name}: physics.{i}.features.{j}.values.{key}",
+                    details={"feature": f.type, "value": key, "names": names},
+                )
 
 
 def _refuse_group_cycles(project: Project, obj: ProjectObject) -> None:

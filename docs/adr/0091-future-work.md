@@ -23,12 +23,13 @@ Asked for by the maintainer (2026-11-17): temperature loading on preloaded bolts
 - **Threaded contacts, tapped thread ends and line welds under temperature**, refused today (`common.check_thermal_helpers`).
 - **Left by the first step (built 2026-11-17, ADR 0090 package 6):** a beam bolt hotter or colder than the faces it bears on (it takes their temperature; only modelled bolts cover it); rigid ends and the solid formulation under temperature (refused: +13.6 % and −7.4 % measured); `through` stacks' own benchmark; Code_Aster's frictionless modelled joint, which fails ("matrice non inversible") even unheated; Code_Aster's separating-load share 2.2 % off through its RBE3 weights.
 
-### 2. Unknown value keys on a feature are refused
-
-Found while building item 1's first step: gravity given `z` instead of `gz` was dropped without a word. Done when a feature's unknown value key is a coded error at the command, with the catalog's names offered.
 - **Reference data:** cryogenic properties (integrated contraction, E, yield) for the common bolt and structure alloys in the generic library, each with its source.
 
 Done when each case has a benchmark with a stated tolerance on every solver that claims it, a guide section, and the agent's skill.
+
+### 2. Unknown value keys on a feature are refused
+
+Taken up 2026-12-25 as ADR 0015's amendment of that date (the code `unknown_value`).
 
 ### 3. Every material has a group
 

@@ -391,6 +391,11 @@ A sweep varies a parameter the project doesn't define.
 
 A component uses a selection its geometry doesn't have.
 
+<!-- key: problem:unknown_value, error:unknown_value -->
+### unknown_value
+
+A feature was given a value name its type doesn't take; the error lists the names it does (ADR 0091 item 2).
+
 <!-- key: problem:unpinned_transfer, error:unpinned_transfer -->
 ### unpinned_transfer
 

@@ -77,6 +77,9 @@ Bolts as beams between holes, with sizes and preloads: skill `bolts`.
 
 ## Mistakes to avoid
 
+- A value name the feature's type doesn't take (gravity's `z` for `gz`, a force's
+  `Fy` for `y`) is refused with `unknown_value`, and the error lists the names it
+  takes (`details.names`): use one of those. This holds for every physics' features.
 - No `fixed`, `displacement`, `remote_displacement`, elastic or compression-only support
   and no grounded bolt: a static or transient study is `unconstrained` and refused.
 - Body loads need a density in every material (`incomplete_material`). On Elmer,
