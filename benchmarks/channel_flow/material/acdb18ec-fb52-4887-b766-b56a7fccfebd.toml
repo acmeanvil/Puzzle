@@ -5,6 +5,8 @@ sources = []
 
 [info]
 source = "Puzzle generic library (typical values)"
+type = "Fluid"
+group = "Liquid"
 
 [properties.density]
 value = 998.2

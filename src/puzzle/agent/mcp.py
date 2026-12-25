@@ -1180,12 +1180,19 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
         project = session().project
         return [p.to_dict() for p in [*project.problems(), *warnings(project)]]
 
-    @tool(description="Materials in the library whose name or group contains `text`.")
+    @tool(
+        description="Materials in the library whose name or group contains `text`, each "
+        "with its group (ADR 0091 item 3: give a material you make one of these)."
+    )
     @guarded
     def materials_library(text: str = "") -> list[dict[str, str]]:
         from puzzle.materials import library_material, search_library
 
-        return [{"key": k, "name": library_material(k).name} for k in search_library(text)]
+        out = []
+        for k in search_library(text):
+            m = library_material(k)
+            out.append({"key": k, "name": m.name, "group": m.info.get("group", "")})
+        return out
 
     @tool(description="The user's material library as one file to share, written inside the "
           "project folder (e.g. exports/materials.json). scope: yours (made in the builder), "

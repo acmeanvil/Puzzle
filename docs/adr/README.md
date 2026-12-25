@@ -25,7 +25,7 @@ New record: copy [template.md](template.md) to `NNNN-short-title.md`, set status
 | [0017](0017-geometry-workbench.md) | Edit geometry in a workbench: sketches as steps, tools inline with live preview, picks in the view | Accepted; built |
 | [0018](0018-materials-as-sweep-choices.md) | A study's materials are a table: one material, or several run side by side and compared | Accepted; built |
 | [0019](0019-mesh-workbench.md) | Mesh in a workbench with the full breadth of Gmsh and Netgen | Accepted; built (Gmsh's controls and options, Netgen, quality, the Mesh tab, mesh shoot-out; mixed hex-tet, swept and revolved hexahedra 2026-11-13/14) |
-| [0020](0020-material-builder.md) | A material builder for the global library, complete for every solver | Accepted; built |
+| [0020](0020-material-builder.md) | A material builder for the global library, complete for every solver; every material has a group (amended 2026-12-25) | Accepted; built |
 | [0021](0021-remote-solvers.md) | Run solvers remotely: SSH hosts, HPC schedulers, later cloud batch | Accepted; SSH hosts, Slurm and PBS built; reattaching to a job built by 0067 (POSIX clients); cloud batch later |
 | [0022](0022-local-expert-ai.md) | Choose the "local expert" model by measurement on the user's machine | Accepted; built (pick by measurement, suite families, domain pack search, provenance) |
 | [0023](0023-solver-settings.md) | Full access to each solver's settings: typed, with an expert pass-through | Accepted; built for the six solvers with settings of their own, with presets (PyNite and OpenCourant take the shared ones only) |

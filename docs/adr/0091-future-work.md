@@ -33,7 +33,7 @@ Taken up 2026-12-25 as ADR 0015's amendment of that date (the code `unknown_valu
 
 ### 3. Every material has a group
 
-Asked by the maintainer (2026-11-17, with ADR 0090 package 9): checks that follow a material's kind (Shigley's endurance estimate for steels, a weld's or member's code by base metal) read its group; a material with no group is recognised by its name today, which is accepted for now. Every library and project material is to carry a group: the builder asks for one, the import fills it, and a material without one is a problem the checks name.
+Taken up 2026-12-25 as ADR 0020's amendment of that date (the problem `material_group`, Materials → Set group…).
 
 ## Consequences
 

@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from puzzle.adapters import available_adapters
-from puzzle.errors import PuzzleError
+from puzzle.errors import WARNINGS, PuzzleError
 from puzzle.jobs import JobResult, run_job, runtime_for
 from puzzle.jobs.runner import log_tail
 from puzzle.mesh import MeshResult, generate_mesh
@@ -265,7 +265,7 @@ def _study_run(
     problems = [
         p.message
         for p in project.problems()
-        if not (p.code in OPERATOR_PROBLEMS and p.object in unread)
+        if not (p.code in OPERATOR_PROBLEMS and p.object in unread) and p.code not in WARNINGS
     ]
     problems += adapter.check(project, study)
     if problems:

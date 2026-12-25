@@ -24,6 +24,8 @@ import math
 
 import numpy as np
 
+from puzzle.materials.groups import group_of
+
 PHI, OMEGA = 0.75, 2.00
 # The matching filler for a base metal's group (AWS D1.1 Table 5.4's E70 for the common
 # structural steels): its classification strength F_EXX.
@@ -76,7 +78,7 @@ def base_metals(project, comp, weld) -> tuple[str, list, str | None]:
         for a in comp.materials:
             if a.selection.split("/", 1)[0] == part:
                 m = project.objects.get(a.material)
-                group = (getattr(m, "info", None) or {}).get("group", "") or ""
+                group = group_of(m) if m is not None else ""  # its own, else its name's
                 bases.append(m)
                 if group in KINDS:
                     kinds.add(KINDS[group])
@@ -112,7 +114,7 @@ def filler(project, comp, weld) -> tuple[str, float, str]:
         return m.name, m.properties["tensile_strength"].to_si(), code
     if code == "AISC 370-21 J2":
         names = " ".join((getattr(m, "name", "") or "").lower() for m in bases
-                         if (getattr(m, "info", None) or {}).get("group") in STAINLESS)  # fmt: skip
+                         if group_of(m) in STAINLESS)  # fmt: skip
         filler = next(f for key, f in STAINLESS_MATCHING if key in names)
         return filler, STAINLESS_FEXX[filler], code
     if code == ADM:

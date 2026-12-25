@@ -216,6 +216,11 @@ An explicit run's last frame falls short of its end time (ADR 0090 OC-5).
 
 Another client took the project lock while this one held it; nothing was written.
 
+<!-- key: problem:material_group, error:material_group -->
+### material_group
+
+A project material is filed under no group: the checks that follow a material's kind (fatigue's steel estimate, weld and member codes) tell it by its name (ADR 0020, ADR 0091 item 3).
+
 <!-- key: problem:mesh_failed, error:mesh_failed -->
 ### mesh_failed
 

@@ -67,7 +67,11 @@ def status(project: Project, runs=(), running=frozenset(), failed=frozenset(),
     from puzzle.project.graph import run_hashes
 
     problems: dict[str, list[str]] = {}
+    from puzzle.errors import WARNINGS
+
     for p in project.problems():
+        if p.code in WARNINGS:  # runs go ahead: not missing input
+            continue
         problems.setdefault(p.object, []).append(p.message)
     used = {a.material for c in project.of_type(Component) for a in c.materials}
     if keys is None:

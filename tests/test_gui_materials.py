@@ -75,9 +75,14 @@ def test_make_a_plastic_material_with_a_table_and_a_variant(app):
     rows = report(b)
     assert rows[("CalculiX", "Static structural")] == "Complete"  # it writes plasticity
     assert rows[("Elmer", "Static structural")] == "Refuses plasticity (isotropic hardening)"
+    # ADR 0091 item 3: saved only with a group, one of the library's or a new one.
+    assert b.save() is None and "Group" in b.status.text()
+    assert e.group.findText("Carbon Steel") >= 0 and e.group.isEditable()
+    e.group.setCurrentText("Carbon Steel")
     key = b.save()
     assert key == "bilinear_steel" and key in library_keys()
     m = library_material(key)
+    assert m.info["group"] == "Carbon Steel" and m.info["type"] == "Metal"
     assert m.models.plasticity.curves[0].points == [(0.0, 250e6), (0.1, 300e6)]
     assert m.tables["thermal_conductivity"].curve()[0] == pytest.approx((293.15, 50.0))
 
@@ -89,7 +94,8 @@ def test_make_a_plastic_material_with_a_table_and_a_variant(app):
     vkey = b.save()
     stored = LibraryStore().entries()[vkey]
     assert stored["parent"] == "bilinear_steel"
-    assert set(stored) <= {"name", "parent", "models", "modified"}
+    assert set(stored) <= {"name", "parent", "models", "modified"}  # its family's group
+    assert library_material(vkey).info["group"] == "Carbon Steel"
     v = library_material(vkey)
     assert v.properties["youngs_modulus"].to_si() == pytest.approx(200e9)  # inherited
     assert v.models.plasticity.curves[0].points[0] == (0.0, 400e6)
@@ -358,3 +364,56 @@ def test_the_builder_removes_library_materials_and_finds_duplicates(app):
                                                  "ticked": lambda s: d.ticked()})()  # fmt: skip
     b.find_duplicates()
     assert "sae_j429_grade_5" not in library_keys()
+
+
+def test_a_new_group_is_typed_and_an_unedited_material_keeps_its_info(app):
+    """ADR 0091 item 3: a group typed that the library hasn't is kept, its type Other
+    unless its name says; a material loaded and given back unedited keeps its info as it
+    was, so a project material's hash never moves for being looked at."""
+    from puzzle.model.schema import Material
+
+    b = MaterialBuilder()
+    e = b.editor
+    m = Material(name="Old", info={"source": "a datasheet", "type": "Metal"})
+    b._load(m)
+    assert e.group.currentText() == "" and e.material().info == m.info
+    choose(b, "copper")
+    assert e.group.currentText() == "Copper"
+    assert e.material().info == library_material("copper").info
+    e.group.setCurrentText("Oxygen-free copper")
+    assert e.material().info["group"] == "Oxygen-free copper"
+    assert e.material().info["type"] == "Metal"  # the name says copper
+    e.group.setCurrentText("Mystery things")
+    assert e.material().info["type"] == "Other"
+
+
+def test_set_group_files_a_project_material_in_one_form(app, tmp_path):
+    import shutil
+    from pathlib import Path
+
+    from forms import fill
+
+    from puzzle.gui import menus
+    from puzzle.gui.window import MainWindow
+    from puzzle.model.schema import Material
+
+    root = tmp_path / "c"
+    shutil.copytree(
+        Path(__file__).parents[1] / "examples" / "cantilever",
+        root,
+        ignore=shutil.ignore_patterns("results*", ".puzzle", "history.jsonl"),
+    )
+    w = MainWindow(root)
+    try:
+        (steel,) = w.session.project.of_type(Material)
+        fill(w, group=menus.NEW_GROUP, new="Weathering Steel")
+        menus.set_material_group(w, steel)
+        (steel,) = w.session.project.of_type(Material)
+        assert steel.info["group"] == "Weathering Steel" and steel.info["type"] == "Metal"
+        assert steel.info["source"]  # the rest of its info kept
+        w.session.undo()
+        (steel,) = w.session.project.of_type(Material)
+        assert steel.info["group"] == "Carbon Steel"
+        assert _menu_item(w, "Set group…") is not None  # the menu bar has it too
+    finally:
+        w.close()

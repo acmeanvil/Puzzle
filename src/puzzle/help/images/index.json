@@ -28,6 +28,7 @@
   "Materials → Export material library…": "menu/materials-export-material-library.png",
   "Materials → Import material library…": "menu/materials-import-material-library.png",
   "Materials → Material builder…": "menu/materials-material-builder.png",
+  "Materials → Set group…": "menu/materials-set-group.png",
   "Mesh → Gmsh options…": "menu/mesh-gmsh-options.png",
   "Mesh → Mesh": "menu/mesh-mesh.png",
   "Mesh → Mesh shoot-out…": "menu/mesh-mesh-shoot-out.png",

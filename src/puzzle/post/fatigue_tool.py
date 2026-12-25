@@ -90,19 +90,20 @@ def _equivalent_strain(tensors: np.ndarray) -> np.ndarray:
 
 
 def _group(material) -> str:
-    return (getattr(material, "info", None) or {}).get("group", "") or ""
+    """The material's group, else the one its name says (`materials.groups.group_of`)."""
+    from puzzle.materials.groups import group_of
+
+    return group_of(material)
 
 
 def is_steel(material) -> bool:
     """Whether Shigley's steel estimates (S'e = 0.5 Sut, Eq. 6-8; f, Fig. 6-18) may be
     used: a material filed under a steel group (carbon, low-alloy, stainless, electrical)
-    or as a fastener grade (every one shipped is a steel). An ungrouped material counts
-    only when its name says steel (projects made before the library filed groups); any
-    other is not assumed to be one, since the estimate is unconservative for metals
-    without an endurance limit."""
+    or as a fastener grade (every one shipped is a steel). An ungrouped material is filed
+    by its name (`materials.groups.from_name`: "Structural steel", "Stainless 316"); one
+    whose name says no kind is not assumed to be a steel, since the estimate is
+    unconservative for metals without an endurance limit."""
     group = _group(material).lower()
-    if not group:
-        return "steel" in (material.name or "").lower()
     return "steel" in group or group == "fastener"
 
 

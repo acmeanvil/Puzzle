@@ -49,6 +49,9 @@ CODES = {
     "contact_only_hold": "a body is held only through sliding contact: weak springs hold it "
     "until the contact closes (ADR 0080)",
     "free_body": "a body is neither held nor joined to a held body",
+    "material_group": "a project material is filed under no group: the checks that follow a "
+    "material's kind (fatigue's steel estimate, weld and member codes) tell it by its name "
+    "(ADR 0020, ADR 0091 item 3)",
     "weak_springs": "weak springs were added to a body held only by sliding contact (ADR 0080)",
     "large_strain": "large-deflection strains past 5 % on an elastic material (ADR 0082)",
     "explicit_cost": "a long explicit run, or one element setting its time step (ADR 0085)",
@@ -121,6 +124,10 @@ CODES = {
     "store_upgrading": "the results store is being updated to the current format",
     "export_failed": "a file could not be written",
 }
+
+# Problems `Project.problems()` names that are warnings: runs go ahead and the tree
+# doesn't mark the object as missing input (ADR 0091 item 3).
+WARNINGS = frozenset({"material_group"})
 
 
 class PuzzleError(Exception):

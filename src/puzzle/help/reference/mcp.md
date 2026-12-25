@@ -353,7 +353,7 @@ Arguments: `path`, `scope`.
 <!-- key: mcp:materials_library -->
 ### materials_library
 
-Materials in the library whose name or group contains `text`.
+Materials in the library whose name or group contains `text`, each with its group (ADR 0091 item 3: give a material you make one of these).
 
 Arguments: `text`.
 

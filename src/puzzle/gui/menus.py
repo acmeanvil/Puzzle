@@ -401,6 +401,7 @@ def build_menu(window: MainWindow, node: Node) -> QMenu | None:
         add("Delete", window.delete_selected)
     elif isinstance(obj, Material) and node.kind == "object":
         add("Save to my materials…", lambda: window.open_material_builder(obj))
+        add("Set group…", lambda: set_material_group(window, obj))  # ADR 0091 item 3
         menu.addSeparator()
         add("Delete", window.delete_selected)
     elif isinstance(obj, ParameterSet) and node.kind == "object":
@@ -750,6 +751,66 @@ def assign_material_to_bodies(window, geo: Geometry, selection: str | None = Non
         op = EditOp(op="append", path="materials", value={"material": material,
                                                            "selection": target})  # fmt: skip
     return window.submit(Edit(object=str(comp.id), ops=[op]))
+
+
+NEW_GROUP = "\x00new"  # the Group dropdown's "A new group…"
+
+
+def set_material_group(window, material: Material | None = None):
+    """A project material's group (ADR 0091 item 3), in one form: one of the groups the
+    library and the project know, or a new one typed; one Edit setting its info's group
+    and type. Started from the material's menu, or from Materials → Set group… on the
+    material selected (else asked)."""
+    from puzzle.gui.quick_form import Ask
+    from puzzle.materials import groups
+
+    project = window.session.project
+    if material is None:
+        chosen = window.tree.current() if hasattr(window, "tree") else None
+        picked = [m for m in project.of_type(Material)
+                  if chosen is not None and str(m.id) == chosen.object]  # fmt: skip
+        if picked:
+            material = picked[0]
+        else:
+            from puzzle.gui.main_menu import _choose
+
+            material = _choose(window, "Set group", project.of_type(Material), "Material")
+    if material is None:
+        return None
+    known = groups.known(project)
+    shown = groups.group_of(material)
+    choices = [(g, g) for g in known] + [("A new group…", NEW_GROUP)]
+    said = (
+        ""
+        if material.info.get("group")
+        else (f"It has none: its name files it as {shown}. " if shown else "It has none. ")
+    )
+
+    def check(v):
+        if v["group"] == NEW_GROUP and not v["new"].strip():
+            return "Type the new group's name"
+        return None
+
+    got = window.ask_form(
+        f"Group of {material.name}",
+        [
+            Ask("group", "Group", choices=choices,
+                default=shown if shown in known else choices[0][1]),
+            Ask("new", "New group", kind="text", default="",
+                shown=lambda v: v["group"] == NEW_GROUP),
+        ],
+        intro=said + "Fatigue's steel estimate and the weld and member codes follow a "
+        "material's group.",
+        check=check,
+        help_key="form:material_group",
+    )  # fmt: skip
+    if got is None:
+        return None
+    group = got["new"].strip() if got["group"] == NEW_GROUP else got["group"]
+    info = {**material.info, "group": group, "type": groups.type_for(group, project)}
+    return window.submit(
+        Edit(object=str(material.id), ops=[EditOp(op="set", path="info", value=info)])
+    )
 
 
 def change_selection(window, comp: Component, node: Node):

@@ -4,7 +4,7 @@ description: adding a material to a project, assigning it to bodies, checking it
 adr: 0020
 ---
 Read this before adding or assigning a material, when a problem says
-`incomplete_material`, or when the user asks for plasticity, orthotropic or
+`incomplete_material` or `material_group`, or when the user asks for plasticity, orthotropic or
 temperature-dependent properties.
 
 A project material is a copy. Adding one from the library copies it in; later library
@@ -47,6 +47,16 @@ a part's body (`"Bar/Body"`).
 "youngs_modulus": {"value": 110, "unit": "GPa"}, "poissons_ratio": {"value": 0.26}}}}`.
 Add one property later: `{"op": "set", "path": "properties.yield_strength", "value":
 {"value": 250, "unit": "MPa"}}`.
+
+Give it a group in `info` (ADR 0091 item 3): `"info": {"type": "Metal", "group": "Cast
+Iron"}` in the create, or later `{"op": "set", "path": "info", "value": {...its info,
+"group": "Carbon Steel", "type": "Metal"}}` (set the whole `info`, keeping its other
+keys). Use a group the library uses where one fits (`materials_library` shows them:
+Carbon Steel, Low Alloy Steel, Stainless Steel, Aluminum, Titanium, Copper, Fastener,
+Filler metal, Gas, Liquid...). The checks that follow a material's kind read it:
+fatigue's steel estimate, a weld's code (carbon and low-alloy steel, stainless,
+aluminium), a member's code. A material with none is the warning `material_group`
+(runs go ahead; the checks take the kind its name says, `details.inferred`, or none).
 
 Property keys: `density`, `youngs_modulus`, `poissons_ratio`, `yield_strength`,
 `tensile_strength`, `proof_strength`, `thermal_expansion`, `thermal_conductivity`,
@@ -139,6 +149,8 @@ permittivity) is `{"value": 0.3}`. Tables and models are SI numbers, temperature
 ## Mistakes to avoid
 
 - Assigning by the material's name: `material` is the id.
+- A material made with no group: the problem `material_group`. A name such as
+  "Alloy 7075" tells the checks nothing, and a weld on it is refused.
 - Editing a project material and expecting the library to change, or the reverse.
 - Forgetting density for a modal study or a gravity load: `incomplete_material`.
 - A table in °C: table temperatures are kelvin (20 °C = 293.15 K).

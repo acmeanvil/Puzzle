@@ -14,7 +14,8 @@ are formulas and this reads their cached values. Needs openpyxl.
 
 Read:
 - Materials tab: room-temperature modulus, density, yield and ultimate strength
-  (typed imperial columns, converted exactly), type, group, specification,
+  (typed imperial columns, converted exactly), type, group (where a row gives
+  none, the one its name says, `puzzle.materials.groups.from_name`), specification,
   basis and notes.
 - Temperature Data tab: temperature-dependent values in SI, each with its source.
   "% of RT" rows become absolute values using the room-temperature figure.
@@ -33,6 +34,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from openpyxl import load_workbook
+
+from puzzle.materials.groups import from_name
 
 ROOM_K = 293.15
 
@@ -102,6 +105,7 @@ def main(xlsx: Path, out: Path) -> None:
     }
 
     materials: dict[str, dict] = {}
+    ungrouped: list[str] = []
     for r in rows(wb["Materials"]):
         e, rho = number(r["Mod of E. (msi)"]), number(r["density(lb/in^3)"])
         fy, fu = number(r["Yield Strength (ksi)"]), number(r["Ultimate Strength (ksi)"])
@@ -122,10 +126,18 @@ def main(xlsx: Path, out: Path) -> None:
                 ("basis", "Basis"),
             )
         }
+        info = {k: v for k, v in info.items() if v}
+        if not info.get("group"):  # ADR 0091 item 3: filed by its name where it says
+            found = from_name(r["Descriptor"])
+            if found:
+                info.setdefault("type", found[0])
+                info["group"] = found[1]
+            else:
+                ungrouped.append(r["Descriptor"])
         materials[r["Descriptor"]] = {
             "name": r["Descriptor"],
             "description": r.get("Notes") or "",
-            "info": {k: v for k, v in info.items() if v},
+            "info": info,
             "properties": props,
             "points": defaultdict(list),
             "cte": defaultdict(list),
@@ -244,6 +256,8 @@ def main(xlsx: Path, out: Path) -> None:
     write(library, xlsx, out)
     n_points = sum(len(t["points"]) for m in library.values() for t in m["tables"].values())
     print(f"wrote {out}: {len(library)} materials, {n_points} table points")
+    for name in ungrouped:
+        print(f"  '{name}' has no Material Group and its name says no kind: give it one")
     for name, n in sorted(skipped.items()):
         print(f"  skipped {n} temperature rows for '{name}' (not on the Materials tab)")
 

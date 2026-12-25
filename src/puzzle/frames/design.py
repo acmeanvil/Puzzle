@@ -99,7 +99,9 @@ def _material(project, comp, part: str):
 
 def code_for(material, design) -> str:
     """The code a member is checked by, or a NotCovered saying why none."""
-    group = (getattr(material, "info", None) or {}).get("group", "") or ""
+    from puzzle.materials.groups import group_of
+
+    group = group_of(material) if material is not None else ""  # its own, else its name's
     if design.code != "auto":
         return design.code
     if group in STAINLESS:

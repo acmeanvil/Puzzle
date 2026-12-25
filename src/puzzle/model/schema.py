@@ -3786,8 +3786,11 @@ class Project:
         return f"{wanted} {n}"
 
     def validate(self) -> list[str]:
-        """Return human-readable problems; an empty list means the project is consistent."""
-        return [p.message for p in self.problems()]
+        """Return human-readable problems; an empty list means the project is consistent
+        (warnings, `errors.WARNINGS`, left out: they don't make it inconsistent)."""
+        from puzzle.errors import WARNINGS
+
+        return [p.message for p in self.problems() if p.code not in WARNINGS]
 
     def _suppressed(self, study: Study) -> list:
         """A study whose component has every part suppressed has nothing to solve."""
@@ -4061,6 +4064,9 @@ class Project:
                     for p in sorted(unpinned)
                 ]
         out += self._coupled_problems()
+        from puzzle.materials.groups import problems as group_problems
+
+        out += group_problems(self)  # warnings (errors.WARNINGS): runs go ahead
         from puzzle.operators import problems as operator_problems
 
         out += operator_problems(self)

@@ -497,12 +497,23 @@ class MaterialEditor(QWidget):
         self.on_change = on_change
         self.name = QLineEdit()
         self.description = QLineEdit()
+        # ADR 0091 item 3: every material is filed under a group, one of the library's
+        # or a new one typed here; the checks that follow a material's kind read it.
+        self.group = QComboBox()
+        self.group.setEditable(True)
+        self.group.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.group.lineEdit().setPlaceholderText("Choose a group, or type a new one")
+        self.group.setToolTip(
+            "How the library files it (Carbon Steel, Aluminum, Gas…). Fatigue's steel "
+            "estimate and the weld and member codes follow it"
+        )
         self.family = QLabel("")
         role(self.family, "muted")
         head = QFormLayout()
         head.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         head.addRow("Name", self.name)
         head.addRow("Description", self.description)
+        head.addRow("Group", self.group)
         head.addRow("Family", self.family)
         self.tabs = QTabWidget()
         self.tabs.addTab(self._properties_tab(), "Properties")
@@ -529,6 +540,7 @@ class MaterialEditor(QWidget):
         layout.addWidget(self.tabs, 1)
         for w in (self.name, self.description):
             w.textChanged.connect(lambda _: self.on_change())
+        self.group.editTextChanged.connect(lambda _: self.on_change())
         self.base = None  # the Material being edited
 
     # --- tabs -------------------------------------------------------------------------
@@ -1000,11 +1012,16 @@ class MaterialEditor(QWidget):
     def load(self, material, family: str = "") -> None:
         """Show a Material (SI inside, display units shown)."""
         self.base = material
-        widgets = [self.name, self.description, *self.values.values()]
+        widgets = [self.name, self.description, self.group, *self.values.values()]
         for w in widgets:
             w.blockSignals(True)
         self.name.setText(material.name)
         self.description.setText(material.description)
+        from puzzle.materials.groups import known
+
+        self.group.clear()
+        self.group.addItems(list(known()))
+        self.group.setCurrentText(material.info.get("group", ""))
         self.family.setText(family or "(a family of its own)")
         from puzzle.model.units import convert
 
@@ -1149,12 +1166,11 @@ class MaterialEditor(QWidget):
             if model == "hyperelasticity":
                 data["model"] = self.hyper_kind.currentData()
             models[model] = data
-        base = self.base
         try:
             return Material(
                 name=self.name.text().strip() or "Material",
                 description=self.description.text().strip(),
-                info=dict(base.info) if base else {},
+                info=self._info(),
                 properties=properties,
                 tables=tables,
                 sources=[s for s in self.sources.toPlainText().splitlines() if s.strip()],
@@ -1171,6 +1187,19 @@ class MaterialEditor(QWidget):
             ) from None
         except Exception as exc:  # noqa: BLE001 - schema checks, in their own words
             raise ValueError(_first_error(exc)) from None
+
+    def _info(self) -> dict:
+        """The material's info with the group shown: the type follows a group changed
+        (the library's for that group, else what the group's name says, else Other)."""
+        from puzzle.materials.groups import type_for
+
+        info = dict(self.base.info) if self.base else {}
+        group = self.group.currentText().strip()
+        if not group:
+            info.pop("group", None)
+        elif group != info.get("group"):
+            info["group"], info["type"] = group, type_for(group)
+        return info
 
     def _fatigue(self):
         from puzzle.model.schema import FatigueData, SnCurve
@@ -1540,6 +1569,8 @@ class MaterialBuilder(QDialog):
         except ValueError as exc:
             self.status.setText(str(exc))
             return None
+        if not self._grouped(material):
+            return None
         key = self.key or self._free_key(key_for(material.name))
         entry = entry_of(material, self.parent_key)
         if self.parent_key:  # a variant keeps only what differs from its family
@@ -1556,6 +1587,16 @@ class MaterialBuilder(QDialog):
         self.list(select=key)
         self.tree.blockSignals(False)
         return key
+
+    def _grouped(self, material) -> bool:
+        """A material is saved or added with a group (ADR 0091 item 3), or the status
+        line asks for one."""
+        if material.info.get("group"):
+            return True
+        self.status.setText("Group: choose one, or type a new one (fatigue's steel "
+                            "estimate and the weld and member codes follow it)")  # fmt: skip
+        role(self.status, "error")
+        return False
 
     def _free_key(self, base: str) -> str:
         from puzzle.materials import _library
@@ -1636,6 +1677,8 @@ class MaterialBuilder(QDialog):
             material = self.editor.material()
         except ValueError as exc:
             self.status.setText(str(exc))
+            return
+        if not self._grouped(material):
             return
         data = material.model_dump(mode="json", exclude={"id"})
         if self.window.submit(Create(kind="material", data=data)) is not None:
