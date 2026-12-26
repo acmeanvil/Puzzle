@@ -54,10 +54,12 @@ def test_a_mean_coefficient_table_is_written_as_given():
     pts = [(77.0, 9e-6), (293.15, 12e-6), (500.0, 13e-6)]
     m = _material(thermal_expansion=("1/K", 293.15, pts))
     zero, pairs = ex.secant(m)
-    assert zero == 293.15 and pairs == pytest.approx(pts)
+    assert zero == 293.15
+    assert [v for pair in pairs for v in pair] == pytest.approx([v for pair in pts for v in pair])
     assert ex.strain(m, 77.0, 500.0) == pytest.approx(9e-6 * (77 - 293.15) - 13e-6 * (500 - 293.15))
     micro = _material(thermal_expansion=("1/MK", 293.15, [(t, a * 1e6) for t, a in pts]))
-    assert ex.secant(micro)[1] == pytest.approx(pts)
+    flat = [v for pair in ex.secant(micro)[1] for v in pair]
+    assert flat == pytest.approx([v for pair in pts for v in pair])
 
 
 def test_tables_are_used_only_when_the_physics_says_so():
