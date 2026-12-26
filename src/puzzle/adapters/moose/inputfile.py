@@ -477,7 +477,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                      contact=bool(touching), friction=friction,
                      balanced=friction and len(solved) > 1, increments=increments,
                      absolute=floor, newmark=dynamic,
-                     settings=_settings(study, step, touching))  # fmt: skip
+                     settings=_settings(study, step, touching),
+                     vector="disp_x disp_y disp_z" if "solid_mechanics" in solved
+                     else "")  # fmt: skip
     if len(solved) > 1 and not modes:  # each physics' residual, for the Solution panel
         inp["Debug"].set(show_var_residual_norms=True)
     exchanged = (multiapp.write(inp, coupling, names, order, step, floor, frozenset(solved),
@@ -546,7 +548,8 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
                  friction: bool = False, balanced: bool = False,
                  increments: int = 1, absolute: float | None = None,
                  newmark: bool = False, settings: dict | None = None,
-                 linear: bool = False, least: float = 1e-12) -> None:  # fmt: skip
+                 linear: bool = False, least: float = 1e-12,
+                 vector: str = "") -> None:  # fmt: skip
     """Steady, or Transient (`newmark`: a structure's own Newmark steps it, through the
     Dynamic action's aux kernels, so no time scheme is written). Contact: Newton
     without a line search, which fights the complementarity's kinks. Friction: MOOSE's
@@ -559,7 +562,10 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     Newton test (poroelasticity: newtons and m³/s in one residual, whose relative test
     stalled at round-off once the consolidation slowed, and no one floor fits both).
     `least`: the absolute floor's least value (a phase field's residuals in SI are far
-    below the default 1e-12: `phasefield.floor`)."""
+    below the default 1e-12: `phasefield.floor`). `vector`: the displacements, scaled by
+    one factor under automatic scaling: scaled apart, the heated stack pressed on a
+    frictional contact diverged on GitHub's Linux mesh (DIVERGED_BREAKDOWN, 50 iterations)
+    and converged in 10 grouped."""
     settings = settings or {}
     if linear and {"nl_rel_tol", "nl_max_its"} & set(settings):
         raise InputError("MOOSE solves poroelasticity linearly, one solve per step: a "
@@ -604,10 +610,11 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
         # step to a sliver (a follower-loaded cantilever: 0.1 % a step for 50 iterations;
         # five iterations to 1e-9 without it)
         ex.set(line_search="none")
-    if "automatic_scaling" in settings:
-        ex.set(automatic_scaling=settings["automatic_scaling"])
-    elif balanced:
-        ex.set(automatic_scaling=True)
+    scaled = settings.get("automatic_scaling", balanced)
+    if "automatic_scaling" in settings or balanced:
+        ex.set(automatic_scaling=scaled)
+    if scaled and vector:
+        ex.set(scaling_group_variables=f"'{vector}'")
 
 
 def _settings(study, step, touching) -> dict:
