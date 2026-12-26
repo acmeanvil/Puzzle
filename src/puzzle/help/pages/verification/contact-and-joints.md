@@ -4,7 +4,7 @@ section: verification
 order: 60
 keys: verification:contact-and-joints
 summary: Contacts, compression-only supports, weak springs, bolt pretension, beam and modelled bolts, Belleville springs, threads and welds against closed forms, statics and the VDI 2230, AISC and ADM worked examples.
-adrs: 0027, 0037, 0039, 0050, 0056, 0076, 0077, 0078, 0080, 0111
+adrs: 0027, 0037, 0039, 0050, 0056, 0076, 0077, 0078, 0080, 0111, 0117
 ---
 
 Joints are where a model is most likely to give a confident wrong answer, so each kind
@@ -295,6 +295,39 @@ modelled cases are tied; Code_Aster refuses the modal step after a pretension (e
 its steps is its own analysis). Rigid spiders and the solid formulation are refused
 under temperature: with rigid ends a joint of one material gained 13.6 % of its preload
 heated 100 K, and a solid fastener lost 7.4 %.
+
+### Cryogenic cool-down
+
+The same sleeve and a 304 stainless bolt, cooled from 293.15 K to 77 K and 4 K after
+the preload, with the structural physics' temperature-dependent expansion on and each
+material's NIST strain table (ADR 0117): the closed form is the same with
+$\delta = (\varepsilon_c(T) - \varepsilon_b(T)) L$, each $\varepsilon$ the table's strain
+from 293.15 K (77 K and 4 K are table points, where both solvers are exact).
+`tests/integration/test_cryogenic_bolts.py`, measured 2026-12-25 natively on Windows:
+
+| Case | Solver | Bolt | Closed form | Measured |
+| --- | --- | --- | --- | --- |
+| 20 kN on 6061-T6, 77 K | CalculiX | beam | 9991.81 N | 9991.64 N |
+| 4 K | CalculiX | beam | 9387.67 N | 9387.49 N |
+| 77 K | Code_Aster | beam | 10080.4 N | 10083.1 N |
+| 4 K | Code_Aster | beam | 9481.63 N | 9484.50 N |
+| 20 kN on Ti-6Al-4V, 77 K | CalculiX | beam | 32817.3 N | 32817.5 N |
+| 4 K | CalculiX | beam | 33781.7 N | 33781.9 N |
+| 77 K | Code_Aster | beam | 32736.2 N | 32737.5 N |
+| 4 K | Code_Aster | beam | 33694.5 N | 33695.9 N |
+| mean-coefficient tables in place of strain tables | both | beam | the strain tables' forces | equal to every digit printed |
+| 10 kN on Ti-6Al-4V, 77 K | CalculiX | modelled | 20793.7 N | 20792.9 N |
+| 4 K | CalculiX | modelled | 21605.8 N | 21598.3 N |
+| heads tied, 77 K | CalculiX against Code_Aster | modelled | equal | 20678.45 and 20678.31 N |
+| 4 K | CalculiX against Code_Aster | modelled | equal | 21481.89 and 21481.73 N |
+| one material (304 sleeve), 4 K | CalculiX, Code_Aster | modelled | unchanged | 10000.44 → 10000.46, 10000.53 → 10000.55 N |
+
+Tolerances: beam bolts 5e-4 of the change (Code_Aster's sleeve is held by weak springs
+of 1e-4 of E/L, where its preload step was singular at 1e-6 natively on Windows, and
+they cost it about 2e-4), modelled 1e-3, the two solvers 5e-5 apart, one material 1e-5.
+With one room coefficient each, the aluminium joint would have read 7478 N at 77 K and
+3249 N at 4 K, the titanium one 40469 N and 47382 N. Elmer and FEniCSx refuse the
+tables.
 
 ## Weak springs
 

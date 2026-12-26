@@ -193,7 +193,7 @@ name = "Stainless steel 304"
 type = "Metal"
 group = "Stainless Steel"
 description = "Austenitic stainless steel (S30400), annealed"
-sources = ["ASTM A240/A240M type 304: Fy 30 ksi (205 MPa), Fu 75 ksi (515 MPa) minimum", "AISC 370-21 Section A3.1: E = 28,000 ksi (193 000 MPa) for austenitic stainless steel"]
+sources = ["ASTM A240/A240M type 304: Fy 30 ksi (205 MPa), Fu 75 ksi (515 MPa) minimum", "AISC 370-21 Section A3.1: E = 28,000 ksi (193 000 MPa) for austenitic stainless steel", "NIST Cryogenic Technologies Group, Material Properties (trc.nist.gov/cryogenics/materials), 304 Stainless (UNS S30400): linear expansion fit (L - L293)/L293 x 1e5 = a + bT + cT^2 + dT^3 + eT^4, 4-300 K, a = -2.9554E2, b = -3.9811E-1, c = 9.2683E-3, d = -2.0261E-5, e = 1.7127E-8, -300.04 below 23 K, within 5 % of the data; its data from NBS Monograph 29, Thermal Expansion of Technical Solids at Low Temperatures, and LNG Materials and Fluids (ed. D. Mann, NBS Cryogenics Division, 1977). The table is the fit's values"]
 composition = { basis = "weight", fractions = { Fe = 70.2475, Cr = 19, Ni = 9.25, Mn = 1, Si = 0.375, N = 0.05, C = 0.04, P = 0.0225, S = 0.015 }, source = "ASTM A240/A240M S30400; nominal: each specified range's midpoint, half of each specified maximum, Fe the balance" }
 density = { value = 8000, unit = "kg/m^3" }
 youngs_modulus = { value = 193, unit = "GPa" }
@@ -205,6 +205,16 @@ specific_heat = { value = 500, unit = "J/(kg*K)" }
 thermal_expansion = { value = 17.3e-6, unit = "1/K" }
 electrical_conductivity = { value = 1.39e6, unit = "S/m" }
 relative_permeability = { value = 1.0 }
+
+# ADR 0117: cryogenic contraction, the NIST fit sampled (its own zero is 293 K).
+[stainless_steel_304.tables.thermal_strain]
+unit = "dimensionless"
+source = 2
+points = [[4, -0.0030004], [10, -0.0030004], [20, -0.0030004], [30, -0.0029968],
+          [40, -0.0029789], [50, -0.002947], [60, -0.0029022], [77, -0.0027989],
+          [100, -0.0026122], [125, -0.0023588], [150, -0.0020643], [175, -0.0017389],
+          [200, -0.0013911], [225, -0.001028], [250, -0.00065475], [273.15, -0.00030344],
+          [293.15, 3.0538e-06], [300, 0.00010856]]
 
 [duplex_2205]
 name = "Duplex stainless steel 2205"
@@ -243,7 +253,7 @@ name = "Aluminium 6061-T6"
 type = "Metal"
 group = "Aluminum"
 description = "Precipitation-hardened aluminium alloy"
-sources = ["Aluminum Design Manual 2015, Table A.3.4, 6061-T6 extrusions: Ftu 38 ksi (262 MPa), Fty 35 ksi (241 MPa), Fcy 35 ksi (241 MPa)"]
+sources = ["Aluminum Design Manual 2015, Table A.3.4, 6061-T6 extrusions: Ftu 38 ksi (262 MPa), Fty 35 ksi (241 MPa), Fcy 35 ksi (241 MPa)", "NIST Cryogenic Technologies Group, Material Properties (trc.nist.gov/cryogenics/materials), 6061-T6 Aluminum (UNS A96061): linear expansion fit (L - L293)/L293 x 1e5 = a + bT + cT^2 + dT^3 + eT^4, 4-300 K, a = -4.1277E2, b = -3.0389E-1, c = 8.7696E-3, d = -9.9821E-6, e = 0, -415.45 below 18 K, within 4 % of the data (the database names no source for these data). The table is the fit's values"]
 composition = { basis = "weight", fractions = { Al = 97.305, Mg = 1, Si = 0.6, Fe = 0.35, Cu = 0.275, Cr = 0.195, Zn = 0.125, Mn = 0.075, Ti = 0.075 }, source = "ASTM B209 alloy 6061 (others each 0.05, total 0.15 max, left out); nominal: each specified range's midpoint, half of each specified maximum, Al the balance" }
 density = { value = 2700, unit = "kg/m^3" }
 youngs_modulus = { value = 68.9, unit = "GPa" }
@@ -258,11 +268,22 @@ thermal_expansion = { value = 23.6e-6, unit = "1/K" }
 electrical_conductivity = { value = 2.5e7, unit = "S/m" }
 relative_permeability = { value = 1.0 }
 
+# ADR 0117: cryogenic contraction, the NIST fit sampled (its own zero is 293 K).
+[aluminium_6061_t6.tables.thermal_strain]
+unit = "dimensionless"
+source = 1
+points = [[4, -0.0041545], [10, -0.0041545], [20, -0.0041542], [30, -0.0041426],
+          [40, -0.0041153], [50, -0.0040729], [60, -0.0040159], [77, -0.0038873],
+          [100, -0.0036545], [125, -0.0033323], [150, -0.0029473], [175, -0.0025088],
+          [200, -0.0020262], [225, -0.0015089], [250, -0.00096613], [273.15, -0.00044905],
+          [293.15, 3.0394e-06], [300, 0.0001581]]
+
 [titanium_ti6al4v]
 name = "Titanium Ti-6Al-4V"
 type = "Metal"
 group = "Titanium"
 description = "Alpha-beta titanium alloy, annealed"
+sources = ["For the thermal_strain table only (the room-temperature values have no source recorded): NIST Cryogenic Technologies Group, Material Properties (trc.nist.gov/cryogenics/materials), Ti-6Al-4V (UNS R56400): linear expansion fit (L - L293)/L293 x 1e5 = a + bT + cT^2 + dT^3 + eT^4, 4-300 K, a = -1.711E2, b = -2.140E-1, c = 4.807E-3, d = -7.111E-6, e = 0, -173.61 below 24 K, within 1.5 % of the data; its data from Touloukian, Kirby, Taylor and Desai, Thermal Expansion: Metallic Elements and Alloys, TPRC Data Series vol. 12, as the database cites it. The table is the fit's values"]
 composition = { basis = "weight", fractions = { Ti = 89.5025, Al = 6.125, V = 4, Fe = 0.2, O = 0.1, C = 0.04, N = 0.025, H = 0.0075 }, source = "ASTM B265 Grade 5; nominal: each specified range's midpoint, half of each specified maximum, Ti the balance" }
 density = { value = 4430, unit = "kg/m^3" }
 youngs_modulus = { value = 113.8, unit = "GPa" }
@@ -272,6 +293,16 @@ specific_heat = { value = 526, unit = "J/(kg*K)" }
 thermal_expansion = { value = 8.6e-6, unit = "1/K" }
 electrical_conductivity = { value = 5.8e5, unit = "S/m" }
 relative_permeability = { value = 1.0 }
+
+# ADR 0117: cryogenic contraction, the NIST fit sampled (its own zero is 293 K).
+[titanium_ti6al4v.tables.thermal_strain]
+unit = "dimensionless"
+source = 0
+points = [[4, -0.0017361], [10, -0.0017361], [20, -0.0017361], [30, -0.0017339],
+          [40, -0.0017242], [50, -0.0017067], [60, -0.0016817], [77, -0.0016232],
+          [100, -0.0015154], [125, -0.0013663], [150, -0.0011904], [175, -0.00099446],
+          [200, -0.00078508], [225, -0.00056894], [250, -0.00035272], [273.15, -0.00015821],
+          [293.15, 1.2147e-06], [300, 5.333e-05]]
 
 [copper]
 name = "Copper"

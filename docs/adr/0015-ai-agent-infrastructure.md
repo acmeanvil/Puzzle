@@ -151,3 +151,9 @@ section 9. Since this record, the command layer's gates (every solve an agent st
 a run command checked against the level and the budget, ADR 0090 package 3), tool
 groups (package 12) and the providers (ADR 0084) are the current decisions; read ADR
 0090's Progress for them.
+
+## Amended (2026-12-25, ADR 0091 item 2)
+
+A feature's value names are checked at the command. Adapters read a feature's values by name, so a name they don't read was dropped without a word: gravity given `z` for `gz` ran with no gravity. Now a `create` or `edit` that leaves a component with a feature value its type doesn't take is refused with the code `unknown_value`, naming the names it does take ("unknown value 'z' for gravity; its values are gx, gy, gz"), and nothing is written. It sits in the command layer, so the GUI, MCP, the CLI, scripts and agents all meet it.
+
+The names are `catalog.value_names(type, physics)`: the type's catalog defaults in every physics that lists it, plus `catalog.OPTIONAL_VALUES`, the optional names adapters read when given (a remote load's point px, py, pz; a turbulent inlet's intensity and hydraulic_diameter; a conducting wall's mu_r). A custom PDE's dirichlet and neumann are named by its unknowns, or x, y, z for a vector one. A type the catalog doesn't list is not checked here. A name an object already held for that feature type stays allowed, so a project saved before this edits as before; loading never refuses. A new optional value an adapter reads goes into `OPTIONAL_VALUES` with it. `tests/test_feature_values.py` checks the refusal, every catalog feature with its optional names, and the examples and benchmarks.

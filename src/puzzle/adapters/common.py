@@ -584,15 +584,57 @@ def bolt_end_temperatures(field, a, b, reference: float) -> tuple[float, float]:
     return ta, tb
 
 
-def bolt_growth(material, length: float, ta: float, tb: float, reference: float) -> float:
-    """A fastener's free thermal growth (m): alpha times the integral of T - T_ref along
-    it, with T linear from `ta` to `tb`: alpha L ((ta + tb) / 2 - T_ref). Alpha is the
-    material's (mean) coefficient, the one both adapters write for its solids."""
-    if "thermal_expansion" not in material.properties:
+def bolt_growth(material, length: float, ta: float, tb: float, reference: float,
+                tables: bool = False) -> float:  # fmt: skip
+    """A fastener's free thermal growth (m): its strain from `reference` averaged along
+    it, with T linear from `ta` to `tb`, times L: alpha L ((ta + tb) / 2 - T_ref) for a
+    single (mean) coefficient; with `tables` (the structural physics'
+    temperature-dependent expansion, ADR 0117) the secant form both adapters write for
+    its solids, averaged exactly (`materials.expansion.mean_strain`)."""
+    from puzzle.materials import expansion
+
+    form = expansion.secant(material) if tables else None
+    if form is None and "thermal_expansion" not in material.properties:
         raise InputError(f"a temperature load needs thermal_expansion on the bolt's material "
                          f"'{material.name}'")  # fmt: skip
-    alpha = material.properties["thermal_expansion"].to_si()
-    return alpha * length * ((ta + tb) / 2 - reference)
+    return length * expansion.mean_strain(material, ta, tb, reference, tables=tables)
+
+
+def refuse_expansion_tables(material, component, solver: str) -> None:
+    """ADR 0117: an expansion table (integrated strain or mean coefficients) with the
+    structural physics' temperature-dependent expansion on is written by CalculiX and
+    Code_Aster; an adapter that writes a single coefficient refuses it, never drops it."""
+    from puzzle.materials import expansion
+
+    if expansion.used(material, component) is not None:
+        raise InputError(
+            f"{solver} writes a single expansion coefficient, and material "
+            f"'{material.name}' gives an expansion table with temperature-dependent "
+            "expansion on: run it on CalculiX or Code_Aster, or turn the setting off to use "
+            "its single value", code="unsupported",
+            details={"material": material.name})  # fmt: skip
+
+
+def check_expansion_scope(material, component, solver: str) -> None:
+    """ADR 0117 step 1 benchmarked expansion tables on elastic solids and beam bolts
+    only: a table in use beside plasticity or on shells is refused until measured."""
+    from puzzle.materials import expansion
+
+    if expansion.used(material, component) is None:
+        return
+    models = getattr(material, "models", None)
+    beside = []
+    if models is not None and models.plasticity is not None:
+        beside.append("plasticity")
+    if component.shell_sections:
+        beside.append("shells")
+    if beside:
+        raise InputError(
+            f"{solver}: material '{material.name}' gives an expansion table, which is "
+            f"benchmarked on elastic solids and beam bolts only, not with "
+            f"{' or '.join(beside)}: turn temperature-dependent expansion off to use its "
+            "single value", code="unsupported",
+            details={"material": material.name, "with": beside})  # fmt: skip
 
 
 def check_labels(labels: dict[str, str], solver: str) -> None:

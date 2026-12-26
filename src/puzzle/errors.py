@@ -49,8 +49,13 @@ CODES = {
     "contact_only_hold": "a body is held only through sliding contact: weak springs hold it "
     "until the contact closes (ADR 0080)",
     "free_body": "a body is neither held nor joined to a held body",
+    "material_group": "a project material is filed under no group: the checks that follow a "
+    "material's kind (fatigue's steel estimate, weld and member codes) tell it by its name "
+    "(ADR 0020, ADR 0091 item 3)",
     "weak_springs": "weak springs were added to a body held only by sliding contact (ADR 0080)",
     "large_strain": "large-deflection strains past 5 % on an elastic material (ADR 0082)",
+    "expansion_table_unused": "a material's expansion table is left unused under a temperature "
+    "load: the structural physics' temperature-dependent expansion is off (ADR 0117)",
     "explicit_cost": "a long explicit run, or one element setting its time step (ADR 0085)",
     "nuclear_data_gap": "the nuclear data a study reads lacks a reaction it needs: TENDL-2025's "
     "Li-6 breeds no tritium (ADR 0112 step 4)",
@@ -79,6 +84,8 @@ CODES = {
     "ambiguous": "the name matches several objects; use the id",
     "invalid": "the value does not fit the schema",
     "inconsistent": "the project fails a consistency check",
+    "unknown_value": "a feature was given a value name its type doesn't take; the error "
+    "lists the names it does (ADR 0091 item 2)",
     "not_allowed": "the actor's autonomy level does not permit this",
     "budget_exceeded": "the agent's compute budget is spent",
     "confirmation_required": "the change needs a further confirmation",
@@ -119,6 +126,10 @@ CODES = {
     "store_upgrading": "the results store is being updated to the current format",
     "export_failed": "a file could not be written",
 }
+
+# Problems `Project.problems()` names that are warnings: runs go ahead and the tree
+# doesn't mark the object as missing input (ADR 0091 item 3).
+WARNINGS = frozenset({"material_group"})
 
 
 class PuzzleError(Exception):

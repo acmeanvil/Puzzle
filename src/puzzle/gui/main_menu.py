@@ -434,6 +434,9 @@ def _materials(window, menu: QMenu) -> None:
     _add(menu, "Assign material…", _with_component(
         window, lambda c: menus.assign_material(window, c)),
         "Give a component's bodies a material")  # fmt: skip
+    _add(menu, "Set group…", lambda: menus.set_material_group(window),
+         "File the selected project material under a group: the checks that follow a "
+         "material's kind read it (ADR 0091 item 3)")  # fmt: skip
     menu.addSeparator()
     from puzzle.gui import material_files
 

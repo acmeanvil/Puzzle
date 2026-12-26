@@ -157,4 +157,8 @@ def _read(path: Path) -> dict[str, dict]:
             f"{path.name} was written by a newer Puzzle (format {data['version']})",
             code="invalid",
         )
-    return data["materials"]
+    from puzzle.materials.groups import filled
+
+    # ADR 0091 item 3: every material has a group; one the file gives none is filed by
+    # its name where the name says its kind (the rest keep none, and say so in a project)
+    return {k: filled(e) if isinstance(e, dict) else e for k, e in data["materials"].items()}

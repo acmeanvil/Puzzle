@@ -45,6 +45,7 @@ from puzzle.adapters.common import (
     bolt_end_temperatures,
     bolt_growth,
     check_contacts,
+    check_expansion_scope,
     check_pretension_steps,
     computed_modes,
     consistent_faces,
@@ -71,6 +72,7 @@ from puzzle.adapters.common import (
     traction_forces,
 )
 from puzzle.adapters.settings import STEPPING
+from puzzle.materials import expansion as expansion_tables
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Component, Feature, Material, Project, SolveStep, Study
 
@@ -254,7 +256,8 @@ def write_inp(project: Project, study: Study, mesh: Mesh, inputs=()) -> str:
     temperatures = {i.step: i.field for i in inputs if i.field.name == "temperature"}
     thermal_load = temperatures.get(None, next(iter(temperatures.values()), None))
     HEAT_HELPERS.set({"reference": reference_temperature(comp), "twins": {}, "solid": [],
-                 "growth": []} if temperatures else None)  # fmt: skip
+                      "growth": [], "tables": expansion_tables.tables_on(comp)}
+                     if temperatures else None)  # fmt: skip
     if thermal_load is not None:
         from puzzle.adapters.common import check_thermal_helpers
 
@@ -979,9 +982,19 @@ def _material_cards(m: Material, comp: Component, expansion: bool = False) -> li
         cards += card("*SPECIFIC HEAT", "specific_heat")
         if "*DENSITY" not in cards:
             cards += card("*DENSITY", "density")
-    if expansion and "thermal_expansion" not in p:
-        raise InputError(f"a temperature load needs thermal_expansion on material '{m.name}'")
-    if ("thermal_expansion" in comp.couplings or expansion) and "thermal_expansion" in p:
+    form = expansion_tables.used(m, comp)
+    check_expansion_scope(m, comp, "CalculiX")  # ADR 0117: what was measured
+    if expansion and "thermal_expansion" not in p and form is None:
+        raise InputError(f"a temperature load needs thermal_expansion on material '{m.name}' "
+                         "(or an expansion table, with the structural physics' "
+                         "temperature-dependent expansion on)")  # fmt: skip
+    if ("thermal_expansion" in comp.couplings or expansion) and form is not None:
+        # ADR 0117: secant coefficients from ZERO, "alpha, T" a line; CalculiX takes the
+        # strain as alpha(T)(T - ZERO) - alpha(T0)(T0 - ZERO), T0 the initial temperature
+        # (the reference): exact at each table temperature
+        zero, pairs = form
+        cards += [f"*EXPANSION, ZERO={zero:.10g}", *(f"{a:.10g}, {t:.10g}" for t, a in pairs)]
+    elif ("thermal_expansion" in comp.couplings or expansion) and "thermal_expansion" in p:
         table = m.tables.get("thermal_expansion")
         ref = table.reference_temperature if table and table.reference_temperature else ROOM_K
         cards += [f"*EXPANSION, ZERO={ref:.10g}", f"{p['thermal_expansion']:.10g}"]
@@ -1385,7 +1398,8 @@ def _growth_rows(field, heat: dict | None, moving: bool) -> list[str]:
         grow = 0.0
         if field is not None and moving:
             ta, tb = bolt_end_temperatures(field, a, b, heat["reference"])
-            grow = bolt_growth(material, length, ta, tb, heat["reference"])
+            grow = bolt_growth(material, length, ta, tb, heat["reference"],
+                               tables=heat.get("tables", False))  # fmt: skip
         rows.append(f"{node}, 1, 1, {grow:.10g}")
     return rows
 

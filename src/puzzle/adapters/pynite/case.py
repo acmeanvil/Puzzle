@@ -416,9 +416,11 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
     if dam:  # AISC 360 C2.3: 0.8 of the stiffness (τ_b = 1, so C2.3(c)'s load); 370: 0.70
         from uuid import UUID
 
+        from puzzle.materials.groups import group_of
+
         for key, (e, g, nu, rho) in list(materials.items()):
             m = project.objects.get(UUID(key.removesuffix(RIGID_MATERIAL)))
-            steel = (getattr(m, "info", None) or {}).get("group") == "Stainless Steel"
+            steel = group_of(m) == "Stainless Steel" if m is not None else False
             if steel:
                 stainless[key] = STAINLESS_NOTIONAL
             tau = 0.70 if steel else 0.8

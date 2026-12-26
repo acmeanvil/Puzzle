@@ -64,6 +64,7 @@ from puzzle.adapters.common import (
     time_settings,
     traction_forces,
 )
+from puzzle.materials.expansion import used as _expansion_used
 from puzzle.mesh.med import safe_names, write_med
 from puzzle.mesh.mesh import CellBlock, Group, Mesh
 from puzzle.model.schema import Component, Feature, Material, Project, Study
@@ -835,10 +836,9 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
         if i in graded:  # ADR 0044 stage 3: one material per bin of the graded property
             damping = None if thermal else rayleigh(study)
             for k, (group, mk) in enumerate(graded[i], start=1):
-                out.append(
-                    f"mat{i}_{k} = DEFI_MATERIAU("
-                    f"{_material(mk, thermal, thermal_load is not None, damping)})"
-                )
+                form = expansion_form(mk, comp)
+                keywords = _material(mk, thermal, thermal_load is not None, damping, form=form)
+                out.append(f"mat{i}_{k} = DEFI_MATERIAU({keywords})")
                 assignments.append(f"_F(GROUP_MA='{group}', MATER=mat{i}_{k})")
             continue
         if nonlinear:
@@ -852,7 +852,8 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
             damping = None if thermal else rayleigh(study)
             order = _axes_order(project, a)
             out.append(
-                f"mat{i} = DEFI_MATERIAU({_material(m, thermal, expansion, damping, order)}"
+                f"mat{i} = DEFI_MATERIAU("
+                f"{_material(m, thermal, expansion, damping, order, form=expansion_form(m, comp))}"
                 f"{traction})"
             )
         assignments.append(f"_F(GROUP_MA='{names[a.selection]}', MATER=mat{i})")
@@ -865,7 +866,10 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
                 assignments.append(f"_F(GROUP_MA='{names[g]}', MATER=mat{i})")
     for i, c in enumerate(fasteners, start=1):  # each bolt in its own material
         m = project.get(c.material, Material)  # expanding under a temperature load
-        out.append(f"matf{i} = DEFI_MATERIAU({_material(m, False, thermal_load is not None)})")
+        out.append(
+            f"matf{i} = DEFI_MATERIAU("
+            f"{_material(m, False, thermal_load is not None, form=expansion_form(m, comp))})"
+        )
         assignments.append(f"_F(GROUP_MA='F{i}', MATER=matf{i})")
     # A compression-only support: DIS_CHOC on each node's discrete, its stiffness kn × area.
     for i, (_node, kn, _kt, _n) in enumerate(gaps, start=1):
@@ -2456,9 +2460,28 @@ def _ortho_constants(o, order=CARTESIAN) -> dict[str, float]:
             "G_TN": g[frozenset((T, N))]}  # fmt: skip
 
 
+def expansion_form(m, comp):
+    """The material's expansion table in secant form where used (ADR 0117), refused
+    beside what wasn't measured (`common.check_expansion_scope`)."""
+    from puzzle.adapters.common import check_expansion_scope
+
+    check_expansion_scope(m, comp, "Code_Aster")
+    return _expansion_used(m, comp)
+
+
 def _material(
-    m: Material, thermal: bool, expansion: bool = False, damping=None, order=CARTESIAN
+    m: Material,
+    thermal: bool,
+    expansion: bool = False,
+    damping=None,
+    order=CARTESIAN,
+    form=None,
 ) -> str:
+    """DEFI_MATERIAU's keywords. `form`: an expansion table in secant form (ADR 0117,
+    `materials.expansion.used`), written as ELAS_FO: ALPHA a function of the temperature
+    with TEMP_DEF_ALPHA its zero, which AFFE_MATERIAU turns to VALE_REF, so the strain
+    is alpha(T)(T - Z) - alpha(T_ref)(T_ref - Z), as CalculiX's (the other constants as
+    DEFI_CONSTANTE: ELAS_FO takes functions only)."""
     p = {k: q.to_si() for k, q in m.properties.items()}
 
     def need(*keys: str) -> list[float]:
@@ -2510,6 +2533,24 @@ def _material(
         return (f"ELAS_HYPER=_F(C10={h.c10:.12g}, C01={c01:.12g}{c20}, K={2 / h.d1:.12g}"
                 f"{rho})")  # fmt: skip
     o = m.models.orthotropic_elasticity
+    if expansion and form is not None:
+        if o is not None:
+            raise InputError(f"material '{m.name}': an expansion table is written for "
+                             "isotropic elasticity only here", code="unsupported")  # fmt: skip
+        e, nu = need("youngs_modulus", "poissons_ratio")
+
+        def const(v: float) -> str:
+            return f"DEFI_CONSTANTE(VALE={v:.12g})"
+
+        zero, pairs = form
+        values = ", ".join(f"{t:.12g}, {a:.12g}" for t, a in pairs)
+        rho_fo = f", RHO={const(p['density'])}" if "density" in p else ""
+        amor_fo = (f", AMOR_ALPHA={const(damping[1])}, AMOR_BETA={const(damping[0])}"
+                   if damping else "")  # fmt: skip
+        return (f"ELAS_FO=_F(E={const(e)}, NU={const(nu)}{rho_fo}{amor_fo}, "
+                f"ALPHA=DEFI_FONCTION(NOM_PARA='TEMP', VALE=({values}), INTERPOL='LIN', "
+                f"PROL_GAUCHE='CONSTANT', PROL_DROITE='CONSTANT'), "
+                f"TEMP_DEF_ALPHA={zero:.12g})")  # fmt: skip
     if o is not None:  # in the material axes (ADR 0049), L T N taken as `order` of 1 2 3
         a = need("thermal_expansion")[0] if expansion else None
         alpha = f", ALPHA_L={a:.12g}, ALPHA_T={a:.12g}, ALPHA_N={a:.12g}" if expansion else ""

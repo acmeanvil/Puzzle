@@ -17,6 +17,7 @@ LINK = re.compile(r"\]\((help:[^)\s]+)\)")
 # ADRs whose finished features a help page explains (its front matter's `adrs`), the
 # twin of test_agent_skills.WITH_SKILLS (ADR 0083 decision 3).
 WITH_HELP = {
+    "0117",  # bolts under temperature: the bolts guide's cryogenic cool-downs section
     "0115",  # coding-agent CLIs as engines: the agent guide's Claude Code section
     "0111",  # MOOSE and Palace: the analyses guide
     "0112",  # radiation transport: the radiation-transport guide (nuclear data; OpenMC studies)

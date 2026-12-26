@@ -91,6 +91,7 @@ def build(
         Material(
             name="LE1 material",
             description="NAFEMS LE1: E = 210 GPa, nu = 0.3",
+            info={"type": "Metal", "group": "Carbon Steel"},  # 210 GPa: a steel
             properties={
                 "youngs_modulus": Quantity(value=210, unit="GPa"),
                 "poissons_ratio": Quantity(value=0.3),

@@ -138,6 +138,11 @@ class Capabilities:
     6): a beam bolt's free thermal growth from its ends' temperatures, twins at their
     node's temperature; rigid spiders, solid fasteners, tapped thread ends, threaded
     contacts and line welds stay refused (`common.check_thermal_helpers`)."""
+    expansion_tables: bool = False
+    """Whether expansion tables are written (ADR 0117: integrated strain or mean
+    coefficients against temperature, with the structural physics'
+    `temperature_dependent_expansion` on); elsewhere refused
+    (`common.refuse_expansion_tables`)."""
     exchanges: frozenset[str] = frozenset()
     """Fields it passes between the studies of a coupled study (ADR 0111, MultiApps:
     `schema.EXCHANGED`), each way, solving the two together; none: a study of it can't be

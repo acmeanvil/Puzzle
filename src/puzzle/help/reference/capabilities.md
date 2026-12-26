@@ -37,6 +37,7 @@ An adapter claims a capability only once a benchmark for it passes; a study that
 | shared settings steps | linear_solver: stationary, transient |
 | weak springs | yes |
 | thermal bolts | yes |
+| expansion tables | yes |
 | contact conductance | constant, pressure |
 | shells | yes |
 | feature steps | yes |
@@ -92,6 +93,7 @@ Solve steps per job: 1.
 | shared settings steps | linear_solver: buckling, stationary, transient |
 | weak springs | yes |
 | thermal bolts | yes |
+| expansion tables | yes |
 | shells | yes |
 | axes features | acceleration:cartesian, displacement:cartesian, displacement:cartesian:partial, displacement:cylindrical, force:cartesian, gravity:cartesian, rotation:cartesian, rotation:cylindrical |
 | field features | body_force:fx, body_force:fy, body_force:fz, body_temperature:T, convection:T_inf, convection:h, displacement:x, displacement:y, displacement:z, heat_flux:q, heat_generation:q, initial_stress:sxx, initial_stress:sxy, initial_stress:syy, initial_stress:syz, initial_stress:szx, initial_stress:szz, material:thermal_conductivity, material:youngs_modulus, pressure:p, shell:thickness, traction:tx, traction:ty, traction:tz |

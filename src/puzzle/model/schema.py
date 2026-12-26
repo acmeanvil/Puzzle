@@ -3786,8 +3786,11 @@ class Project:
         return f"{wanted} {n}"
 
     def validate(self) -> list[str]:
-        """Return human-readable problems; an empty list means the project is consistent."""
-        return [p.message for p in self.problems()]
+        """Return human-readable problems; an empty list means the project is consistent
+        (warnings, `errors.WARNINGS`, left out: they don't make it inconsistent)."""
+        from puzzle.errors import WARNINGS
+
+        return [p.message for p in self.problems() if p.code not in WARNINGS]
 
     def _suppressed(self, study: Study) -> list:
         """A study whose component has every part suppressed has nothing to solve."""
@@ -3886,9 +3889,11 @@ class Project:
     def _incomplete_materials(self, study, comp) -> list[Problem]:
         """Materials lacking a property the study needs (ADR 0020), said before a run."""
         from puzzle.errors import Problem
+        from puzzle.materials.expansion import tables_on
         from puzzle.materials.registry import applies, label, missing, needs
 
         wanted = needs(comp, study, self.transfers_into(study.id))
+        tables = tables_on(comp)
         out = []
         for assignment in comp.materials:
             material = self.objects.get(assignment.material)
@@ -3896,7 +3901,9 @@ class Project:
                 continue
             for physics, keys in wanted.items():
                 # ADR 0111: under fluid–structure interaction each physics its own bodies
-                lacking = missing(material, keys) if applies(physics, material, comp) else []
+                lacking = (
+                    missing(material, keys, tables) if applies(physics, material, comp) else []
+                )
                 if lacking:
                     words = ", ".join(label(k).lower() for k in lacking)
                     out.append(
@@ -4061,6 +4068,9 @@ class Project:
                     for p in sorted(unpinned)
                 ]
         out += self._coupled_problems()
+        from puzzle.materials.groups import problems as group_problems
+
+        out += group_problems(self)  # warnings (errors.WARNINGS): runs go ahead
         from puzzle.operators import problems as operator_problems
 
         out += operator_problems(self)

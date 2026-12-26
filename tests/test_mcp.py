@@ -49,7 +49,9 @@ def test_agent_reads_the_model(root):
     assert obj["kind"] == "component"
     assert "edit" in json.dumps(_call(server, "schema", which="commands"))
     assert _call(server, "problems") == []
-    assert {"key": "copper", "name": "Copper"} in _call(server, "materials_library", text="cop")
+    assert {"key": "copper", "name": "Copper", "group": "Copper"} in _call(
+        server, "materials_library", text="cop"
+    )
     assert "solid_mechanics" in _call(server, "capabilities", solver="calculix")["physics"]
     caps = _call(server, "capabilities", solver="calculix")
     for key in ("axes_features", "amplitude_features", "time_schemes", "material_models"):

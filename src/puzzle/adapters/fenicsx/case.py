@@ -35,6 +35,7 @@ from puzzle.adapters.common import (
     match_points,
     plane_thickness,
     rayleigh,
+    refuse_expansion_tables,
     refuse_line_bodies,
     remote_load,
     remote_values,
@@ -360,6 +361,8 @@ def write_case(project: Project, study: Study, mesh: Mesh, workdir: Path, inputs
         # body temperature on some bodies) is at the reference, so it does not expand,
         # as on CalculiX and Code_Aster. study.py had filled those from the nearest
         # given ones and heated the rest of the model with them (ADR 0090 package 7).
+        for a in comp.materials:  # ADR 0117: a single coefficient only
+            refuse_expansion_tables(project.get(a.material, Material), comp, "FEniCSx")
         reference = _reference_temperature(comp)
         given = dict(zip(thermal_load.ids.tolist(), thermal_load.values[:, 0].tolist(),
                          strict=True))  # fmt: skip

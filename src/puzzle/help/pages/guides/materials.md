@@ -4,7 +4,7 @@ section: guide
 order: 30
 keys: kind:material, section:materials
 summary: Add a material from the library or make your own, give it to bodies, and check it holds what each study and solver needs.
-adrs: 0020
+adrs: 0020, 0091
 ---
 
 Every body a study solves needs a material, and the material needs the properties that
@@ -53,6 +53,25 @@ to keep an edited copy for other projects.
 
 To share a library, Materials → Export material library… writes one file; Materials →
 Import material library… reads one into yours.
+
+<!-- key: form:material_group -->
+## Every material has a group
+
+A material is filed under a group (Carbon Steel, Stainless Steel, Aluminum, Gas,
+Fastener…) and a type (Metal, Fluid…). The checks that follow a material's kind read
+the group: the fatigue tool's steel estimate (Shigley's S'e = 0.5 Sut is for steels),
+a weld's code by its base metals (AISC 360, AISC 370 or the ADM) and a member's design
+code.
+
+- The builder's **Group** is a dropdown of the groups the library knows; type a new one
+  if none fits. Save to my materials and Add to project ask for one.
+- Importing a library fills a missing group from the material's name where the name
+  says its kind ("Aluminium 5083", "AISI 316L", "ASTM A193 B7"). A name that says no
+  kind, such as "Alloy 7075", is left without one.
+- A project material without a group is a warning in the Problems tab
+  (`material_group`). Runs go ahead, and the checks take its kind from its name where
+  it says one. Materials → Set group… (or right-click the material) gives it one: a
+  group from the list, or A new group… typed.
 
 ## How to check what a material still needs
 
@@ -119,6 +138,8 @@ serves a heat study on Elmer or FEniCSx.
 ## Mistakes to avoid
 
 - Forgetting density for a modal study or a gravity load: `incomplete_material`.
+- A material made by hand with no group: the fatigue tool can't take "Alloy 7075" for a
+  steel or an aluminium, and a weld on it is refused. Give it a group.
 - Editing a project material and expecting the library to change, or the reverse.
 - Plasticity on a study run by Elmer or FEniCSx: refused. Use CalculiX, Code_Aster or,
   for static steps, MOOSE.

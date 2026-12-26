@@ -72,6 +72,13 @@ A fastener's proof stress (ISO 898-1, SAE J429, ASTM); preloads and checks use i
 
 Secant (mean) coefficient from the reference temperature
 
+<!-- key: property:thermal_strain -->
+### Thermal strain (integrated)
+
+`thermal_strain`, in dimensionless; may vary with temperature.
+
+(L - L0)/L0 against temperature, a table (ADR 0117: cryogenic data are published so); used with the structural physics' temperature-dependent expansion
+
 ## Thermal
 
 <!-- key: property:thermal_conductivity -->

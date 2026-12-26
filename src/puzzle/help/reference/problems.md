@@ -131,6 +131,11 @@ An explicit run's energy balance off by more than 5 % (ADR 0085).
 
 The folder or file is already there.
 
+<!-- key: problem:expansion_table_unused, error:expansion_table_unused -->
+### expansion_table_unused
+
+A material's expansion table is left unused under a temperature load: the structural physics' temperature-dependent expansion is off (ADR 0117).
+
 <!-- key: problem:explicit_cost, error:explicit_cost -->
 ### explicit_cost
 
@@ -215,6 +220,11 @@ An explicit run's last frame falls short of its end time (ADR 0090 OC-5).
 ### lock_lost
 
 Another client took the project lock while this one held it; nothing was written.
+
+<!-- key: problem:material_group, error:material_group -->
+### material_group
+
+A project material is filed under no group: the checks that follow a material's kind (fatigue's steel estimate, weld and member codes) tell it by its name (ADR 0020, ADR 0091 item 3).
 
 <!-- key: problem:mesh_failed, error:mesh_failed -->
 ### mesh_failed
@@ -390,6 +400,11 @@ A sweep varies a parameter the project doesn't define.
 ### unknown_selection
 
 A component uses a selection its geometry doesn't have.
+
+<!-- key: problem:unknown_value, error:unknown_value -->
+### unknown_value
+
+A feature was given a value name its type doesn't take; the error lists the names it does (ADR 0091 item 2).
 
 <!-- key: problem:unpinned_transfer, error:unpinned_transfer -->
 ### unpinned_transfer
