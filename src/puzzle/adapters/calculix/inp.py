@@ -45,6 +45,7 @@ from puzzle.adapters.common import (
     bolt_end_temperatures,
     bolt_growth,
     check_contacts,
+    check_expansion_scope,
     check_pretension_steps,
     computed_modes,
     consistent_faces,
@@ -982,6 +983,7 @@ def _material_cards(m: Material, comp: Component, expansion: bool = False) -> li
         if "*DENSITY" not in cards:
             cards += card("*DENSITY", "density")
     form = expansion_tables.used(m, comp)
+    check_expansion_scope(m, comp, "CalculiX")  # ADR 0117: what was measured
     if expansion and "thermal_expansion" not in p and form is None:
         raise InputError(f"a temperature load needs thermal_expansion on material '{m.name}' "
                          "(or an expansion table, with the structural physics' "

@@ -170,3 +170,47 @@ def test_code_aster_writes_elas_fo(tmp_path):
     assert "TEMP_DEF_ALPHA=293.15" in comm
     assert "E=DEFI_CONSTANTE(VALE=113800000000)" in comm
     assert "PROL_GAUCHE='CONSTANT', PROL_DROITE='CONSTANT'" in comm
+
+
+def test_a_strain_table_stands_in_only_with_tables_on():
+    """Off, the writers want the single coefficient, so a material with a table alone is
+    an incomplete material before the run, not a writer's late refusal (review)."""
+    from puzzle.materials.registry import missing
+
+    m = _material(thermal_strain=("dimensionless", None, STRAINS))
+    del m.properties["thermal_expansion"]
+    assert missing(m, {"thermal_expansion"}, expansion_tables=False) == ["thermal_expansion"]
+    mean = _material(thermal_expansion=("1/K", 293.15, [(100.0, 9e-6), (293.15, 1e-5)]))
+    assert missing(mean, {"thermal_expansion"}, expansion_tables=False) == []  # its value
+
+
+def test_only_a_cryogenic_table_warns_when_unused():
+    """The structural steel's EN table above room temperature stays quiet."""
+    assert ex.cryogenic(_material(thermal_strain=("dimensionless", None, STRAINS)))
+    assert ex.cryogenic(
+        _material(thermal_expansion=("1/K", 293.15, [(77.0, 8e-6), (293.15, 1e-5)]))
+    )
+    assert not ex.cryogenic(library_material("structural_steel"))
+    assert not ex.cryogenic(_material())
+
+
+@pytest.mark.parametrize("beside", ["plasticity", "shells"])
+def test_a_table_beside_what_was_not_measured_is_refused(beside):
+    from types import SimpleNamespace
+
+    from puzzle.adapters.common import InputError, check_expansion_scope
+    from puzzle.model.schema import HardeningCurve, Physics, Plasticity
+
+    m = _material(thermal_strain=("dimensionless", None, STRAINS))
+    on = [Physics(type="solid_mechanics", settings={ex.SETTING: True})]
+    comp = SimpleNamespace(physics=on, shell_sections=[])
+    check_expansion_scope(m, comp, "CalculiX")  # elastic solids: written
+    if beside == "plasticity":
+        m.models.plasticity = Plasticity(curves=[HardeningCurve(points=[(0.0, 2.5e8)])])
+    else:
+        comp.shell_sections = [object()]
+    with pytest.raises(InputError) as err:
+        check_expansion_scope(m, comp, "CalculiX")
+    assert err.value.code == "unsupported" and beside in str(err.value)
+    comp.physics = [Physics(type="solid_mechanics")]
+    check_expansion_scope(m, comp, "CalculiX")  # off: the single value, as before

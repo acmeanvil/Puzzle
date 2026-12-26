@@ -3889,9 +3889,11 @@ class Project:
     def _incomplete_materials(self, study, comp) -> list[Problem]:
         """Materials lacking a property the study needs (ADR 0020), said before a run."""
         from puzzle.errors import Problem
+        from puzzle.materials.expansion import tables_on
         from puzzle.materials.registry import applies, label, missing, needs
 
         wanted = needs(comp, study, self.transfers_into(study.id))
+        tables = tables_on(comp)
         out = []
         for assignment in comp.materials:
             material = self.objects.get(assignment.material)
@@ -3899,7 +3901,9 @@ class Project:
                 continue
             for physics, keys in wanted.items():
                 # ADR 0111: under fluid–structure interaction each physics its own bodies
-                lacking = missing(material, keys) if applies(physics, material, comp) else []
+                lacking = (
+                    missing(material, keys, tables) if applies(physics, material, comp) else []
+                )
                 if lacking:
                     words = ", ".join(label(k).lower() for k in lacking)
                     out.append(

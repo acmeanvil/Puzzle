@@ -51,6 +51,21 @@ def has_table(material) -> bool:
     )
 
 
+CRYOGENIC_K = 200.0
+
+
+def cryogenic(material) -> bool:
+    """A table the single coefficient misses by a lot: a strain table (cryogenic data
+    by its nature), or mean coefficients reaching below CRYOGENIC_K. What the unused
+    table warning is for: the structural steel's EN 1993-1-2 table above room
+    temperature stays quiet on every ordinary heated run."""
+    if not has_table(material):
+        return False
+    if STRAIN in material.tables and len(material.tables[STRAIN].curve()) >= 2:
+        return True
+    return min(t for t, _ in _si_curve(material.tables[MEAN])) < CRYOGENIC_K
+
+
 def secant(material) -> tuple[float, list[tuple[float, float]]] | None:
     """(Z, [(T, alpha)]) in K and 1/K, the form both solvers take, from the material's
     strain table (preferred) or mean-coefficient table; None without one.

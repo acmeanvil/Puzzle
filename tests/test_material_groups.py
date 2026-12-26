@@ -37,6 +37,13 @@ def test_names_that_say_no_kind_are_left_unknown():
     assert from_name("Aluminium 7075-T6") == ("Metal", "Aluminum")
     assert from_name("AISI 316L") == ("Metal", "Stainless Steel")
     assert from_name("Steel wire rope")[1] == "Carbon Steel"
+    # names a broader rule would misfile: copper and ceramic before aluminium, and
+    # tool and maraging steels, which no check here covers, left unknown
+    assert from_name("Aluminium bronze") == ("Metal", "Copper")
+    assert from_name("Nickel aluminium bronze") == ("Metal", "Copper")
+    assert from_name("Aluminium oxide") == ("Ceramic", "Ceramic")
+    assert from_name("Tool steel H13") is None
+    assert from_name("Maraging steel 300") is None
     assert type_for("Aluminum") == "Metal" and type_for("Unobtainium") == "Other"
     assert {"Carbon Steel", "Stainless Steel", "Aluminum", "Gas"} <= set(known())
 

@@ -320,8 +320,11 @@ def applies(physics: str, material, component) -> bool:
     return True
 
 
-def missing(material, wanted: set[str]) -> list[str]:
-    """The wanted properties a material has neither as a value nor as a table. A
+def missing(material, wanted: set[str], expansion_tables: bool = True) -> list[str]:
+    """The wanted properties a material has neither as a value nor as a table. An
+    expansion table stands in for the single coefficient only where the component
+    uses expansion tables (`expansion_tables`, ADR 0117); else the writers want the
+    value. A
     hyperelastic material's constants are its elasticity (ADR 0111): it needs no
     Young's modulus or Poisson's ratio. A void (ADR 0112) needs no density or
     composition to transport particles through."""
@@ -331,7 +334,10 @@ def missing(material, wanted: set[str]) -> list[str]:
     if models is not None and models.hyperelasticity is not None:
         wanted = set(wanted) - {"youngs_modulus", "poissons_ratio"}
     have = set(material.properties) | set(material.tables)
-    if "thermal_strain" in material.tables:  # ADR 0117: expansion as integrated strain
+    if not expansion_tables:  # ADR 0117: tables written only with the setting on
+        have -= {"thermal_expansion", "thermal_strain"}
+        have |= {"thermal_expansion"} & set(material.properties)
+    elif "thermal_strain" in material.tables:  # expansion as integrated strain
         have.add("thermal_expansion")
     if getattr(material, "composition", None) is not None:
         have.add(COMPOSITION)

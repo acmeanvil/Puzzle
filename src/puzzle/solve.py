@@ -932,9 +932,10 @@ def _explicit_warnings(project, study, mesh, record) -> None:
 
 
 def _expansion_warnings(project, study, record) -> None:
-    """ADR 0117: a temperature load on materials that carry an expansion table while the
-    structural physics keeps single coefficients: a cool-down to 77 K on 304 stainless's
-    room coefficient contracts it a third more than NIST's data. A warning: the user may mean it."""
+    """ADR 0117: a temperature load on materials that carry a cryogenic expansion table
+    (`expansion.cryogenic`) while the structural physics keeps single coefficients: a
+    cool-down to 77 K on 304 stainless's room coefficient contracts it a third more
+    than NIST's data. A warning: the user may mean it."""
     from puzzle import progress
     from puzzle.materials import expansion
     from puzzle.model.schema import Component, Material, Transfer
@@ -950,7 +951,7 @@ def _expansion_warnings(project, study, record) -> None:
         return
     ids = [a.material for a in comp.materials] + [c.material for c in comp.connectors]
     names = sorted({m.name for m in (project.objects.get(i) for i in ids)
-                    if isinstance(m, Material) and expansion.has_table(m)})  # fmt: skip
+                    if isinstance(m, Material) and expansion.cryogenic(m)})  # fmt: skip
     if names:
         record(progress.Message(
             level="warning", code="expansion_table_unused",

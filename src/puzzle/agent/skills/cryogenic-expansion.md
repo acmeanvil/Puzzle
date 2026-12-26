@@ -27,7 +27,8 @@ changes, above all a preloaded bolted joint of different metals.
    `temperature_dependent_expansion` = true (`{"op": "set", "path":
    "physics.<i>.settings.temperature_dependent_expansion", "value": true}`). Off (the
    default) every material uses its single `thermal_expansion` value, and a run with a
-   table unused warns `expansion_table_unused`.
+   cryogenic table (a strain table, or mean coefficients below 200 K) unused warns
+   `expansion_table_unused`.
 4. Solver: CalculiX or Code_Aster (both write the table; Elmer, FEniCSx and MOOSE refuse
    it, `unsupported`).
 5. A preloaded joint: the preload in the first step (Puzzle puts a preload step in front
@@ -49,6 +50,8 @@ table starts at 20 °C, so a cool-down on it is its room coefficient.
 
 ## Mistakes to avoid
 
+- A table in use beside plasticity or on shells is refused (`unsupported`): step 1
+  measured elastic solids and beam bolts only. Turn the setting off there.
 - Leaving the setting off with a table on the material: the warning says so; the room
   coefficient overstates a 304-on-aluminium joint's preload loss at 77 K by a quarter.
 - An aluminium or stainless clamp on a stainless bolt cooled to 77 K can lose most of

@@ -615,6 +615,28 @@ def refuse_expansion_tables(material, component, solver: str) -> None:
             details={"material": material.name})  # fmt: skip
 
 
+def check_expansion_scope(material, component, solver: str) -> None:
+    """ADR 0117 step 1 benchmarked expansion tables on elastic solids and beam bolts
+    only: a table in use beside plasticity or on shells is refused until measured."""
+    from puzzle.materials import expansion
+
+    if expansion.used(material, component) is None:
+        return
+    models = getattr(material, "models", None)
+    beside = []
+    if models is not None and models.plasticity is not None:
+        beside.append("plasticity")
+    if component.shell_sections:
+        beside.append("shells")
+    if beside:
+        raise InputError(
+            f"{solver}: material '{material.name}' gives an expansion table, which is "
+            f"benchmarked on elastic solids and beam bolts only, not with "
+            f"{' or '.join(beside)}: turn temperature-dependent expansion off to use its "
+            "single value", code="unsupported",
+            details={"material": material.name, "with": beside})  # fmt: skip
+
+
 def check_labels(labels: dict[str, str], solver: str) -> None:
     """A CFD solver's boundary names (patches, zones) made from selections must stay
     distinct: `A/B C` and `A_B_C` both became `A_B_C`, one condition silently taking the

@@ -415,5 +415,22 @@ def test_set_group_files_a_project_material_in_one_form(app, tmp_path):
         (steel,) = w.session.project.of_type(Material)
         assert steel.info["group"] == "Carbon Steel"
         assert _menu_item(w, "Set group…") is not None  # the menu bar has it too
+        from puzzle.commands import EditOp
+        from puzzle.commands.model import Edit
+
+        # a name that says no kind: nothing chosen, so OK alone files nothing; from the
+        # menu bar with nothing selected, the project's one material is the one
+        w.session.submit(Edit(object=str(steel.id), ops=[
+            EditOp(op="set", path="name", value="Plate stock"),
+            EditOp(op="set", path="info", value={})]))  # fmt: skip
+        fill(w)
+        assert menus.set_material_group(w) is None
+        assert "material" not in w.last_form.asks  # one material: no need to ask
+        (steel,) = w.session.project.of_type(Material)
+        assert "group" not in steel.info
+        fill(w, group="Stainless Steel")
+        menus.set_material_group(w)
+        (steel,) = w.session.project.of_type(Material)
+        assert steel.info["group"] == "Stainless Steel"
     finally:
         w.close()

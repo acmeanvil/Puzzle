@@ -34,6 +34,8 @@ RULES: list[tuple[str, str, str]] = [
     (r"electrical steel|silicon steel", "Metal", "Electrical Steel"),
     (r"eurofer|reduced.activation|\bF82H\b", "Metal", "Reduced-activation Steel"),
     (r"stainless|duplex|austenitic|\bAISI 3\d\d|\b(?:304|316)L?\b", "Metal", "Stainless Steel"),
+    # names that say a kind the checks below would misfile: no group from the name
+    (r"tool steel|maraging|\bH13\b|\bD2 steel\b", "", ""),
     (r"low.alloy|chromoly|\b4140\b|\b4340\b", "Metal", "Low Alloy Steel"),
     (
         r"\bsteel\b|\bA(?:36|992|572|500|53|588|514|516)\b|\bS(?:235|275|355|460)\b",
@@ -41,9 +43,11 @@ RULES: list[tuple[str, str, str]] = [
         "Carbon Steel",
     ),
     (r"cast iron|ductile iron|gr[ae]y iron", "Metal", "Cast Iron"),
+    # before aluminium: aluminium bronze is a copper alloy, aluminium oxide a ceramic
+    (r"copper|brass|bronze", "Metal", "Copper"),
+    (r"glass|alumina|\boxide\b|zirconia|silicon carbide|ceramic", "Ceramic", "Ceramic"),
     (r"alumin(?:i)?um|\bAA ?\d{4}\b|\bAl[- ]?\d{4}\b", "Metal", "Aluminum"),
     (r"titanium|\bTi-?6Al", "Metal", "Titanium"),
-    (r"copper|brass|bronze", "Metal", "Copper"),
     (r"nickel|inconel|hastelloy|monel", "Metal", "Nickel"),
     (r"magnesium", "Metal", "Magnesium"),
     (r"vacuum|\bvoid\b", "Void", "Void"),
@@ -62,7 +66,6 @@ RULES: list[tuple[str, str, str]] = [
         "Plastic, Unfilled",
     ),
     (r"concrete", "Ceramic", "Concrete"),
-    (r"glass|alumina|zirconia|silicon carbide|ceramic", "Ceramic", "Ceramic"),
 ]
 _COMPILED = [(re.compile(p, re.IGNORECASE), t, g) for p, t, g in RULES]
 
@@ -71,7 +74,7 @@ def from_name(name: str) -> tuple[str, str] | None:
     """(type, group) a material's name says, or None when it says none."""
     for pattern, typ, group in _COMPILED:
         if pattern.search(name or ""):
-            return typ, group
+            return (typ, group) if group else None
     return None
 
 

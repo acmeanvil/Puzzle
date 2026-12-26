@@ -4,6 +4,8 @@ description = "NAFEMS LE1: E = 210 GPa, nu = 0.3"
 sources = []
 
 [info]
+type = "Metal"
+group = "Carbon Steel"
 
 [properties.youngs_modulus]
 value = 210.0

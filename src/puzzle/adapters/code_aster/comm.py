@@ -64,7 +64,7 @@ from puzzle.adapters.common import (
     time_settings,
     traction_forces,
 )
-from puzzle.materials.expansion import used as expansion_form
+from puzzle.materials.expansion import used as _expansion_used
 from puzzle.mesh.med import safe_names, write_med
 from puzzle.mesh.mesh import CellBlock, Group, Mesh
 from puzzle.model.schema import Component, Feature, Material, Project, Study
@@ -2458,6 +2458,15 @@ def _ortho_constants(o, order=CARTESIAN) -> dict[str, float]:
             "NU_LT": ratio(L, T), "NU_LN": ratio(L, N), "NU_TN": ratio(T, N),
             "G_LT": g[frozenset((L, T))], "G_LN": g[frozenset((L, N))],
             "G_TN": g[frozenset((T, N))]}  # fmt: skip
+
+
+def expansion_form(m, comp):
+    """The material's expansion table in secant form where used (ADR 0117), refused
+    beside what wasn't measured (`common.check_expansion_scope`)."""
+    from puzzle.adapters.common import check_expansion_scope
+
+    check_expansion_scope(m, comp, "Code_Aster")
+    return _expansion_used(m, comp)
 
 
 def _material(

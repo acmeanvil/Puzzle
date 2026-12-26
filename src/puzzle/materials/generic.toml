@@ -283,7 +283,7 @@ name = "Titanium Ti-6Al-4V"
 type = "Metal"
 group = "Titanium"
 description = "Alpha-beta titanium alloy, annealed"
-sources = ["NIST Cryogenic Technologies Group, Material Properties (trc.nist.gov/cryogenics/materials), Ti-6Al-4V (UNS R56400): linear expansion fit (L - L293)/L293 x 1e5 = a + bT + cT^2 + dT^3 + eT^4, 4-300 K, a = -1.711E2, b = -2.140E-1, c = 4.807E-3, d = -7.111E-6, e = 0, -173.61 below 24 K, within 1.5 % of the data; its data from Touloukian, Kirby, Taylor and Desai, Thermal Expansion: Metallic Elements and Alloys, TPRC Data Series vol. 12, as the database cites it. The table is the fit's values"]
+sources = ["For the thermal_strain table only (the room-temperature values have no source recorded): NIST Cryogenic Technologies Group, Material Properties (trc.nist.gov/cryogenics/materials), Ti-6Al-4V (UNS R56400): linear expansion fit (L - L293)/L293 x 1e5 = a + bT + cT^2 + dT^3 + eT^4, 4-300 K, a = -1.711E2, b = -2.140E-1, c = 4.807E-3, d = -7.111E-6, e = 0, -173.61 below 24 K, within 1.5 % of the data; its data from Touloukian, Kirby, Taylor and Desai, Thermal Expansion: Metallic Elements and Alloys, TPRC Data Series vol. 12, as the database cites it. The table is the fit's values"]
 composition = { basis = "weight", fractions = { Ti = 89.5025, Al = 6.125, V = 4, Fe = 0.2, O = 0.1, C = 0.04, N = 0.025, H = 0.0075 }, source = "ASTM B265 Grade 5; nominal: each specified range's midpoint, half of each specified maximum, Ti the balance" }
 density = { value = 4430, unit = "kg/m^3" }
 youngs_modulus = { value = 113.8, unit = "GPa" }
