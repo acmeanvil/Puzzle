@@ -62,7 +62,7 @@ DEFAULT_IMAGES = {
     # ADR 0112: a thin image over the official openmc/openmc (pinned by digest there), adding
     # openmc-plasma-source and pymoab; the native route is the `openmc` pixi environment
     "openmc": "ghcr.io/acmeanvil/puzzle-openmc:0.15.3@sha256:"
-    "e39c88757e1f281d8042f62dfea7d4175a11e26f2e5a51caa23849d1e945ee74",
+    "8ffe62530d7d4bef62d71ce8aeb8b7b273bcbbff883f3c6d171ec0bbfd352ec7",
     # ADR 0112 decision 8: Cardinal (OpenMC inside MOOSE) built from source at v0.1, with
     # Double-Down
     "cardinal": "ghcr.io/acmeanvil/puzzle-cardinal:0.1@sha256:"
