@@ -4,7 +4,7 @@ section: guide
 order: 80
 keys: kind:bolt_type, section:bolt types, panel:bolts, panel:welds
 summary: Join parts with pretensioned bolts and with welds, then read each bolt's forces and each weld's line force against its code.
-adrs: 0050, 0077, 0078
+adrs: 0050, 0077, 0078, 0117
 ---
 
 Bolts and welds join parts without bonding their faces. A bolt is a beam (or a drawn
@@ -77,6 +77,32 @@ bolt in a sleeve that grows more tightens, and one in a joint that shrinks more 
 to zero when the joint opens (frictionless or frictional heads). Put the body
 temperature in the steps after the preload. Rigid bolt ends, the solid formulation,
 tapped thread ends, threaded contacts and welds are refused under temperature.
+
+### Cryogenic cool-downs and expansion tables
+
+Far from room temperature one expansion coefficient is wrong: metals contract less and
+less as they cool and almost stop below 20 K. From 293 K to 77 K, 304 stainless
+contracts 0.28 % by NIST's data where its room coefficient says 0.37 %. Give such a
+material its expansion as a table, either the integrated strain (L − L0)/L0 against
+temperature (property Thermal strain, its zero anywhere) or mean coefficients from a
+reference temperature (Thermal expansion coefficient with a table's reference), and set
+the structural physics' setting `temperature_dependent_expansion` to true (ask the agent,
+or edit the physics' settings in a script: Properties shows the setting once it is
+there, as for heat's `temperature_dependent_materials`). CalculiX and Code_Aster
+write the table; Elmer, FEniCSx and MOOSE refuse it. With the setting off the single
+coefficient is used, as before, and a run on a material that carries a table warns.
+
+The generic Stainless steel 304, Aluminium 6061-T6 and Titanium Ti-6Al-4V carry NIST's
+cryogenic strain tables from 4 K to 300 K, each citing the fit it comes from. Both
+solvers are exact at each table temperature; past a table's ends the last coefficient
+holds (the generic structural steel's table starts at 20 °C, so a cool-down on it uses
+its room coefficient).
+
+A stainless bolt in an aluminium sleeve preloaded to 20 kN keeps about 10 kN at 77 K
+and 9.4 kN at 4 K (the joint of the verification tests: room coefficients would have
+said 7.5 kN and 3.2 kN); on a titanium sleeve it gains about 13 kN. Put the preload in
+the first step and each cold temperature in a later one, and read the bolt force in
+each.
 
 ## How to read bolt results
 

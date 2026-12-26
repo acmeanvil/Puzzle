@@ -76,7 +76,8 @@ def _load(paths: tuple[Path, ...]) -> dict[str, dict]:
             prop: {
                 "unit": t["unit"],
                 "reference_temperature": t.get("reference_temperature"),
-                "points": [[k, v, 0 if sources else None] for k, v in t["points"]],
+                # a table's `source` indexes `sources` (the first when unset)
+                "points": [[k, v, t.get("source", 0) if sources else None] for k, v in t["points"]],
             }
             for prop, t in entry.pop("tables", {}).items()
         }

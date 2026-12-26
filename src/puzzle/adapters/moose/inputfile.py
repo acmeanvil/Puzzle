@@ -35,6 +35,7 @@ from puzzle.adapters.common import (
     check_dynamics,
     initial_temperature,
     rayleigh,
+    refuse_expansion_tables,
     surface_area,
     thermal_tables,
     time_settings,
@@ -992,6 +993,7 @@ def _solid(inp: Input, project, comp, step, features, mesh, names, order,
                                 block=where, tensor_name="plastic_strain",
                                 tensor_values="'0 0 0 0 0 0 0 0 0'")  # fmt: skip
         if thermal:  # alpha is Puzzle's secant coefficient from the reference temperature
+            refuse_expansion_tables(m, comp, "MOOSE")  # ADR 0117
             (alpha,) = _need(m, p, "thermal_expansion")
             materials.block(f"expansion{i}", type=f"{ad}ComputeThermalExpansionEigenstrain",
                             block=names[a.selection], temperature="temperature",

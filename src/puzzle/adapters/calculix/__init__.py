@@ -80,6 +80,7 @@ class CalculixAdapter(SolverAdapter):
         ),
         weak_springs=True,  # ADR 0080: tests/integration/test_weak_springs_solved.py
         thermal_bolts=True,  # ADR 0090 package 6: tests/integration/test_bolt_thermal.py
+        expansion_tables=True,  # ADR 0117: tests/integration/test_cryogenic_bolts.py
         contact_conductance=frozenset(
             {"constant", "pressure"}
         ),  # *GAP CONDUCTANCE: tests/integration/test_gap_conductance.py

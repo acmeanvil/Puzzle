@@ -15,6 +15,7 @@ from puzzle.agent import skills
 ADRS = Path(__file__).resolve().parents[1] / "docs" / "adr"
 # ADRs whose finished work an agent uses: each must have a skill (ADR 0057's rule).
 WITH_SKILLS = {
+    "0117",  # bolts under temperature, the harder cases: cryogenic-expansion (step 1)
     "0115",  # coding-agent CLIs as engines: cli-agents
     "0111",  # MOOSE and Palace: rf-electromagnetics so far
     "0112",  # radiation transport: nuclear-data (step 1), radiation-transport (step 2)

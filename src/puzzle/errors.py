@@ -54,6 +54,8 @@ CODES = {
     "(ADR 0020, ADR 0091 item 3)",
     "weak_springs": "weak springs were added to a body held only by sliding contact (ADR 0080)",
     "large_strain": "large-deflection strains past 5 % on an elastic material (ADR 0082)",
+    "expansion_table_unused": "a material's expansion table is left unused under a temperature "
+    "load: the structural physics' temperature-dependent expansion is off (ADR 0117)",
     "explicit_cost": "a long explicit run, or one element setting its time step (ADR 0085)",
     "nuclear_data_gap": "the nuclear data a study reads lacks a reaction it needs: TENDL-2025's "
     "Li-6 breeds no tritium (ADR 0112 step 4)",

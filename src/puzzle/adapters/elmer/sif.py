@@ -41,6 +41,7 @@ from puzzle.adapters.common import (
     load_area,
     local_axes,
     rayleigh,
+    refuse_expansion_tables,
     refuse_large_deflection,
     refuse_line_bodies,
     remote_load,
@@ -265,6 +266,7 @@ def write_case(
                 f"  Rayleigh Damping Beta = Real {damping[1]:.10g}",
             ]
         if thermal_load is not None:  # thermal strain alpha (T - T_ref) in StressSolve
+            refuse_expansion_tables(material, comp, "Elmer")  # ADR 0117
             alpha = material.properties.get("thermal_expansion")
             if alpha is None:
                 raise InputError(f"a temperature load needs thermal_expansion on '{material.name}'")

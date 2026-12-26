@@ -442,6 +442,7 @@ def _study_run(
     _wave_warnings(project, study, written, record)
     _explicit_warnings(project, study, written, record)
     _nuclear_data_warnings(project, study, record)
+    _expansion_warnings(project, study, record)
     partner = None  # a coupled study's other study, written before the lead (ADR 0111)
     if _coupling is not None:
         adapter.coupling = _coupling
@@ -928,6 +929,35 @@ def _explicit_warnings(project, study, mesh, record) -> None:
         f"{est.cycles:.3g} cycles to {end:g} s at a scale of {scale:g}")))  # fmt: skip
     for text in explicit.warnings(est):
         record(progress.Message(level="warning", text=text, code="explicit_cost"))
+
+
+def _expansion_warnings(project, study, record) -> None:
+    """ADR 0117: a temperature load on materials that carry an expansion table while the
+    structural physics keeps single coefficients: a cool-down to 77 K on 304 stainless's
+    room coefficient contracts it a third more than NIST's data. A warning: the user may mean it."""
+    from puzzle import progress
+    from puzzle.materials import expansion
+    from puzzle.model.schema import Component, Material, Transfer
+
+    comp = project.objects.get(study.component)
+    if not isinstance(comp, Component) or expansion.tables_on(comp):
+        return
+    heated = any(f.type == "body_temperature" for ph in comp.physics for f in ph.features) or any(
+        isinstance(t, Transfer) and t.target == study.id and t.field == "temperature"
+        and t.role == "load" for t in project.objects.values()
+    )  # fmt: skip
+    if not heated:
+        return
+    ids = [a.material for a in comp.materials] + [c.material for c in comp.connectors]
+    names = sorted({m.name for m in (project.objects.get(i) for i in ids)
+                    if isinstance(m, Material) and expansion.has_table(m)})  # fmt: skip
+    if names:
+        record(progress.Message(
+            level="warning", code="expansion_table_unused",
+            text=f"{', '.join(names)} {'has' if len(names) == 1 else 'have'} an expansion "
+            "table, but the structural physics uses single coefficients: set its "
+            "temperature-dependent expansion on to use the tables (CalculiX, Code_Aster)",
+        ))  # fmt: skip
 
 
 def _nuclear_data_warnings(project, study, record) -> None:

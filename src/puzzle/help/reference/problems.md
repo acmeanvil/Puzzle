@@ -131,6 +131,11 @@ An explicit run's energy balance off by more than 5 % (ADR 0085).
 
 The folder or file is already there.
 
+<!-- key: problem:expansion_table_unused, error:expansion_table_unused -->
+### expansion_table_unused
+
+A material's expansion table is left unused under a temperature load: the structural physics' temperature-dependent expansion is off (ADR 0117).
+
 <!-- key: problem:explicit_cost, error:explicit_cost -->
 ### explicit_cost
 

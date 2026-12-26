@@ -81,6 +81,15 @@ PROPERTIES: list[PropertyDef] = [
         help="Secant (mean) coefficient from the reference temperature",
     ),
     PropertyDef(
+        "thermal_strain",
+        "Thermal strain (integrated)",
+        "dimensionless",
+        None,
+        "Structural",
+        help="(L - L0)/L0 against temperature, a table (ADR 0117: cryogenic data are "
+        "published so); used with the structural physics' temperature-dependent expansion",
+    ),
+    PropertyDef(
         "thermal_conductivity", "Thermal conductivity", "W/(m*K)", "conductivity", "Thermal"
     ),
     PropertyDef("specific_heat", "Specific heat", "J/(kg*K)", "specific_heat", "Thermal"),
@@ -322,6 +331,8 @@ def missing(material, wanted: set[str]) -> list[str]:
     if models is not None and models.hyperelasticity is not None:
         wanted = set(wanted) - {"youngs_modulus", "poissons_ratio"}
     have = set(material.properties) | set(material.tables)
+    if "thermal_strain" in material.tables:  # ADR 0117: expansion as integrated strain
+        have.add("thermal_expansion")
     if getattr(material, "composition", None) is not None:
         have.add(COMPOSITION)
     return sorted(k for k in wanted if k not in have)
