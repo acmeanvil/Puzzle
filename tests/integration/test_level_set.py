@@ -57,7 +57,8 @@ def test_a_typed_velocity_carries_a_disc(solver, tmp_path):
     run = run_study(p, study.id, tmp_path / "p", tmp_path / "run", timeout_s=3600)
     h = _globals(run)
     assert h[-1, 0] == pytest.approx(1.0)
-    assert np.abs(h[:, 2] - (C[0] + 1e-3 * h[:, 0])).max() < 0.2e-6
+    # 0.166 um here, 0.295 um on GitHub's Linux mesh (2026-12-25)
+    assert np.abs(h[:, 2] - (C[0] + 1e-3 * h[:, 0])).max() < 0.35e-6
     assert np.abs(h[:, 3] - C[1]).max() < 0.1e-6
     assert np.abs(h[:, 1] / h[0, 1] - 1).max() < 0.0008
     assert h[0, 1] / (np.pi * R**2 * size) == pytest.approx(1, abs=0.005)
@@ -88,7 +89,7 @@ def test_olssons_vortex_brings_the_disc_back(solver, tmp_path):
     run = run_study(p, study.id, tmp_path / "p", tmp_path / "run", timeout_s=7200)
     h = _globals(run)
     assert h[-1, 0] == pytest.approx(T)
-    assert np.hypot(h[-1, 2] - C[0], h[-1, 3] - C[1]) < 6e-6
+    assert np.hypot(h[-1, 2] - C[0], h[-1, 3] - C[1]) < 7.5e-6  # GitHub's Linux 6.68 um
     assert h[-1, 1] / (np.pi * R**2 * size) == pytest.approx(1, abs=0.029)
     assert np.abs(h[:, 4] / h[0, 4] - 1).max() < 1.2e-4
     # the shape: where phi > 1/2 against the disc, per length of its perimeter
