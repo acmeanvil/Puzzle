@@ -479,7 +479,9 @@ def write(project: Project, study: Study, mesh: Mesh, workdir: Path, step, proce
                      absolute=floor, newmark=dynamic,
                      settings=_settings(study, step, touching),
                      vector="disp_x disp_y disp_z" if "solid_mechanics" in solved
-                     else "")  # fmt: skip
+                     else "",
+                     judge=(inp, _multipliers(touching), CLOSED * stiffest * stress)
+                     if touching else None)  # fmt: skip
     if len(solved) > 1 and not modes:  # each physics' residual, for the Solution panel
         inp["Debug"].set(show_var_residual_norms=True)
     exchanged = (multiapp.write(inp, coupling, names, order, step, floor, frozenset(solved),
@@ -549,7 +551,7 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
                  increments: int = 1, absolute: float | None = None,
                  newmark: bool = False, settings: dict | None = None,
                  linear: bool = False, least: float = 1e-12,
-                 vector: str = "") -> None:  # fmt: skip
+                 vector: str = "", judge: tuple | None = None) -> None:  # fmt: skip
     """Steady, or Transient (`newmark`: a structure's own Newmark steps it, through the
     Dynamic action's aux kernels, so no time scheme is written). Contact: Newton
     without a line search, which fights the complementarity's kinks. Friction: MOOSE's
@@ -565,7 +567,8 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     below the default 1e-12: `phasefield.floor`). `vector`: the displacements, scaled by
     one factor under automatic scaling: scaled apart, the heated stack pressed on a
     frictional contact diverged on GitHub's Linux mesh (DIVERGED_BREAKDOWN, 50 iterations)
-    and converged in 10 grouped."""
+    and converged in 10 grouped. `judge`: (the input, the contacts' multipliers, the
+    pressure below which a face is open), for `_contact_convergence`."""
     settings = settings or {}
     if linear and {"nl_rel_tol", "nl_max_its"} & set(settings):
         raise InputError("MOOSE solves poroelasticity linearly, one solve per step: a "
@@ -601,10 +604,15 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     else:
         petsc = {"petsc_options_iname": "'-pc_type -pc_factor_mat_solver_type'",
                  "petsc_options_value": "'lu mumps'"}  # fmt: skip
+    newton = {"nl_rel_tol": settings.get("nl_rel_tol", 1e-8),
+              "nl_abs_tol": max(least, absolute or 0.0),
+              "nl_max_its": settings.get("nl_max_its", 50 if nonlinear else 10)}  # fmt: skip
     ex.set(solve_type="LINEAR" if linear else "NEWTON", **petsc,
-           nl_rel_tol=settings.get("nl_rel_tol", 1e-8),
-           nl_abs_tol=max(least, absolute or 0.0), l_tol=settings.get("l_tol", 1e-10),
-           nl_max_its=settings.get("nl_max_its", 50 if nonlinear else 10))  # fmt: skip
+           l_tol=settings.get("l_tol", 1e-10))  # fmt: skip
+    if judge is not None and not linear:
+        _contact_convergence(ex, *judge, newton)
+    else:
+        ex.set(**newton)
     if contact or nonlinear:
         # contact's kinks; and under large deflection PETSc's backtracking cut each Newton
         # step to a sliver (a follower-loaded cantilever: 0.1 % a step for 50 iterations;
@@ -615,6 +623,39 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
         ex.set(automatic_scaling=scaled)
     if scaled and vector:
         ex.set(scaling_group_variables=f"'{vector}'")
+
+
+def _contact_convergence(ex: Hit, inp: Input, multipliers: list[str], open_below: float,
+                         newton: dict) -> None:  # fmt: skip
+    """Newton judged with the contacts' multipliers apart: converged by MOOSE's usual
+    test, or when the rest of the residual has passed the relative test and the
+    multipliers' is below `open_below`. A multiplier's residual is min(lambda, c g~)
+    (`ComputeWeightedGapLMMechanicalContact`), so on an open face it is the pressure
+    itself; on second-order faces a standard multiplier's corner weights integrate to
+    nearly nothing, and on GitHub's Linux mesh of the open gap (faces 10 um apart, the
+    heat jump test) they flipped about 1e-4 Pa from node to node for 50 iterations, the
+    temperature at 4e-13 and the displacements at 1e-22. `open_below` is the pressure
+    the gap's heat flag calls open (`CLOSED` x the stiffest E), so nothing the results
+    read is left unconverged."""
+    ex.set(nonlinear_convergence="newton")
+    conv = inp["Convergence"]
+    conv.block("standard", type="DefaultNonlinearConvergence", **newton)
+    names = [f"lm{k}" for k in range(len(multipliers))]
+    lm = "sqrt(" + " + ".join(f"{n}*{n}" for n in names) + ")"
+    conv.block("newton", type="ParsedConvergence",
+               symbol_names=["standard", "r", "r0", *names],
+               symbol_values=["standard", "residual_now", "residual_first",
+                              *[f"residual_{m}" for m in multipliers]],
+               convergence_expression=f"'standard | (sqrt(max(r*r - {lm}^2, 0)) < "
+                                      f"{_number(newton['nl_rel_tol'])} * r0 & "
+                                      f"{lm} < {_number(open_below)})'",
+               divergence_expression="standard")  # fmt: skip
+    pps = inp["Postprocessors"]
+    where = {"execute_on": "NONLINEAR_CONVERGENCE", "outputs": "none"}
+    pps.block("residual_now", type="Residual", residual_type="CURRENT", **where)
+    pps.block("residual_first", type="Residual", residual_type="INITIAL", **where)
+    for m in multipliers:
+        pps.block(f"residual_{m}", type="VariableResidual", variable=m, **where)
 
 
 def _settings(study, step, touching) -> dict:
@@ -1235,6 +1276,16 @@ def _contacts(inp: Input, project, comp, touching, mesh, names, scale: float = 1
         if c.type == "frictional":
             block.set(friction_coefficient=float(c.friction), c_tangential=stiffest / size)
         block.close()
+
+
+def _multipliers(touching) -> list[str]:
+    """Each contact's Lagrange multipliers, as MOOSE's Contact action names them."""
+    out = []
+    for i, c in enumerate(touching, start=1):
+        out.append(f"c{i}_normal_lm")
+        if c.type == "frictional":
+            out += [f"c{i}_tangential_lm", f"c{i}_tangential_3d_lm"]
+    return out
 
 
 def _gap_heat(inp: Input, conducting, touching, names, order, displaced=False,
