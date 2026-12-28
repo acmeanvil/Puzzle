@@ -567,10 +567,12 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     below the default 1e-12: `phasefield.floor`). `vector`: the displacements, scaled by
     one factor under automatic scaling: scaled apart, the heated stack pressed on a
     frictional contact diverged on GitHub's Linux mesh (DIVERGED_BREAKDOWN, 50 iterations)
-    and converged in 10 grouped. Contact factors with MUMPS' relative pivot threshold at
-    0.1: at its default 0.01 that case's first Newton step came out 1.3e7 on GitHub's
-    AMD EPYC 7763 machines (1.4e6 on Intel and EPYC 9V74) and never converged; at 0.1 it
-    converged in 10 or 11 iterations on all of them (2026-12-27). `judge`: (the input,
+    and converged in 10 grouped. Scaled beside contact, the factors weigh the residual
+    half (`resid_vs_jac_scaling_param`): on the Jacobian alone the same case's first
+    Newton step came out 1.3e7 on GitHub's AMD EPYC 7763 machines (1.4e6 on its Intel
+    and EPYC 9V74 ones) and never converged, and heat across a frictional contact stalled
+    at 3e-3 N on every one of them; weighed, both converged in 7 to 10 iterations on all
+    (2026-12-27; MUMPS' pivot threshold at 0.1 had mended the first only). `judge`: (the input,
     the contacts' multipliers, the pressure below which a face is open), for
     `_contact_convergence`."""
     settings = settings or {}
@@ -605,10 +607,6 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
     if settings.get("iterative"):  # GMRES on BoomerAMG, as MOOSE's own large models
         petsc = {"petsc_options_iname": "'-ksp_type -pc_type -pc_hypre_type'",
                  "petsc_options_value": "'gmres hypre boomeramg'"}  # fmt: skip
-    elif contact:  # MUMPS pivoting at 0.1, not 0.01: contact's multipliers sit on zeros
-        petsc = {"petsc_options_iname": "'-pc_type -pc_factor_mat_solver_type "
-                                        "-mat_mumps_cntl_1'",
-                 "petsc_options_value": "'lu mumps 0.1'"}  # fmt: skip
     else:
         petsc = {"petsc_options_iname": "'-pc_type -pc_factor_mat_solver_type'",
                  "petsc_options_value": "'lu mumps'"}  # fmt: skip
@@ -631,6 +629,8 @@ def _executioner(ex: Hit, step, nonlinear: bool, contact: bool = False,
         ex.set(automatic_scaling=scaled)
     if scaled and vector:
         ex.set(scaling_group_variables=f"'{vector}'")
+    if scaled and contact:  # the residual's sizes weigh in beside the Jacobian's
+        ex.set(resid_vs_jac_scaling_param=0.5)
 
 
 def _contact_convergence(ex: Hit, inp: Input, multipliers: list[str], open_below: float,
