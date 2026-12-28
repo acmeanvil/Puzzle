@@ -66,7 +66,7 @@ DEFAULT_IMAGES = {
     # ADR 0112 decision 8: Cardinal (OpenMC inside MOOSE) built from source at v0.1, with
     # Double-Down
     "cardinal": "ghcr.io/acmeanvil/puzzle-cardinal:0.1@sha256:"
-    "8de1cc9a2f1729b420d08af5b40b847bebc084406a7f2d77e21d1359e3592066",
+    "f14717b34dd178dbc1aa0b31c2fa2614f36047d6a430a0b5361522f0755b4d9c",
 }
 
 # Named volumes mounted into a solver's container, kept between runs: FEniCSx's
