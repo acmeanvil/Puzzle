@@ -138,6 +138,30 @@ def test_a_published_image_is_pulled_where_no_native_build_is(monkeypatch):
     assert isinstance(runtime_for("calculix"), NativeRuntime)  # unpublished: never pulled
 
 
+@pytest.mark.parametrize(("engine", "said", "up"),
+                         [("docker", "linux\n", True), ("docker", "windows\n", False),
+                          ("podman", "linux\n", True)])  # fmt: skip
+def test_an_engine_counts_only_when_it_runs_linux_containers(monkeypatch, engine, said, up):
+    """Docker in Windows-container mode answers but can't pull a Linux image: GitHub's
+    Windows machine chose FEniCSx's published image there and failed with no matching
+    manifest for windows/amd64."""
+    import subprocess
+
+    from puzzle.jobs import runtime
+
+    asked = []
+
+    def run(argv, **kwargs):
+        asked.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout=said, stderr="")
+
+    monkeypatch.setattr(runtime, "find_engine", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(runtime.subprocess, "run", run)
+    container = ContainerRuntime(image=DEFAULT_IMAGES["fenicsx"], engine=engine)
+    assert runtime._engine_up(container) is up
+    assert asked[0][1:3] == ["info", "--format"]
+
+
 def test_availability_checks(tmp_path):
     assert NativeRuntime(search_path=str(PY.parent)).available(PY.name)
     assert not NativeRuntime(search_path="").available("definitely-not-a-solver")
@@ -179,6 +203,26 @@ def test_native_runs_activate_the_solver_environment(tmp_path):
     loose = NativeRuntime().environment([str(tmp_path / "loose-binary")])
     assert loose.get("CONDA_PREFIX") == os.environ.get("CONDA_PREFIX")
     assert loose["PATH"] == os.environ["PATH"] and loose["OMP_NUM_THREADS"]
+
+
+def test_native_mpi_on_linux_keeps_to_this_machine(tmp_path, monkeypatch):
+    """MPICH over UCX aborted dolfinx's import on GitHub's ARM machines, opening their
+    network adapter: a native run gets shared memory and TCP, unless the user chose."""
+    from puzzle.jobs import runtime
+
+    prefix = tmp_path / "env"
+    (prefix / "conda-meta").mkdir(parents=True)
+    (prefix / "bin").mkdir()
+    exe = prefix / "bin" / "python"
+    exe.write_text("", encoding="utf-8")
+    monkeypatch.delenv("UCX_TLS", raising=False)
+    monkeypatch.setattr(runtime.sys, "platform", "linux")
+    assert NativeRuntime().environment([str(exe)])["UCX_TLS"] == "self,sm,tcp"
+    monkeypatch.setenv("UCX_TLS", "rc,sm")
+    assert NativeRuntime().environment([str(exe)])["UCX_TLS"] == "rc,sm"
+    monkeypatch.setattr(runtime.sys, "platform", "darwin")
+    monkeypatch.delenv("UCX_TLS")
+    assert "UCX_TLS" not in NativeRuntime().environment([str(exe)])
 
 
 def test_a_flood_of_output_is_capped(tmp_path, native, monkeypatch):

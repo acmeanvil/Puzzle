@@ -282,6 +282,12 @@ class NativeRuntime(Runtime):
         env["PATH"] = os.pathsep.join([*map(str, env_bin_dirs(prefix)), env.get("PATH", "")])
         env["CONDA_PREFIX"] = str(prefix)
         env.update(activation_variables(prefix, env))
+        if sys.platform.startswith("linux"):
+            # MPICH over UCX opens every network device it finds as MPI starts, even
+            # for one process: on GitHub's ARM machines (Azure's MANA adapter) its
+            # ud_verbs transport failed there and dolfinx's import aborted. A native
+            # run is on this machine, so shared memory and TCP do.
+            env.setdefault("UCX_TLS", "self,sm,tcp")
         if (prefix / "share" / "elmersolver").is_dir():
             # Relocated conda Elmer can't find its files from the compiled-in prefix.
             env["ELMER_HOME"] = str(prefix)
@@ -647,18 +653,20 @@ def _runtime_for(solver: str) -> Runtime:
 
 
 def _engine_up(container) -> bool:
-    """Whether the container engine answers (Docker Desktop installed but not started
-    doesn't)."""
+    """Whether the container engine answers and runs Linux containers (Docker Desktop
+    installed but not started doesn't; Docker on Windows in Windows-container mode, as
+    on GitHub's Windows machines, answers but can't pull a Linux image)."""
     exe = find_engine(container.engine)
     if exe is None:
         return False
-    probe = [exe, "info", "--format", "{{.ServerVersion}}"]
+    field = "{{.Host.OS}}" if container.engine == "podman" else "{{.OSType}}"
+    probe = [exe, "info", "--format", field]
     try:
-        done = subprocess.run(probe, capture_output=True, env=container.environment(probe),
-                              timeout=20)  # fmt: skip
+        done = subprocess.run(probe, capture_output=True, text=True, errors="replace",
+                              env=container.environment(probe), timeout=20)  # fmt: skip
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return done.returncode == 0
+    return done.returncode == 0 and done.stdout.strip().lower() == "linux"
 
 
 def _machine(solver: str):

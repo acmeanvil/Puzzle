@@ -68,11 +68,16 @@ RUN git submodule update --init --depth 1 contrib/nuclear_data
 # libMesh's, so adding them didn't rebuild PETSc and libMesh. MOAB's MOABConfig.cmake
 # gives MOAB_LIBRARIES as one string, "-L<lib> -lMOAB " with a trailing space, which
 # CMake 3.28 refuses as a link item (CMP0004, NEW under Double-Down's minimum of 3.4):
-# split into arguments after Double-Down finds MOAB.
+# split into arguments after Double-Down finds MOAB. Double-Down compiles with
+# -march=native, which tied the image to the machine that built it: on GitHub's Linux
+# machines DAGMC died with an illegal instruction building its trees (2026-12-28). It
+# adds -mavx2 itself, so x86-64-v3 (AVX2, FMA) asks nothing more of a user's CPU.
 RUN git submodule update --init --depth 1 contrib/embree contrib/double-down \
     && sed -i '/^find_package(MOAB REQUIRED/a separate_arguments(MOAB_LIBRARIES UNIX_COMMAND "${MOAB_LIBRARIES}")' \
         contrib/double-down/CMakeLists.txt \
-    && grep -q '^separate_arguments(MOAB_LIBRARIES' contrib/double-down/CMakeLists.txt
+    && grep -q '^separate_arguments(MOAB_LIBRARIES' contrib/double-down/CMakeLists.txt \
+    && sed -i 's/-march=native/-march=x86-64-v3/g' contrib/double-down/CMakeLists.txt \
+    && ! grep -q 'march=native' contrib/double-down/CMakeLists.txt
 
 # Cardinal, OpenMC and DAGMC (and MOAB, Embree, Double-Down). HDF5_ROOT: PETSc's downloaded HDF5, as Cardinal's
 # Apptainer recipe does. Object files go in the same layer they're made in.
