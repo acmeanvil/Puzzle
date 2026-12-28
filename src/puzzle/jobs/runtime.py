@@ -56,7 +56,7 @@ DEFAULT_IMAGES = {
     # ADR 0111: a thin image over the official idaholab/moose (pinned by digest there),
     # and Palace built from its release
     "moose": "ghcr.io/acmeanvil/puzzle-moose:2026.08.15@sha256:"
-    "7144036fc226702977ac2a2a1464e1299e3ea6aecf8e32f9969dcb1f066913fa",
+    "c3836e6804853d7f44bd139e0ffc18fada80e21f85e39f9894d2e0fbafac8ab0",
     "palace": "ghcr.io/acmeanvil/puzzle-palace:0.20.0@sha256:"
     "2735bca21eee5227c36d08aaeaa4828de5848498e1d53de64ea2d8f0e87937d3",
     # ADR 0112: a thin image over the official openmc/openmc (pinned by digest there), adding
