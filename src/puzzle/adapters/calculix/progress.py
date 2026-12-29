@@ -37,11 +37,25 @@ _STEP_TIME = re.compile(r"^\s*actual step time\s*=\s*" + _NUM)
 _ITER = re.compile(r"^\s*iteration\s+(\d+)\s*$")
 _CONTACT = re.compile(r"Number of contact spring elements\s*=\s*(\d+)")
 _AVG = re.compile(r"^\s*time avg\. (forc|flux)\w*\s*=\s*" + _NUM)
-_RESID = re.compile(r"^\s*largest residual (force|flux)\s*=\s*" + _NUM)
+_RESID = re.compile(
+    r"^\s*largest residual (force|flux)\s*=\s*"
+    + _NUM
+    + r"(?:\s+in node\s+(\d+)\s+and dof\s+(\d+))?"
+)
 _INCR = re.compile(r"^\s*largest increment of (disp|temp)\w*\s*=\s*" + _NUM)
-_CORR = re.compile(r"^\s*largest correction to (disp|temp)\w*\s*=\s*" + _NUM)
+_CORR = re.compile(
+    r"^\s*largest correction to (disp|temp)\w*\s*=\s*"
+    + _NUM
+    + r"(?:\s+in node\s+(\d+)\s+and dof\s+(\d+))?"
+)
 _CPUS = re.compile(r"Using up to (\d+) cpu")
-_FINAL = ("too many cutbacks", "smaller than minimum", "increment size smaller")
+_FINAL = (
+    "too many cutbacks",
+    "smaller than minimum",
+    "increment size smaller",
+    "solution seems to diverge",
+    "nonpositive jacobian",
+)
 
 
 def steps_of(deck: str) -> list[tuple[int, str, float | None]]:
@@ -118,6 +132,8 @@ class CalculixProgress(Parser):
         self.iteration = 0
         self.contact = None
         self.avg = self.resid = self.incr = None
+        self.resid_node: int | None = None
+        self.resid_dof: int | None = None
         self.unit = ("force", "displacement")
         self.equations_next = False
         self.cores_seen = False
@@ -169,6 +185,7 @@ class CalculixProgress(Parser):
         if (m := _ITER.match(line)) is not None:
             self.iteration = int(m[1])
             self.avg = self.resid = self.incr = None
+            self.resid_node = self.resid_dof = None
             return []
         if (m := _CONTACT.search(line)) is not None:
             self.contact = int(m[1])
@@ -179,12 +196,16 @@ class CalculixProgress(Parser):
             return []
         if (m := _RESID.match(line)) is not None:
             self.resid = float(m[2])
+            self.resid_node = int(m[3]) if m[3] else None
+            self.resid_dof = int(m[4]) if m[4] else None
             return []
         if (m := _INCR.match(line)) is not None:
             self.incr = float(m[2])
             return []
         if (m := _CORR.match(line)) is not None:
             corr = float(m[2])
+            corr_node = int(m[3]) if m[3] else None
+            corr_dof = int(m[4]) if m[4] else None
             residuals: dict[str, float] = {}
             if self.resid is not None and self.avg:
                 residuals[self.unit[0]] = abs(self.resid) / abs(self.avg)
@@ -192,6 +213,11 @@ class CalculixProgress(Parser):
                 residuals[self.unit[1]] = abs(corr) / abs(self.incr)
             if not residuals:
                 return []
+            disp_incr = (
+                abs(self.incr)
+                if self.incr is not None and self.unit[1] == "displacement"
+                else None
+            )
             number, _, _ = self._puzzle_step()
             return [
                 Iteration(
@@ -202,6 +228,11 @@ class CalculixProgress(Parser):
                     residuals=residuals,
                     criteria={self.unit[0]: self.force_crit, self.unit[1]: self.corr_crit},
                     contact=self.contact,
+                    disp_increment=disp_incr,
+                    residual_node=self.resid_node,
+                    residual_dof=self.resid_dof,
+                    correction_node=corr_node,
+                    correction_dof=corr_dof,
                 )
             ]
         stripped = line.strip()

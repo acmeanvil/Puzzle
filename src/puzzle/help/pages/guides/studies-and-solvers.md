@@ -98,6 +98,37 @@ iterations. Its result tools aren't plotted while it runs either.
 The solver's own logs: right-click a run, Solver output…, or Results → View → Solver
 output…. Errors and warnings are coloured, and Next problem jumps between them.
 
+### Telling a fixable failure from a model with no solution
+
+For CalculiX static non-linear steps, [run_progress](help:mcp:run_progress) and the
+Advisor's failed-run note include a convergence **assessment** alongside the diagnoses:
+a verdict (`converged`, `converged_suspect`, `likely_fixable`, `likely_no_solution`,
+`cant_tell_yet`, or `not_assessed`), a confidence level, the key numbers beside what each
+is compared with (movements scaled against the model's size), what speaks against the
+verdict, and the next step to try.
+
+A few traps are worth keeping in mind when reading a non-linear solve:
+
+- **Fixed increments with no cut-backs** never show that a solution exists: a model well
+  past its collapse load diverges on increment 1 in the same way as a solvable one. Turn
+  off fixed increments and let the solver try automatic stepping first.
+- **Halving increments and stalling at the same load** does not prove a load limit on its
+  own. A distorted quadratic element (`tet10`) can pin the residual on one node at the
+  same load fraction while overall stiffness stays healthy; switching to first-order
+  elements (`tet4` or `hex8`) fixes it without changing the physics.
+- **A coarser mesh converging** on a near-miss plastic failure is not proof a solution
+  exists: coarse elements lock and raise the limit load by a few percent.
+- **A displacement-driven peak is not exact for a force load.** Prescribing uniform
+  movement on a face differs from a spread force by about 2 % in either direction, so a
+  wanted load within about 5 % of the peak is too close to call.
+- **A finished solve can still be wrong.** Coarse increments can jump over a snap-through
+  limit point onto a far branch or tunnel past a contact without touching (`0` active
+  contact elements), weak springs can absorb an overload (`weak_springs_carry`), and an
+  unheld linear part can silently drift far past its own size.
+- **Low stiffness while a solve is still running** is not enough to stop it: weakly
+  hardened or near-limit solves can soften below 0.5 % of initial stiffness and still
+  finish cleanly.
+
 ## Solver settings and presets
 
 Model → Studies → Solver settings… (or right-click the study) has three layers, all

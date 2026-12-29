@@ -78,7 +78,9 @@ class Increment(Event):
 @dataclass(frozen=True)
 class Iteration(Event):
     """One equilibrium iteration: each residual by name (force, displacement, relative,
-    absolute, contact pressure, ...) with its criterion where the solver has one."""
+    absolute, contact pressure, ...) with its criterion where the solver has one.
+    Optional displacement increment and worst-node fields default to None so older
+    stored histories load unchanged."""
 
     kind: ClassVar[str] = "iteration"
     step: int = 1
@@ -89,6 +91,11 @@ class Iteration(Event):
     criteria: dict[str, float] = field(default_factory=dict)
     contact: int | None = None  # contact elements or points active
     loops: dict[str, int] = field(default_factory=dict)  # outer loops (contact, friction)
+    disp_increment: float | None = None  # absolute largest displacement increment (m)
+    residual_node: int | None = None  # node of largest residual force
+    residual_dof: int | None = None  # direction (DOF) of largest residual force
+    correction_node: int | None = None  # node of largest displacement correction
+    correction_dof: int | None = None  # direction (DOF) of largest displacement correction
 
 
 @dataclass(frozen=True)
@@ -587,13 +594,21 @@ _PIVOT = re.compile(r"Degree of freedom at node (\S+), component (\S+)")
 @dataclass(frozen=True)
 class Diagnosis:
     # redundant_constraints, friction_singular, pairing_failed, rigid_body, cutbacks,
-    # chattering, iterations
+    # load_limit, local_distortion, fixed_increments, chattering, iterations
     code: str
     text: str  # what it means and what to try, in plain words
 
 
-def diagnose(events: list[Event]) -> list[Diagnosis]:
+def diagnose(
+    events: list[Event],
+    *,
+    has_contact: bool | None = None,
+    run_folder: Path | None = None,
+    solver: str | None = None,
+) -> list[Diagnosis]:
     """Known patterns in a run's events as plain advice, most telling first."""
+    from puzzle.convergence_assess import known_no_contact, quick_failure_kind
+
     out: list[Diagnosis] = []
     texts = [e.text for e in events if isinstance(e, Message)]
     pivots = [m for t in texts if (m := _PIVOT.search(t))]
@@ -631,15 +646,74 @@ def diagnose(events: list[Event]) -> list[Diagnosis]:
             "parts held only through contact have a support or a bond to start from.",
         ))  # fmt: skip
     s = state(events)
-    if s.failed and s.cutbacks >= 3:
+    failure_kind, info = quick_failure_kind(
+        events, has_contact=has_contact, run_folder=run_folder
+    )
+    if failure_kind == "fixed_increments":
         out.append(Diagnosis(
-            "cutbacks",
-            f"The load step was cut back {s.cutbacks} times before the run gave up: the "
-            "increments are too large for the model, or it is held only by contact or "
-            "friction. Use more increments, ramp the load, or give the model a support or "
-            "a bond that holds it before contact closes.",
+            "fixed_increments",
+            "The solve diverged with fixed increments and no cut-backs: automatic stepping "
+            "was never tried, so this does not tell whether a static solution exists. Turn "
+            "off fixed_increments and rerun with automatic stepping (e.g. 20 increments).",
         ))  # fmt: skip
-    if _chatters(events):
+    elif s.failed and s.cutbacks >= 3:
+        if failure_kind == "load_limit":
+            out.append(Diagnosis(
+                "load_limit",
+                f"The load step was cut back {s.cutbacks} times and secant stiffness fell to "
+                f"{info['stiffness_ratio']:.3g} of initial before giving up at load fraction "
+                f"{info['t_reached']:.4g}: this points to a load limit (plastic collapse, "
+                "buckling/snap-through or friction slip), not an increment-size problem. "
+                "Adding more increments will not pass it; check capacity with a prescribed "
+                "displacement on a copy or reduce the load.",
+            ))  # fmt: skip
+        elif failure_kind == "local_distortion":
+            node_bit = f" around node {info['node']}" if info.get("node") is not None else ""
+            out.append(Diagnosis(
+                "local_distortion",
+                f"The load step stalled at load fraction {info['t_reached']:.4g} after "
+                f"{s.cutbacks} cut-backs while overall stiffness stayed healthy: residuals "
+                f"pinned{node_bit} point to local element distortion rather than a load limit. "
+                "Adding more increments rarely helps; try first-order elements (tet4 or hex8) "
+                "or refine the mesh locally.",
+            ))  # fmt: skip
+        elif failure_kind == "missing_support":
+            out.append(Diagnosis(
+                "rigid_body",
+                f"Increment 1 diverged after {s.cutbacks} cut-backs with rigid-body-scale "
+                f"movement ({info['disp_ratio']:.2g}x model size) on a model with no contact "
+                "pairs: a body or direction is not held. Check supports in all six degrees of "
+                "freedom rather than adding increments.",
+            ))  # fmt: skip
+        elif failure_kind == "unheld_contact_gap":
+            out.append(Diagnosis(
+                "unheld_contact_gap",
+                f"Increment 1 diverged after {s.cutbacks} cut-backs with rigid-body-scale "
+                f"movement ({info['disp_ratio']:.2g}x model size) on a model with contact: "
+                "both a closing gap and an unseated body look this way at t = 0. Try setting "
+                "weak_springs='auto' on a copy to separate the two.",
+            ))  # fmt: skip
+        else:
+            out.append(Diagnosis(
+                "cutbacks",
+                f"The load step was cut back {s.cutbacks} times before the run gave up: the "
+                "increments are too large for the model, or it is held only by contact or "
+                "friction. Use more increments, ramp the load, or give the model a support or "
+                "a bond that holds it before contact closes.",
+            ))  # fmt: skip
+    elif failure_kind == "local_distortion":
+        node_bit = f" around node {info['node']}" if info.get("node") is not None else ""
+        out.append(Diagnosis(
+            "local_distortion",
+            f"The solve failed at load fraction {info['t_reached']:.4g}{node_bit} from local "
+            "element distortion (nonpositive Jacobian or pinned local stall) with healthy "
+            "overall stiffness. Try first-order elements (tet4 or hex8) or check mesh quality.",
+        ))  # fmt: skip
+
+    no_contact = known_no_contact(
+        events, has_contact=has_contact, run_folder=run_folder, solver=solver
+    )
+    if _chatters(events) and not no_contact:
         out.append(Diagnosis(
             "chattering",
             "The residual swings up and down from one iteration to the next without "
@@ -765,9 +839,8 @@ def _chatters(events: list[Event]) -> bool:
     return False
 
 
-def latest_attempt(root: Path, study_name: str) -> list[Event]:
-    """The events of a study's newest run folder (`.puzzle/runs/<study>-<time>`): the
-    attempt a stored run may not record, such as a failed or stopped one."""
+def latest_attempt_folder(root: Path, study_name: str) -> Path | None:
+    """The newest run folder (`.puzzle/runs/<study>-<time>`) holding `progress.jsonl`."""
     from puzzle.project.layout import WORK_DIR
 
     slug = "".join(c if c.isalnum() else "-" for c in study_name.lower()).strip("-") or "study"
@@ -775,4 +848,11 @@ def latest_attempt(root: Path, study_name: str) -> list[Event]:
         (p for p in (root / WORK_DIR).glob(f"{slug}-*") if (p / FILE).exists()),
         key=lambda p: (p / FILE).stat().st_mtime,
     )
-    return read(folders[-1]) if folders else []
+    return folders[-1] if folders else None
+
+
+def latest_attempt(root: Path, study_name: str) -> list[Event]:
+    """The events of a study's newest run folder (`.puzzle/runs/<study>-<time>`): the
+    attempt a stored run may not record, such as a failed or stopped one."""
+    folder = latest_attempt_folder(root, study_name)
+    return read(folder) if folder is not None else []

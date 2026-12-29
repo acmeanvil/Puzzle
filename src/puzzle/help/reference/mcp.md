@@ -635,7 +635,7 @@ Arguments: `context`, `limit`, `pattern`, `problems`, `run`, `study`, `tail`.
 <!-- key: mcp:run_progress -->
 ### run_progress
 
-How a study's last solve went or is going (ADR 0054): steps, increments, cut-backs, iterations, last residuals against their criteria, equations, memory, tracked probes' last values, the solver's warnings and errors in English, and diagnoses (what a failure means and what to try). Reads the newest attempt, so a failed, stopped or running solve is included; `run` picks a stored run instead.
+How a study's last solve went or is going (ADR 0054): steps, increments, cut-backs, iterations, last residuals against their criteria, equations, memory, tracked probes' last values, warnings/errors in English, diagnoses, and `assessment` (CalculiX static non-linear verdict, confidence, evidence, counter-evidence and next step). Reads the newest attempt (failed, stopped or running included); `run` picks a stored run.
 
 Arguments: `run`, `study`.
 

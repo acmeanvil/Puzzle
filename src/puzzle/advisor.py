@@ -313,7 +313,7 @@ def advise(
         add("results", "optional", "Older results are kept until then.", "results", "Show them")
     else:
         later = "Once the study's problems are solved." if trouble else ""
-        failed = _failed_attempt(root, study) if root is not None and not trouble else ""
+        failed = _failed_attempt(root, study, project) if root is not None and not trouble else ""
         add("run", "optional" if trouble else "needed", failed or later, "run",
             "Run again" if failed else "Run")  # fmt: skip
         add("results", "optional", "Comes after a run.")
@@ -581,19 +581,41 @@ def _coaxial(project, component, contact, root) -> bool:
         return False
 
 
-def _failed_attempt(root, study: Study) -> str:
+def _failed_attempt(root, study: Study, project: Project | None = None) -> str:
     """Why the study's last attempt failed, from its progress (ADR 0054), or ''."""
-    from puzzle import progress
+    from puzzle import convergence_assess, progress
 
     try:
-        events = progress.latest_attempt(root, study.name)
+        folder = progress.latest_attempt_folder(root, study.name)
+        events = progress.read(folder) if folder is not None else []
     except OSError:
         return ""
     s = progress.state(events)
     if not s.failed and not any(isinstance(e, progress.Diverged) for e in events):
         return ""
-    found = progress.diagnose(events)
+    comp = project.objects.get(study.component) if project is not None else None
+    sliding = {"frictionless", "frictional", "rough", "no_separation"}
+    has_contact = any(c.type in sliding for c in comp.contacts) if comp is not None else None
     head = f"The last run failed ({s.failed})." if s.failed else "The last run failed."
+    if study.solver == "calculix":
+        assessed = convergence_assess.assess(
+            events,
+            folder,
+            solver=study.solver,
+            project=project,
+            study=study,
+            has_contact=has_contact,
+        )
+        if assessed.verdict in (
+            convergence_assess.VERDICT_NO_SOLUTION,
+            convergence_assess.VERDICT_FIXABLE,
+            convergence_assess.VERDICT_CANT_TELL,
+        ):
+            nxt = assessed.next_step.get("action", "")
+            return f"{head} {assessed.summary}" + (f" {nxt}" if nxt else "")
+    found = progress.diagnose(
+        events, has_contact=has_contact, run_folder=folder, solver=study.solver
+    )
     return f"{head} {found[0].text}" if found else head
 
 

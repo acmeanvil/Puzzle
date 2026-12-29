@@ -83,3 +83,28 @@ Phase 3 (2026-11-01): OpenFOAM and Code_Saturne residuals.
 - **Tests**: recorded logs in `tests/data/progress/openfoam_*` and `code_saturne_*` (the laminar channel benchmark on both: 170 iterations to residualControl on OpenFOAM, 500 listed time steps on Code_Saturne matching its residuals.csv; the heated channel on OpenFOAM with T; a k-epsilon channel stopped at 150 iterations; an expert setting OpenFOAM refuses and a negative viscosity Code_Saturne refuses); `tests/integration/test_progress_live.py` solves the laminar channel on each solver and checks iterations arriving while it solves and the convergence at the end.
 
 Left for later phases: Code_Aster trackers past SUIVI_DDL's four columns (`OBSERVATION` tables, read after each increment), trackers in Code_Aster's linear and thermal solves, OpenFOAM and Code_Saturne probes as trackers; translating more of Code_Aster's advice text.
+
+Convergence feasibility assessment (2026-12-29):
+
+- **CalculiX progress parser** (`adapters/calculix/progress.py`, `progress.py`): `Iteration`
+  gained optional `disp_increment`, `residual_node`, `residual_dof`, `correction_node` and
+  `correction_dof` fields (defaulting to `None` so older stored histories load unchanged),
+  and `_FINAL` now catches `solution seems to diverge` and `nonpositive jacobian` so
+  fixed-increment divergences count as failed runs rather than "running or stopped".
+- **Assessment** (`puzzle.convergence_assess`): evaluates CalculiX static non-linear steps
+  from their events and, defensively when present, `job.inp`, partial/full `job.frd` and
+  `solver.log`, returning a structured verdict (`converged`, `converged_suspect`,
+  `likely_fixable`, `likely_no_solution`, `cant_tell_yet`, `not_assessed`), confidence,
+  cause, evidence with units and comparisons (movements normalised by the mesh bounding-box
+  diagonal), counter-evidence (`against`), and a next step with a machine-readable code.
+  Fixed-increment failures with 0 cut-backs stay `cant_tell_yet`; stiffness collapse is
+  applied only after cut-backs and failure (never to stop a running solve); healthy global
+  stiffness with single-node residual pinning points to local element distortion; finished
+  runs are screened for weak springs carrying load, rigid-body drift, contact tunnelling
+  and elastic NLGEOM branch jumps.
+- **Surfaces and diagnoses**: MCP `run_progress` exposes `assessment` alongside its
+  existing keys; `progress.diagnose()` now reports `load_limit`, `local_distortion`,
+  `fixed_increments`, `rigid_body` and `unheld_contact_gap` instead of misleading
+  `cutbacks` advice, and silences `chattering` when a model is known to have no contact;
+  the Advisor (`advisor._failed_attempt`) consults the assessment for CalculiX so it never
+  contradicts `run_progress`.
