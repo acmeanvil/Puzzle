@@ -712,6 +712,13 @@ Arguments: `name`.
 
 The skills: one line each, saying when to read it (`skill_read`).
 
+<!-- key: mcp:solve_followup -->
+### solve_followup
+
+A follow-up solve that settles what run_progress's assessment could not (ADR 0054; CalculiX static non-linear studies): one cheap variant of the study on a copy, never stored, never the study's newest attempt, the project unchanged. `followup`: auto_stepping, default_controls, smaller_steps, displacement_control (`movement` m, else sized from the attempt), weak_springs, first_order_elements, softer_contact or buckling; left out, the assessment's next step (nothing run when none is worth it). Returns what was changed, whether the physics changed, what happened, what it settles and doesn't, the revised verdict with numbers, cost, and `next` (edits for the study). A run: refused at advise, a proposal at propose, counted against the budget at act_in_budget.
+
+Arguments: `followup`, `movement`, `study`, `timeout_s`.
+
 <!-- key: mcp:solver_settings -->
 ### solver_settings
 
@@ -796,7 +803,7 @@ Load a group of tools by area (the built-in agent starts with a core set; readin
 - results: more results: derived results, probes and paths, integrals, histories, exports, solver logs
 - operators: operators, recipes and the schematic: values, adding, wiring, exports
 - optimisation: design of experiments and optimisers
-- solvers: solvers here, their settings, solver shoot-outs, remote hosts, the job runner, nuclear data libraries
+- solvers: solvers here, their settings, solver shoot-outs, follow-up solves that settle convergence, remote hosts, the job runner, nuclear data libraries
 - project: versions, archives, the skills list, tools described
 
 Arguments: `group`.

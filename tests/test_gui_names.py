@@ -24,7 +24,10 @@ from puzzle.gui.tree import ROLE  # noqa: E402
 from puzzle.gui.window import MainWindow  # noqa: E402
 
 ROOT = Path(__file__).parents[1]
-PROJECTS = [ROOT / "examples" / "cantilever", *sorted((ROOT / "benchmarks").glob("*/"))]
+PROJECTS = [
+    ROOT / "examples" / "cantilever",
+    *sorted(p.parent for p in (ROOT / "benchmarks").glob("*/project.toml")),
+]
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 SNAKE = re.compile(r"(?<![\w./])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![\w.])")
 WORDS = re.compile(r"\b(null|None)\b|\b\d+ items?\b")

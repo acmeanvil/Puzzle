@@ -71,10 +71,10 @@ GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
                    "schematic")),
     "optimisation": ("design of experiments and optimisers",
                      ("optimisation_points", "optimisation_run", "optimisation_apply")),
-    "solvers": ("solvers here, their settings, solver shoot-outs, remote hosts, the job runner, "
-                "nuclear data libraries",
+    "solvers": ("solvers here, their settings, solver shoot-outs, follow-up solves that settle "
+                "convergence, remote hosts, the job runner, nuclear data libraries",
                 ("solvers_list", "pardiso_build", "solver_settings", "solver_settings_set",
-                 "solver_shootout", "nuclear_data",
+                 "solver_shootout", "nuclear_data", "solve_followup",
                  "hosts_list", "host_check", "jobs_list", "job_resume", "job_cancel")),
     "project": ("versions, archives, the skills list, tools described",
                 ("versions_list", "version_save", "version_restore", "project_archive",

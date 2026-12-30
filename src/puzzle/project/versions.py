@@ -650,6 +650,7 @@ def describe_command(c: dict) -> str:
     words = {"edit": "Edited", "create": "Created", "delete": "Deleted", "run_study": "Ran",
              "run_optimisation": "Ran optimisation", "run_convergence": "Checked convergence of",
              "run_adapt": "Adapted the mesh of", "run_mesh_shootout": "Mesh shoot-out of",
+             "run_followup": "Followed up",
              "undo": "Undid a change", "redo": "Redid a change",
              "restore_version": "Restored version",
              "add_library_material": "Added material", "copy_component": "Copied",

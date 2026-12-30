@@ -23,20 +23,9 @@ failed or stopped solve keeps it too, in its run folder.
    - `redundant_constraints`: a node held twice (contact plus a tie or a support).
    - `rigid_body`: something is not held; add a support, or a bond for parts held only
      by contact.
-   - `fixed_increments`: the solve diverged with `fixed_increments` on and 0 cut-backs.
-     Automatic stepping was never tried, so this does not tell whether a solution exists;
-     turn off `fixed_increments` and rerun with automatic stepping (e.g. `increments: 20`).
-   - `load_limit`: after cut-backs, secant stiffness collapsed below 0.5% of initial
-     before giving up (plastic collapse, buckling/snap-through, or friction slip). Adding
-     more increments will not pass this limit; measure capacity on a copy with a
-     prescribed displacement, or change the physical problem (lower load, hardening,
-     support, geometry).
-   - `local_distortion`: the run stalled at a load fraction while overall stiffness stayed
-     healthy and residuals pinned on one node (or a nonpositive Jacobian occurred). Adding
-     more increments rarely helps; try first-order elements (`tet4` or `hex8`) or refine
-     around that node on a copy.
-   - `unheld_contact_gap`: increment 1 blew up on a model with contact. Set
-     `weak_springs: "auto"` on a copy to tell a closing gap apart from an unseated body.
+   - `fixed_increments`, `load_limit`, `local_distortion`, `unheld_contact_gap`: read the
+     assessment and settle it with `solve_followup` (below), not by copying the study by
+     hand. Don't double increments on a `load_limit`: it won't pass it.
    - `cutbacks`: the steps are too large; raise the step's increments (stationary steps
      with contact or plasticity take `increments`), or hold the model before contact.
    - `chattering`: contact opening and closing in turn; more increments, or a softer
@@ -70,15 +59,43 @@ Verdicts:
   an elastic large-deflection branch jump). Do not trust the result before verifying.
 - `likely_fixable`: failed, but overall stiffness stayed healthy (e.g. local element
   distortion pinned on one node, or chattering contact without collapse). Try the
-  suggested numerical/mesh change on a copy rather than giving up on the design.
+  suggested change with `solve_followup` rather than giving up on the design.
 - `likely_no_solution`: failed after cut-backs with global stiffness collapse (or
   rigid-body blow-up at t = 0 with no contact). Do not waste runs doubling increments;
   check capacity or change the physical problem.
 - `cant_tell_yet`: honest uncertainty (fixed increments with 0 cut-backs, unheld body
-  with contact at t = 0, still running, or borderline signals). Follow `next_step` to
-  settle it cheaply on a copy.
+  with contact at t = 0, still running, or borderline signals). Settle it with
+  `solve_followup`.
 - `not_assessed`: solver or analysis step is outside scope (other solvers, thermal,
   modal, buckling, dynamics, or plain linear static without drift).
+
+## Settling it: `solve_followup`
+
+`solve_followup(study="<study>")` takes the assessment's `next_step`: it solves one
+cheap variant on a copy (the project, the study and its results unchanged; never the
+study's newest attempt), assesses that run too, and returns `changed`, `physics_changed`,
+`settled`, `not_settled`, `revised` (verdict, confidence, numbers), `cost` and `next`
+(`commands`: the edits that make the study itself work, to submit). It is a run: a
+proposal at propose, counted against the budget. `ran: false` means nothing was worth
+solving (read `why`). Pick one yourself with `followup`:
+- `auto_stepping` (fixed increments, 0 cut-backs), `default_controls` (the study's own
+  tight limits), `smaller_steps` (a finished run that may have jumped or tunnelled),
+  `softer_contact` (chattering): numerics only; a clean finish shows a solution exists.
+- `first_order_elements` (a stall pinned on one node, healthy stiffness): a solution on
+  stiffer elements; after a global collapse it proves nothing.
+- `weak_springs` (unheld at t = 0 with contact): reports the springs' share; under 0.1 %
+  the gap just closes, more and the body never seats.
+- `displacement_control` (a load limit): the face's peak reaction under a prescribed
+  movement (`movement` m, else sized from the attempt). Only one force rising along one
+  axis; a pressure, several loads or a temperature change are refused with `offered`.
+- `buckling`: the linear buckling factor. On a finished run in doubt (`possible_buckling`)
+  it answers: 0.95 or less, the state is likely unstable; 1.25 or more, buckling is not the
+  worry. On a failed run (geometric limit) it never decides alone.
+
+`too_close_to_call`: the displacement-driven peak is within 5 % of the wanted load. A
+prescribed movement holds the face from tilting, so its peak differed from the force
+limit by about 2 % either way: tell the user the load is at the limit, neither safe nor
+proven impossible; lower it or add margin. "Still can't tell" is an answer, not a fault.
 
 When to disagree with `assessment`:
 - Read `against` every time. If the run folder (`.frd` or `job.inp`) was missing or

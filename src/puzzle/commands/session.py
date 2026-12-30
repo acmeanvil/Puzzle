@@ -40,6 +40,7 @@ from puzzle.commands.model import (
     EditOp,
     RunAdapt,
     RunConvergence,
+    RunFollowup,
     RunMeshShootout,
     RunOptimisation,
     RunShootout,
@@ -64,7 +65,8 @@ from puzzle.project.store import load_project, save_project
 
 KINDS: dict[str, type[ProjectObject]] = {cls.kind: cls for cls in OBJECT_TYPES}
 RUNS = frozenset(c.model_fields["command"].default for c in (
-    RunStudy, RunOptimisation, RunConvergence, RunAdapt, RunMeshShootout, RunShootout))  # fmt: skip
+    RunStudy, RunOptimisation, RunConvergence, RunAdapt, RunMeshShootout, RunShootout,
+    RunFollowup))  # fmt: skip
 CONFIRM_WITHIN = timedelta(minutes=15)
 LEVELS = ("advise", "propose", "act_in_budget", "act")  # each may do what those before may
 
@@ -241,7 +243,12 @@ class Session:
             seq = self._log(
                 {"type": "command", "actor": actor.to_dict(), "command": _dump(cmd), "result": data}
             )
-            if solved_from is not None and failed is None and gate.refused is None:
+            if (
+                solved_from is not None
+                and failed is None
+                and gate.refused is None
+                and not isinstance(cmd, RunFollowup)
+            ):  # a copy solved, not the study
                 self._mark_solved(solved_from, name)  # the state it solved from works
         if failed is not None:
             raise failed
@@ -1223,6 +1230,18 @@ class Session:
                                            cmd.quantities, cmd.tolerance,
                                            on_output=on_output)  # fmt: skip
             return out, {"study": st.name, "passed": out["passed"]}
+        if isinstance(cmd, RunFollowup):  # ADR 0054: a variant on a copy, never stored
+            from puzzle import convergence_followup as followup
+
+            st = resolve(project, cmd.study, Study)
+            out = followup.run(project, st, self.root, followup=cmd.followup,
+                               movement=cmd.movement, timeout_s=cmd.timeout_s,
+                               on_output=on_output, on_event=on_event,
+                               cancel=cancel)  # fmt: skip
+            brief = {"study": st.name, "followup": out["followup"], "ran": out["ran"]}
+            if out.get("revised"):
+                brief["revised"] = out["revised"]["verdict"]
+            return out, brief
         if isinstance(cmd, RunShootout):
             from puzzle.shootout import shootout_report
 

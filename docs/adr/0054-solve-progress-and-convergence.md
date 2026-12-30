@@ -108,3 +108,14 @@ Convergence feasibility assessment (2026-12-29):
   `cutbacks` advice, and silences `chattering` when a model is known to have no contact;
   the Advisor (`advisor._failed_attempt`) consults the assessment for CalculiX so it never
   contradicts `run_progress`.
+- **Follow-up solves** (2026-12-29): `puzzle.convergence_followup` takes the assessment's
+  next step. The run command `run_followup` (MCP `solve_followup`, CLI `puzzle followup`;
+  gated and counted like `run_study`; no GUI yet) solves one variant on a copy into
+  `.puzzle/runs/followups/`, never stored and never the study's newest attempt:
+  automatic stepping, default step controls, smaller steps, displacement control (one
+  force along one axis, else refused with alternatives offered), weak springs,
+  first-order elements, a softer contact or linear buckling. Each says whether it changed
+  numerics or physics; its run is assessed again (a suspect finish proves nothing), and a
+  displacement-driven peak within 5 % of the wanted load is too close to call. Finer
+  steps count as the same state only when contact, displacements and reactions agree: a
+  prescribed movement makes the largest displacement the same whatever the part did.

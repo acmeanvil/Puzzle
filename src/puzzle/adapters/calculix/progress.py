@@ -214,9 +214,7 @@ class CalculixProgress(Parser):
             if not residuals:
                 return []
             disp_incr = (
-                abs(self.incr)
-                if self.incr is not None and self.unit[1] == "displacement"
-                else None
+                abs(self.incr) if self.incr is not None and self.unit[1] == "displacement" else None
             )
             number, _, _ = self._puzzle_step()
             return [

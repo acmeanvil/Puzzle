@@ -161,6 +161,24 @@ class RunShootout(_Command):
     solves: ClassVar[bool] = True
 
 
+class RunFollowup(_Command):
+    """One cheap variant of a CalculiX static non-linear study, solved on a copy and
+    judged (ADR 0054): `followup` one of `convergence_followup.FOLLOWUPS`, or the one its
+    newest attempt's assessment points to. Never changes the project; never stored."""
+
+    command: Literal["run_followup"] = "run_followup"
+    study: str
+    followup: (
+        Literal["auto_stepping", "default_controls", "smaller_steps", "displacement_control",
+                "weak_springs", "first_order_elements", "softer_contact", "buckling"] | None
+    ) = None  # fmt: skip
+    movement: float | None = Field(default=None, gt=0, description="m, displacement control")
+    timeout_s: float | None = Field(default=None, gt=0)
+    undoable: ClassVar[bool] = False
+    edits_model: ClassVar[bool] = False
+    solves: ClassVar[bool] = True
+
+
 class SetAutonomy(_Command):
     """Change what agents may do here. Users only; "act" needs a second confirmation."""
 
@@ -186,6 +204,7 @@ Command = Annotated[
     | RunAdapt
     | RunMeshShootout
     | RunShootout
+    | RunFollowup
     | SetAutonomy,
     Field(discriminator="command"),
 ]

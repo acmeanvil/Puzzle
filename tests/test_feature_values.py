@@ -16,7 +16,7 @@ from puzzle.project.store import load_project
 REPO = Path(__file__).parent.parent
 EXAMPLE = REPO / "examples" / "cantilever"
 PROJECTS = [EXAMPLE, REPO / "examples" / "bracket_assembly",
-            *sorted(p for p in (REPO / "benchmarks").iterdir() if p.is_dir())]  # fmt: skip
+            *sorted(p.parent for p in (REPO / "benchmarks").glob("*/project.toml"))]  # fmt: skip
 
 
 @pytest.fixture

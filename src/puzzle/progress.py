@@ -646,9 +646,7 @@ def diagnose(
             "parts held only through contact have a support or a bond to start from.",
         ))  # fmt: skip
     s = state(events)
-    failure_kind, info = quick_failure_kind(
-        events, has_contact=has_contact, run_folder=run_folder
-    )
+    failure_kind, info = quick_failure_kind(events, has_contact=has_contact, run_folder=run_folder)
     if failure_kind == "fixed_increments":
         out.append(Diagnosis(
             "fixed_increments",

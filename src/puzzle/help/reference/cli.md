@@ -256,6 +256,22 @@ an imported field's verification report.
 | `--tolerance` | mm (default: 2 %% of the target, or the data's spacing) |
 | `--json` |   |
 
+<!-- key: cli:followup -->
+### puzzle followup
+
+one cheap variant of a failed or suspect CalculiX static non-linear study, on a copy, judged (ADR 0054).
+
+`puzzle followup [-h] [--followup NAME] [--movement M] [--timeout S] [--json] project study`
+
+| Argument | What |
+| --- | --- |
+| `project` |   |
+| `study` |   |
+| `--followup` | auto_stepping, default_controls, smaller_steps, displacement_control, weak_springs, first_order_elements, softer_contact or buckling; default: the assessment's next step |
+| `--movement` | displacement control's prescribed movement (m) |
+| `--timeout` | the solve's time limit (s) |
+| `--json` | the whole answer as JSON |
+
 <!-- key: cli:gui -->
 ### puzzle gui
 

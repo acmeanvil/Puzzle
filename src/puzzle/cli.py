@@ -596,6 +596,23 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="levels and verdicts as JSON")
     p.set_defaults(handler=_convergence)
 
+    p = sub.add_parser("followup", help="one cheap variant of a failed or suspect CalculiX "
+                       "static non-linear study, on a copy, judged (ADR 0054)")  # fmt: skip
+    p.add_argument("project", type=Path)
+    p.add_argument("study")
+    p.add_argument(
+        "--followup",
+        metavar="NAME",
+        help="auto_stepping, default_controls, "
+        "smaller_steps, displacement_control, weak_springs, first_order_elements, "
+        "softer_contact or buckling; default: the assessment's next step",
+    )
+    p.add_argument("--movement", type=float, metavar="M", help="displacement control's "
+                   "prescribed movement (m)")  # fmt: skip
+    p.add_argument("--timeout", type=float, metavar="S", help="the solve's time limit (s)")
+    p.add_argument("--json", action="store_true", help="the whole answer as JSON")
+    p.set_defaults(handler=_followup)
+
     p = sub.add_parser("adapt", help="mesh again from the error estimate, pass after "
                        "pass, until it is at a target (ADR 0066)")  # fmt: skip
     p.add_argument("project", type=Path)
@@ -1614,6 +1631,30 @@ def _convergence(args) -> int:
     else:
         print("\n".join(conv.lines(lv, vs)))
     return 0 if vs and all(v.state == "converged" for v in vs) else 1
+
+
+def _followup(args) -> int:
+    """ADR 0054: a follow-up solve on a copy of the study, and what it settles."""
+    import json
+
+    from puzzle.commands import Session
+
+    out = Session(args.project).submit({"command": "run_followup", "study": args.study,
+                                        "followup": args.followup, "movement": args.movement,
+                                        "timeout_s": args.timeout}).run  # fmt: skip
+    if args.json:
+        print(json.dumps(out, indent=1, default=str))
+        return 0
+    if not out["ran"]:
+        print(f"Nothing run: {out['why']}")
+        return 0
+    r = out["revised"]
+    print(f"Follow-up: {out['followup']} ({out['kind']}): " + "; ".join(out["changed"]))
+    print(f"Settled: {out['settled']}")
+    print(f"Not settled: {out['not_settled']}")
+    print(f"Verdict: {r['verdict']} ({r['confidence']}): {r['summary']}")
+    print(f"Next: {out['next']['action']}")
+    return 0
 
 
 def _adapt(args) -> int:

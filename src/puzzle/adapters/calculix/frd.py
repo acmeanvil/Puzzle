@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from puzzle.fortran import fortran_float
 from puzzle.results.model import Field, Results, StepResult
 
 # CalculiX block name -> (Puzzle field name, components).
@@ -118,4 +119,4 @@ def _block(lines: list[str], i: int) -> tuple[int, Field | None]:
 
 def _values(text: str) -> list[float]:
     text = text.rstrip()
-    return [float(text[j : j + 12]) for j in range(0, len(text), 12)]
+    return [fortran_float(text[j : j + 12]) for j in range(0, len(text), 12)]

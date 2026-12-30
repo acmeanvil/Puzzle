@@ -34,6 +34,7 @@ from typing import Any
 
 import numpy as np
 
+from puzzle.fortran import fortran_float
 from puzzle.progress import (
     Converged,
     Diverged,
@@ -100,6 +101,29 @@ CEILING_LOAD_GAIN = 0.015
 
 # Cross-sectional PEEQ yield fraction >= 85% across a slab reinforces plastic-hinge collapse.
 PLASTIC_HINGE_FRACTION = 0.85
+
+# Study-limit defaults (CalculiX *CONTROLS and Puzzle's own): a limit is only named when it is
+# set tighter than these by the margins below.
+DEFAULT_CUTBACKS = 5  # I_A
+DEFAULT_DIVERGENCE_AFTER = 4  # I_0
+DEFAULT_MAX_ITERATIONS = 16  # I_C
+DEFAULT_TOLERANCE = (0.005, 0.01)  # R_n, C_n
+# Puzzle's default smallest increment is 1e-4 of the largest. With a cut-back factor of 0.25 a
+# value 10x that still allows ~5 cut-backs from the largest increment, so only a larger one
+# can end a run before the cut-back limit does.
+MIN_INCREMENT_MARGIN = 10.0
+TOLERANCE_MARGIN = 10.0  # a criterion one decade tighter than default is already unusual
+
+# Slender compression estimate for finished solves. Imperfections are amplified by
+# 1/(1 - P/Pcr), 5x at 0.8. Euler's formula governs only for slender members: below
+# L/r of 20 the member yields or crushes first. A bar is a body at least 3 section
+# extents long.
+BUCKLING_NEAR = 0.8
+BUCKLING_MIN_SLENDERNESS = 20.0
+BAR_MIN_LENGTH_TO_SECTION = 3.0
+# Reactions at interior points of the length (laterally held, or distributed loads) above
+# this share of all nodal forces make a single-span column estimate meaningless.
+INTERIOR_FORCE_SHARE = 0.10
 
 # Defensive size caps for files in a run folder so large/corrupt runs never hang.
 MAX_INP_BYTES = 120_000_000
@@ -200,6 +224,40 @@ class _DeckInfo:
     has_tet10: bool = False
     model_size: float | None = None
     coords: dict[int, tuple[float, float, float]] | None = None
+    step_tags: list[int] = field(default_factory=list)  # Puzzle's step per CalculiX *STEP
+    limits: dict[int, _Limits] = field(default_factory=dict)  # by Puzzle step number
+
+    def ccx_index(self, step: int) -> int:
+        """CalculiX's own number (1-based) of Puzzle's step; helper steps are tagged 0."""
+        if step in self.step_tags:
+            return self.step_tags.index(step) + 1
+        return step
+
+
+@dataclass
+class _Limits:
+    """What lets a step stop itself, as written (None: not set, the default holds)."""
+
+    first: float | None = None
+    period: float = 1.0
+    min_inc: float | None = None
+    max_inc: float | None = None
+    fixed: bool = False
+    cutbacks: int | None = None
+    divergence_after: int | None = None
+    max_iterations: int | None = None
+    tol_force: float | None = None
+    tol_corr: float | None = None
+
+
+def _floats(line: str) -> list[float]:
+    out: list[float] = []
+    for part in line.split(","):
+        try:
+            out.append(float(part))
+        except ValueError:
+            out.append(math.nan)
+    return out
 
 
 def _read_deck(folder: Path | None, *, need_coords: bool = False) -> _DeckInfo:
@@ -228,15 +286,60 @@ def _read_deck(folder: Path | None, *, need_coords: bool = False) -> _DeckInfo:
     n_nodes = 0
     coords: dict[int, tuple[float, float, float]] | None = {} if need_coords else None
     max_stored_coords = 200_000
+    tag: int | None = None
+    ordinal = 0
+    expect = ""  # the data line a card is waiting for
+    lim = _Limits()
+    cur_step = 0
+    cut_state = _Limits()  # *CONTROLS persist from step to step
 
     try:
         with path.open("r", encoding="utf-8", errors="replace") as f:
             for raw in f:
                 s = raw.strip()
+                if s.startswith("** puzzle step"):
+                    with contextlib.suppress(ValueError):
+                        tag = int(s.split()[-1])
+                    continue
                 if not s or s.startswith("**"):
+                    continue
+                if expect and not s.startswith("*"):
+                    vals = _floats(s)
+                    if expect == "static" and len(vals) >= 2:
+                        lim.first, lim.period = vals[0], vals[1] or 1.0
+                        lim.min_inc = vals[2] if len(vals) > 2 and vals[2] == vals[2] else None
+                        lim.max_inc = vals[3] if len(vals) > 3 and vals[3] == vals[3] else None
+                    elif expect == "time" and len(vals) >= 8:
+                        cut_state.divergence_after = int(vals[0])
+                        cut_state.max_iterations = int(vals[3])
+                        cut_state.cutbacks = int(vals[7])
+                    elif expect == "field" and len(vals) >= 2:
+                        cut_state.tol_force, cut_state.tol_corr = vals[0], vals[1]
+                    expect = ""
                     continue
                 if s.startswith("*"):
                     up = s.upper()
+                    expect = ""
+                    compact = up.replace(" ", "")
+                    if up.startswith("*STEP"):
+                        ordinal += 1
+                        cur_step = tag if tag is not None else ordinal
+                        info.step_tags.append(cur_step)
+                        tag = None
+                        lim = _Limits()
+                    elif up.startswith("*STATIC"):
+                        lim.fixed = "DIRECT" in up
+                        expect = "static"
+                    elif compact.startswith("*CONTROLS,PARAMETERS=TIMEINCREMENTATION"):
+                        expect = "time"
+                    elif compact.startswith("*CONTROLS,PARAMETERS=FIELD"):
+                        expect = "field"
+                    elif compact.startswith("*ENDSTEP") and cur_step:
+                        lim.cutbacks = cut_state.cutbacks
+                        lim.divergence_after = cut_state.divergence_after
+                        lim.max_iterations = cut_state.max_iterations
+                        lim.tol_force, lim.tol_corr = cut_state.tol_force, cut_state.tol_corr
+                        info.limits[cur_step] = lim
                     in_node = up.startswith("*NODE") and not up.startswith("*NODE ")
                     if "*CONTACT PAIR" in up or "GAPUNI" in up:
                         has_contact = True
@@ -313,7 +416,7 @@ def _parse_frd_floats(text: str, count: int) -> list[float] | None:
         if not chunk:
             break
         try:
-            out.append(float(chunk))
+            out.append(fortran_float(chunk))
         except ValueError:
             return None
     return out if len(out) >= count else None
@@ -533,6 +636,7 @@ class _IterPoint:
     corr_node: int | None
     corr_dof: int | None
     contact: int | None
+    ratios: dict[str, float] | None = None  # residual / criterion basis, as logged
 
 
 @dataclass
@@ -629,8 +733,18 @@ def _backfill_from_log(folder: Path | None) -> tuple[list[_IterPoint], list[_Inc
                             cur_cdof = int(m[4]) if m[4] else None
                         iters.append(
                             _IterPoint(
-                                step, inc, att, it_num, inc_size, step_time,
-                                cur_disp, cur_rnode, cur_rdof, cur_cnode, cur_cdof, last_contact,
+                                step,
+                                inc,
+                                att,
+                                it_num,
+                                inc_size,
+                                step_time,
+                                cur_disp,
+                                cur_rnode,
+                                cur_rdof,
+                                cur_cnode,
+                                cur_cdof,
+                                last_contact,
                             )
                         )
                     elif s == "convergence" or s.startswith("convergence;"):
@@ -692,10 +806,19 @@ def _extract_from_events(events: list[Event]) -> tuple[list[_IterPoint], list[_I
                 cur_last_disp = abs(e.disp_increment)
             iters.append(
                 _IterPoint(
-                    e.step, e.increment, cur_att, e.number, cur_size, cur_time,
+                    e.step,
+                    e.increment,
+                    cur_att,
+                    e.number,
+                    cur_size,
+                    cur_time,
                     abs(e.disp_increment) if e.disp_increment is not None else None,
-                    e.residual_node, e.residual_dof, e.correction_node, e.correction_dof,
+                    e.residual_node,
+                    e.residual_dof,
+                    e.correction_node,
+                    e.correction_dof,
                     e.contact,
+                    dict(e.residuals),
                 )
             )
         elif isinstance(e, Converged):
@@ -750,16 +873,37 @@ class _Metrics:
     contact_el_changes_last_inc: int = 0
     contact_el_oscillations_last_inc: int = 0
     has_disp_data: bool = False
+    n_steps: int = 1
+    last_inc_attempts: int = 0
+    last_att_size: float | None = None
+    last_att_iterations: int = 0
+    last_att_ratios: list[dict[str, float]] = field(default_factory=list)
+
+    def at(self) -> str:
+        """Where the run stood, naming the step when there are several."""
+        where = f"load fraction {self.t_reached:.4g} of {self.end_time:g}"
+        if self.n_steps > 1:
+            where += f" within step {self.last_step} of {self.n_steps}"
+        return where
 
 
 def _compute_metrics(
-    iters: list[_IterPoint], incs: list[_IncPoint], end_time: float | None
+    iters: list[_IterPoint],
+    incs: list[_IncPoint],
+    end_time: float | None,
+    step: int | None = None,
+    n_steps: int = 1,
 ) -> _Metrics:
-    m = _Metrics(end_time=end_time if end_time and end_time > 0 else 1.0)
+    """Metrics of one step: `step` (the one that failed or ran last) when given, else the
+    step of the newest iteration. A step that began but printed no iteration yet must not
+    borrow the previous step's numbers."""
+    m = _Metrics(end_time=end_time if end_time and end_time > 0 else 1.0, n_steps=n_steps)
+    if step is not None:
+        m.last_step = step
     if not iters and not incs:
         return m
 
-    last_step = iters[-1].step if iters else incs[-1].step
+    last_step = step if step is not None else (iters[-1].step if iters else incs[-1].step)
     m.last_step = last_step
     step_iters = [r for r in iters if r.step == last_step]
     step_incs = [c for c in incs if c.step == last_step]
@@ -798,11 +942,7 @@ def _compute_metrics(
     sizes = [c.size for c in conv_incs if c.size is not None and c.size > 0]
     if sizes:
         m.shrink_ratio = min(sizes) / sizes[0]
-    if (
-        len(conv_incs) >= 4
-        and conv_incs[-1].time is not None
-        and conv_incs[-4].time is not None
-    ):
+    if len(conv_incs) >= 4 and conv_incs[-1].time is not None and conv_incs[-4].time is not None:
         m.load_gain_last3 = (conv_incs[-1].time - conv_incs[-4].time) / m.end_time
     m.ceiling_stalled = bool(
         m.shrink_ratio is not None
@@ -823,6 +963,10 @@ def _compute_metrics(
         last_key = (step_iters[-1].step, step_iters[-1].inc, step_iters[-1].att)
         last_att_iters = [r for r in step_iters if (r.step, r.inc, r.att) == last_key]
         last_inc_iters = [r for r in step_iters if r.inc == last_key[1]]
+        m.last_inc_attempts = max((r.att for r in last_inc_iters), default=0)
+        m.last_att_size = last_att_iters[-1].size if last_att_iters else None
+        m.last_att_iterations = len(last_att_iters)
+        m.last_att_ratios = [r.ratios for r in last_att_iters if r.ratios]
 
         last_att_du = max(
             (r.disp_incr for r in last_att_iters if r.disp_incr is not None), default=None
@@ -858,6 +1002,509 @@ def _compute_metrics(
     return m
 
 
+# --- Limits the study sets on itself (gap: a setting ended the run) ----------------------
+
+
+@dataclass(frozen=True)
+class _LimitHit:
+    setting: str  # the study's name for it
+    value: str
+    default: str
+    why: str  # what in the run shows it was reached, in words
+
+
+def _merge_limits(deck_lim: _Limits | None, study: Any, step: int) -> _Limits:
+    """The deck's limits for the step, with what only the study states filled in."""
+    out = deck_lim or _Limits()
+    if study is None:
+        return out
+    try:
+        steps = study.solve_steps()
+        settings = dict(steps[step - 1].settings) if 1 <= step <= len(steps) else {}
+        own = dict(getattr(study, "solver_settings", {}).get("calculix", {}))
+    except Exception:  # noqa: BLE001 - an odd study object is less evidence, not an error
+        return out
+
+    def num(key: str) -> float | None:
+        v = settings.get(key)
+        try:
+            return float(v)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return None
+
+    if deck_lim is None or not deck_lim.fixed:
+        out.fixed = out.fixed or bool(settings.get("fixed_increments"))
+    n = num("increments")
+    if out.min_inc is None and num("min_increment") is not None:
+        out.min_inc, out.period = num("min_increment"), 1.0
+        out.max_inc = out.max_inc or (1.0 / n if n else None)
+    if out.max_iterations is None and num("max_iterations") is not None:
+        out.max_iterations = int(num("max_iterations"))
+    if out.tol_force is None and num("tolerance") is not None:
+        out.tol_force = out.tol_corr = num("tolerance")
+    if out.cutbacks is None and "cutbacks" in own:
+        out.cutbacks = int(own["cutbacks"])
+    if out.divergence_after is None and "divergence_check_after" in own:
+        out.divergence_after = int(own["divergence_check_after"])
+    return out
+
+
+def _worst(r: dict[str, float], crit: dict[str, float]) -> float:
+    return max((v / crit[k] for k, v in r.items() if crit.get(k)), default=math.inf)
+
+
+def _limit_hits(lim: _Limits, m: _Metrics, reason: str) -> list[_LimitHit]:
+    """Settings that, going by the run's own numbers, ended it. Each needs both the setting
+    tighter than its default and the run showing that limit was the one reached."""
+    hits: list[_LimitHit] = []
+    low = reason.lower()
+    longest = lim.max_inc or lim.first
+    if lim.min_inc and longest and lim.period:
+        smallest = lim.min_inc / lim.period
+        default_min = 1e-4 * longest / lim.period
+        if "smaller than minimum" in low and smallest >= MIN_INCREMENT_MARGIN * default_min:
+            hits.append(
+                _LimitHit(
+                    "min_increment",
+                    f"{smallest:.3g} of the step",
+                    f"{default_min:.3g} (1e-4 of the largest increment)",
+                    "the run ended with 'increment size smaller than minimum': the smallest "
+                    "increment allowed is too large to leave room for the usual cut-backs",
+                )
+            )
+    if (
+        lim.cutbacks is not None
+        and lim.cutbacks < DEFAULT_CUTBACKS
+        and "too many cutbacks" in low
+        and m.last_inc_attempts >= lim.cutbacks
+    ):
+        hits.append(
+            _LimitHit(
+                "cutbacks",
+                str(lim.cutbacks),
+                f"{DEFAULT_CUTBACKS} (CalculiX)",
+                f"the last increment was tried {m.last_inc_attempts} times and the run ended "
+                "with 'too many cutbacks'",
+            )
+        )
+    ratios = m.last_att_ratios
+    crit = {"force": DEFAULT_TOLERANCE[0], "displacement": DEFAULT_TOLERANCE[1]}
+    if ratios and m.last_att_iterations:
+        first, last = _worst(ratios[0], crit), _worst(ratios[-1], crit)
+        if (
+            lim.max_iterations is not None
+            and lim.max_iterations < DEFAULT_MAX_ITERATIONS
+            and m.last_att_iterations >= lim.max_iterations
+            and last < first
+        ):
+            hits.append(
+                _LimitHit(
+                    "max_iterations",
+                    str(lim.max_iterations),
+                    f"{DEFAULT_MAX_ITERATIONS} (CalculiX)",
+                    f"the last attempt used all {m.last_att_iterations} iterations allowed while "
+                    "its residual was still falling",
+                )
+            )
+        if (
+            lim.divergence_after is not None
+            and lim.divergence_after < DEFAULT_DIVERGENCE_AFTER
+            and m.last_inc_attempts > 1
+            and m.last_att_iterations <= lim.divergence_after + 2
+            and last < first
+        ):
+            hits.append(
+                _LimitHit(
+                    "divergence_check_after",
+                    str(lim.divergence_after),
+                    f"{DEFAULT_DIVERGENCE_AFTER} (CalculiX)",
+                    f"the last attempt was cut after {m.last_att_iterations} iteration(s) although "
+                    "its residual had fallen since its first",
+                )
+            )
+        tight = [
+            (name, v, d)
+            for name, v, d in (
+                ("force", lim.tol_force, DEFAULT_TOLERANCE[0]),
+                ("displacement", lim.tol_corr, DEFAULT_TOLERANCE[1]),
+            )
+            if v is not None and v <= d / TOLERANCE_MARGIN
+        ]
+        passed = [r for r in ratios if _worst(r, crit) <= 1.0]
+        if tight and passed:
+            name, v, d = tight[0]
+            hits.append(
+                _LimitHit(
+                    "tolerance",
+                    f"{v:.3g}",
+                    f"{d:g} (CalculiX)",
+                    "an iteration of the last attempt already met the default criteria "
+                    f"(worst ratio {_worst(min(passed, key=lambda r: _worst(r, crit)), crit):.2g} "
+                    "of their limits) but not the study's tighter one",
+                )
+            )
+    return hits
+
+
+def _limit_text(hits: list[_LimitHit]) -> str:
+    return "; ".join(f"{h.setting} = {h.value} (default {h.default}): {h.why}" for h in hits)
+
+
+# --- Slender compression estimate (gap: finished is not the same as stable) ---------------
+
+_NODES_PER_ELEMENT = {"C3D4": 4, "C3D10": 10, "C3D8": 8, "C3D8R": 8, "C3D8I": 8,
+                      "C3D20": 20, "C3D20R": 20}  # fmt: skip
+_HEX_TETS = ((0, 1, 3, 4), (1, 2, 3, 6), (1, 4, 5, 6), (3, 4, 6, 7), (1, 3, 4, 6))
+MAX_ELEMENTS = 1_500_000
+
+
+@dataclass
+class _Geometry:
+    nodes: dict[int, tuple[float, float, float]]
+    tets: np.ndarray  # (n, 4) node ids, corner nodes
+    moduli: set[float]
+    held: dict[int, set[int]]  # node -> global dofs (1-3) held
+    unsupported: str = ""  # why no estimate
+
+
+def _read_geometry(path: Path) -> _Geometry | None:
+    """Nodes, solid elements (as tetrahedra), E and boundary dofs of ``job.inp``, bounded."""
+    try:
+        if not path.is_file() or path.stat().st_size > MAX_INP_BYTES:
+            return None
+    except OSError:
+        return None
+    nodes: dict[int, tuple[float, float, float]] = {}
+    tets: list[tuple[int, int, int, int]] = []
+    moduli: set[float] = set()
+    nsets: dict[str, list[int]] = {}
+    bc_lines: list[str] = []
+    mode = ""
+    etype = ""
+    gen = False
+    cur_set = ""
+    pending: list[int] = []
+    unsupported = ""
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as f:
+            for raw in f:
+                s = raw.strip()
+                if not s or s.startswith("**"):
+                    continue
+                if s.startswith("*"):
+                    up = s.upper()
+                    pending = []
+                    mode = ""
+                    if up.startswith("*NODE") and not up.startswith(("*NODE FILE", "*NODE PRINT")):
+                        mode = "node"
+                    elif up.startswith("*ELEMENT") and "TYPE=" in up:
+                        etype = up.split("TYPE=")[1].split(",")[0].strip()
+                        mode = "element" if etype in _NODES_PER_ELEMENT else ""
+                        if not mode and not etype.startswith(("SPRING", "DASH", "GAP", "MASS")):
+                            unsupported = f"element type {etype}"
+                    elif up.startswith("*ELASTIC"):
+                        mode = "elastic" if "TYPE" not in up else ""
+                        if not mode:
+                            unsupported = unsupported or "anisotropic material"
+                    elif up.startswith("*NSET"):
+                        mode = "nset"
+                        gen = "GENERATE" in up
+                        named = up.split("NSET=")
+                        cur_set = named[1].split(",")[0].strip() if len(named) > 1 else ""
+                        nsets.setdefault(cur_set, [])
+                    elif up.startswith("*BOUNDARY") and "TYPE" not in up:
+                        mode = "boundary"
+                    elif up.startswith(
+                        (
+                            "*CONTACT PAIR",
+                            "*TIE",
+                            "*EQUATION",
+                            "*RIGID BODY",
+                            "*HYPERELASTIC",
+                            "*PLASTIC",
+                            "*MPC",
+                        )
+                    ):
+                        unsupported = unsupported or up.split(",")[0].lstrip("*").lower()
+                    continue
+                if mode == "node":
+                    p = s.split(",")
+                    if len(p) >= 4:
+                        with contextlib.suppress(ValueError):
+                            nodes[int(p[0])] = (float(p[1]), float(p[2]), float(p[3]))
+                elif mode == "element":
+                    words = s.replace(",", " ").split()
+                    pending += [int(x) for x in words if x.lstrip("-").isdigit()]
+                    n = _NODES_PER_ELEMENT[etype] + 1
+                    while len(pending) >= n:
+                        rec, pending = pending[:n], pending[n:]
+                        if etype in ("C3D4", "C3D10"):
+                            tets.append((rec[1], rec[2], rec[3], rec[4]))
+                        else:
+                            tets.extend(tuple(rec[1 + i] for i in t) for t in _HEX_TETS)
+                    if len(tets) > MAX_ELEMENTS:
+                        return None
+                elif mode == "elastic":
+                    with contextlib.suppress(ValueError, IndexError):
+                        moduli.add(float(s.split(",")[0]))
+                    mode = ""
+                elif mode == "nset":
+                    ids = [int(x) for x in s.replace(",", " ").split() if x.isdigit()]
+                    if gen and len(ids) >= 2:
+                        ids = list(range(ids[0], ids[1] + 1, ids[2] if len(ids) > 2 else 1))
+                    nsets[cur_set].extend(ids)
+                elif mode == "boundary":
+                    bc_lines.append(s)
+    except OSError:
+        return None
+    held: dict[int, set[int]] = {}
+    for line in bc_lines:
+        p = [x.strip() for x in line.split(",")]
+        if len(p) < 2 or not p[1].isdigit():
+            continue
+        target = p[0]
+        ids = [int(target)] if target.isdigit() else nsets.get(target.upper(), [])
+        lo = int(p[1])
+        hi = int(p[2]) if len(p) > 2 and p[2].isdigit() else lo
+        for nid in ids:
+            held.setdefault(nid, set()).update(d for d in range(lo, hi + 1) if d <= 3)
+    if not nodes or not tets:
+        return None
+    return _Geometry(nodes, np.asarray(tets, dtype=np.int64), moduli, held, unsupported)
+
+
+def _read_frd_vectors(
+    path: Path, ccx_step: int, name: str = "FORC"
+) -> dict[int, tuple[float, float, float]] | None:
+    """The last block `name` (FORC reactions, DISP displacements) of one step in
+    ``job.frd``; None when absent."""
+    try:
+        if not path.is_file() or path.stat().st_size > MAX_FRD_BYTES:
+            return None
+    except OSError:
+        return None
+    last: dict[int, tuple[float, float, float]] | None = None
+    cur = 0
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                head = line[:10].strip()
+                if head == "1PSTEP":
+                    cur = _frd_step_number(line)
+                elif head.startswith("100CL"):
+                    header = f.readline().split()
+                    wanted = cur == ccx_step and len(header) > 1 and header[1] == name
+                    block: dict[int, tuple[float, float, float]] = {}
+                    for sub in f:
+                        if sub.startswith(" -3"):
+                            if wanted:
+                                last = block
+                            break
+                        if wanted and sub.startswith(" -1"):
+                            try:
+                                nid = int(sub[3:13])
+                            except ValueError:
+                                continue
+                            vals = _parse_frd_floats(sub[13:], 3)
+                            if vals is not None:
+                                block[nid] = (vals[0], vals[1], vals[2])
+    except OSError:
+        return None
+    return last
+
+
+@dataclass
+class _Stability:
+    status: str  # "flagged", "estimated_ok" or "not_checked"
+    note: str
+    ratio: float | None = None
+    axial_load: float | None = None
+    critical_load: float | None = None
+    slenderness: float | None = None
+
+
+def _stability_estimate(folder: Path | None, ccx_step: int) -> _Stability:
+    """Euler estimate of a straight, slender member under axial compression, from the deck
+    and the converged reactions. Only a single-span bar along a global axis is judged; anything
+    else is reported as not checked, never guessed."""
+    if folder is None:
+        return _Stability("not_checked", "no run folder, so the geometry was not read")
+    geo = _read_geometry(folder / "job.inp")
+    if geo is None:
+        return _Stability("not_checked", "the deck's solid mesh could not be read")
+    if geo.unsupported:
+        return _Stability("not_checked", f"the model has {geo.unsupported}")
+    if len(geo.moduli) != 1:
+        return _Stability("not_checked", "the material is not a single isotropic elastic one")
+    young = next(iter(geo.moduli))
+    ids = np.fromiter(geo.nodes.keys(), dtype=np.int64)
+    xyz = np.array([geo.nodes[i] for i in ids], dtype=float)
+    order = np.argsort(ids)
+    ids, xyz = ids[order], xyz[order]
+    pos = np.searchsorted(ids, geo.tets)
+    if (pos >= len(ids)).any() or (ids[np.minimum(pos, len(ids) - 1)] != geo.tets).any():
+        return _Stability("not_checked", "elements refer to nodes the deck does not list")
+    p = xyz[pos]  # (n, 4, 3)
+    vol = (
+        np.abs(
+            np.einsum("ni,ni->n", p[:, 1] - p[:, 0], np.cross(p[:, 2] - p[:, 0], p[:, 3] - p[:, 0]))
+        )
+        / 6.0
+    )
+    cen = p.mean(axis=1)
+    total = float(vol.sum())
+    if total <= 0:
+        return _Stability("not_checked", "the mesh has no volume")
+    mean = (cen * vol[:, None]).sum(axis=0) / total
+    d = cen - mean
+    cov = (d[:, :, None] * d[:, None, :] * vol[:, None, None]).sum(axis=0) / total
+    w, v = np.linalg.eigh(cov)  # ascending: weak, middle, long
+    lam3, lam2, lam1 = (max(float(x), 0.0) for x in w)
+    if lam3 <= 0 or lam1 <= 0:
+        return _Stability("not_checked", "the shape has no measurable section")
+    length = math.sqrt(12.0 * lam1)
+    extent2 = math.sqrt(12.0 * lam2)
+    r_min = math.sqrt(lam3)
+    axis = v[:, 2]
+    k = int(np.argmax(np.abs(axis)))
+    if abs(axis[k]) < 0.98:
+        return _Stability("not_checked", "the long axis is not along a global axis")
+    if length < BAR_MIN_LENGTH_TO_SECTION * extent2 or length / r_min < BUCKLING_MIN_SLENDERNESS:
+        return _Stability(
+            "estimated_ok",
+            f"the part is not slender (length / least radius of gyration {length / r_min:.3g}, "
+            f"below {BUCKLING_MIN_SLENDERNESS:g}), so column buckling cannot govern",
+            slenderness=length / r_min,
+        )
+    # Euler's column assumes a straight member: a curved one (an arch) carries its thrust with
+    # bending and fails by snap-through, not by this formula. Slab centroids along the axis
+    # must stay within half the least section extent of one line.
+    t_all = d @ axis
+    lat = np.stack([d @ v[:, 0], d @ v[:, 1]], axis=1)
+    edges = np.linspace(t_all.min(), t_all.max(), 9)
+    cents = []
+    for a_, b_ in zip(edges[:-1], edges[1:], strict=True):
+        sel = (t_all >= a_) & (t_all <= b_)
+        if vol[sel].sum() > 0:
+            cents.append((lat[sel] * vol[sel, None]).sum(axis=0) / vol[sel].sum())
+    if cents and float(np.ptp(np.array(cents), axis=0).max()) > 0.5 * math.sqrt(12.0 * lam3):
+        return _Stability("not_checked", "the member is curved, so a straight-column estimate "
+                          "does not apply")  # fmt: skip
+    forces = _read_frd_vectors(folder / "job.frd", ccx_step)
+    if not forces:
+        return _Stability("not_checked", "no converged reaction forces were found in job.frd")
+    s_of = {int(i): float(x) for i, x in zip(ids, xyz[:, k], strict=True)}
+    lo, hi = float(xyz[:, k].min()), float(xyz[:, k].max())
+    span = hi - lo
+    if span <= 0:
+        return _Stability("not_checked", "no extent along the axis")
+    mag_all = interior = axial_low = axial_high = 0.0
+    for nid, f in forces.items():
+        pos_s = s_of.get(nid)
+        if pos_s is None:
+            continue
+        mag = math.sqrt(sum(c * c for c in f))
+        mag_all += mag
+        t = (pos_s - lo) / span
+        if 0.1 < t < 0.9:
+            interior += mag
+        if t < 0.5:
+            axial_low += f[k]
+        else:
+            axial_high += f[k]
+    if mag_all <= 0:
+        return _Stability("not_checked", "the converged reactions are all zero")
+    if interior / mag_all > INTERIOR_FORCE_SHARE:
+        return _Stability(
+            "not_checked",
+            "forces act along the length (lateral support or a distributed load), so a "
+            "single-span column estimate does not apply",
+        )
+    # Free body of either half: reactions on the lower half push it toward +axis, those on
+    # the upper half toward -axis, when the part is compressed. Both agree when the reported
+    # forces balance; one is zero when loaded nodes carry none, so the larger is taken (a
+    # tension never reads as compression, as its two halves are both negative).
+    compression = max(axial_low, -axial_high)
+    area = total / span
+    held = _end_fixity(geo, ids, xyz, k, lo, hi, span)
+    eff = held
+    if eff is None:
+        return _Stability("not_checked", "the end supports could not be classified")
+    sigma_cr = math.pi**2 * young * lam3 / (eff * length) ** 2
+    ratio = (compression / area) / sigma_cr if compression > 0 else 0.0
+    critical = sigma_cr * area
+    note = (
+        f"slender bar estimate (L/r {length / r_min:.3g}, effective length factor {eff:g}): "
+        f"axial compression {max(compression, 0.0):.4g} N against an Euler load of "
+        f"{critical:.4g} N"
+    )
+    if compression <= 0:
+        return _Stability("estimated_ok", note + " (no compression)", 0.0, 0.0, critical,
+                          length / r_min)  # fmt: skip
+    if ratio >= BUCKLING_NEAR:
+        # The danger is a static solve that stays on the straight equilibrium past the
+        # Euler load. A member already bent well off its line in the direction it would
+        # buckle isn't on it: the solve follows the bent equilibrium, and the thrust it
+        # carries there (a following pressure's, say) isn't a straight column's.
+        weak = v[:, :2] if lam2 < 1.1 * lam3 else v[:, :1]
+        moved = _read_frd_vectors(folder / "job.frd", ccx_step, "DISP") or {}
+        bent = _bend(ids, (xyz - mean) @ axis, weak, moved)
+        if bent > math.sqrt(12.0 * lam3):
+            return _Stability(
+                "not_checked",
+                f"the member has bent {bent:.3g} m off its straight line, more than its own "
+                "thickness, so a straight-column estimate does not apply",
+            )
+    return _Stability(
+        "flagged" if ratio >= BUCKLING_NEAR else "estimated_ok",
+        note,
+        ratio,
+        compression,
+        critical,
+        length / r_min,
+    )
+
+
+def _bend(ids, along, directions, moved: dict[int, tuple[float, float, float]]) -> float:
+    """How far sections along a bar move sideways from one another (m), the largest of
+    `directions` (columns); 0 when the displacements aren't there."""
+    keep = [j for j, i in enumerate(ids) if int(i) in moved]
+    if not keep:
+        return 0.0
+    side = np.array([moved[int(ids[j])] for j in keep]) @ directions
+    t = along[keep]
+    edges = np.linspace(t.min(), t.max(), 9)
+    slabs = [side[(t >= a) & (t <= b)] for a, b in zip(edges[:-1], edges[1:], strict=True)]
+    means = np.array([s.mean(axis=0) for s in slabs if len(s)])
+    return float(np.ptp(means, axis=0).max())
+
+
+def _end_fixity(geo: _Geometry, ids, xyz, k: int, lo: float, hi: float, span: float):
+    """Effective length factor from the two ends' lateral restraint: fixed-free 2, both ends
+    fixed 0.5 (the most favourable, so a clamped column is never alarmed), fixed-guided or
+    fixed-pinned 0.7, pinned-pinned 1. None when it cannot be classified."""
+    lateral = {d for d in (1, 2, 3)} - {k + 1}
+    states = []
+    for end in (lo, hi):
+        near = [int(i) for i, x in zip(ids, xyz[:, k], strict=True)
+                if abs(float(x) - end) <= 0.02 * span]  # fmt: skip
+        if not near:
+            return None
+        n_all = sum(1 for i in near if lateral <= geo.held.get(i, set()))
+        n_any = sum(1 for i in near if lateral & geo.held.get(i, set()))
+        states.append("fixed" if n_all >= 0.9 * len(near) else "partial" if n_any else "free")
+    a, b = sorted(states)
+    table = {
+        ("free", "free"): None,
+        ("fixed", "free"): 2.0,
+        ("free", "partial"): 2.0,
+        ("fixed", "fixed"): 0.5,
+        ("fixed", "partial"): 0.7,
+        ("partial", "partial"): 1.0,
+    }
+    return table.get((a, b))
+
+
 # --- Scope and status helpers -----------------------------------------------------------
 
 
@@ -875,7 +1522,9 @@ def _infer_calculix(events: list[Event], deck: _DeckInfo) -> bool | None:
             if "relative" in keys or keys & {"Ux", "p", "velocity", "sweep error", "eigen error"}:
                 return False
         if isinstance(e, Message) and e.code in (
-            "FACTOR_57", "FOAM FATAL IO ERROR", "cs_parameters"
+            "FACTOR_57",
+            "FOAM FATAL IO ERROR",
+            "cs_parameters",
         ):
             return False
     return None
@@ -905,11 +1554,11 @@ def _run_outcome(events: list[Event], log_flags: set[str]) -> str:
         )
         return "failed" if has_err else "running_or_stopped"
     # Synthetic or log-only events with no Stage records: finished if last step converged at end
-    if not stages and st.steps > 0 and st.step >= st.steps and st.step_converged:
-        if st.end_time is None or (
-            st.time is not None and st.time >= st.end_time - 1e-6 * max(st.end_time, 1.0)
-        ):
-            return "finished"
+    at_end = st.end_time is None or (
+        st.time is not None and st.time >= st.end_time - 1e-6 * max(st.end_time, 1.0)
+    )
+    if not stages and st.steps > 0 and st.step >= st.steps and st.step_converged and at_end:
+        return "finished"
     return "running_or_stopped"
 
 
@@ -929,9 +1578,7 @@ def _project_context(project: Any, study: Any) -> dict[str, Any]:
         getattr(getattr(m, "models", None), "plasticity", None) for m in mats if m is not None
     )
     out["has_hyperelasticity"] = any(
-        getattr(getattr(m, "models", None), "hyperelasticity", None)
-        for m in mats
-        if m is not None
+        getattr(getattr(m, "models", None), "hyperelasticity", None) for m in mats if m is not None
     )
     steps = study.solve_steps()
     if steps:
@@ -966,15 +1613,17 @@ def quick_failure_kind(
         return "fixed_increments", {"increment": st.increment}
 
     iters, incs = _extract_from_events(events)
-    m = _compute_metrics(iters, incs, st.end_time)
+    m = _compute_metrics(iters, incs, st.end_time, st.step or None, st.steps or 1)
+    backfilled = False
     if not m.has_disp_data and run_folder is not None:
         l_iters, l_incs, _ = _backfill_from_log(run_folder)
         if l_iters:
             m = _compute_metrics(l_iters, l_incs, st.end_time)
+            backfilled = True
 
     frd = _read_frd_summary(
         run_folder,
-        target_step=m.last_step,
+        target_step=m.last_step if backfilled else deck.ccx_index(m.last_step),
         converged_count=m.converged_increments,
         finished=False,
     )
@@ -984,7 +1633,8 @@ def quick_failure_kind(
         and m.converged_increments >= 2
         and m.stiffness_ratio is not None
         and m.stiffness_ratio < STIFFNESS_COLLAPSE
-        and (frd.frd_stiffness_ratio is None or frd.frd_stiffness_ratio < FRD_STIFFNESS_COLLAPSE)
+        and frd.frd_stiffness_ratio is not None  # as assess(): the log alone is no proof
+        and frd.frd_stiffness_ratio < FRD_STIFFNESS_COLLAPSE
     ):
         return "load_limit", {
             "stiffness_ratio": m.stiffness_ratio,
@@ -993,13 +1643,10 @@ def quick_failure_kind(
         }
 
     healthy = (
-        frd.frd_stiffness_ratio >= HEALTHY_GLOBAL_STIFFNESS
-        if frd.frd_stiffness_ratio is not None
-        else (m.stiffness_ratio is not None and m.stiffness_ratio >= HEALTHY_LOG_STIFFNESS)
+        frd.frd_stiffness_ratio is not None and frd.frd_stiffness_ratio >= HEALTHY_GLOBAL_STIFFNESS
     )
-    pinned = (
-        (m.resid_pin_frac is not None and m.resid_pin_frac >= PINNED_NODE_FRACTION)
-        or (m.corr_pin_frac is not None and m.corr_pin_frac >= PINNED_NODE_FRACTION)
+    pinned = (m.resid_pin_frac is not None and m.resid_pin_frac >= PINNED_NODE_FRACTION) or (
+        m.corr_pin_frac is not None and m.corr_pin_frac >= PINNED_NODE_FRACTION
     )
     if (
         st.cutbacks >= 1
@@ -1147,8 +1794,7 @@ def assess(
         )
     # Reject CalculiX heat-transfer steps (flux / temperature residuals)
     if any(
-        isinstance(e, Iteration) and ({"flux", "temperature"} & set(e.residuals))
-        for e in ev_list
+        isinstance(e, Iteration) and ({"flux", "temperature"} & set(e.residuals)) for e in ev_list
     ):
         return Assessment(
             verdict=VERDICT_NOT_ASSESSED,
@@ -1163,13 +1809,13 @@ def assess(
 
     # 3. Extract metrics from events (backfilling from solver.log for old stored histories)
     iters, incs = _extract_from_events(ev_list)
-    m = _compute_metrics(iters, incs, st.end_time)
+    m = _compute_metrics(iters, incs, st.end_time, st.step or None, st.steps or 1)
     log_flags: set[str] = set()
     used_log_backfill = False
     if (not m.has_disp_data or not iters) and folder is not None:
         l_iters, l_incs, log_flags = _backfill_from_log(folder)
         if l_iters:
-            m = _compute_metrics(l_iters, l_incs, st.end_time)
+            m = _compute_metrics(l_iters, l_incs, st.end_time, None, st.steps or 1)
             used_log_backfill = True
     elif folder is not None:
         # Still check fatal log flags when solver.log is present and affordable
@@ -1211,10 +1857,11 @@ def assess(
         coords = None
 
     # Read .frd defensively (for finished and failed runs; never block on running solves)
+    ccx_step = deck.ccx_index(m.last_step) if not used_log_backfill else m.last_step
     frd = (
         _read_frd_summary(
             folder,
-            target_step=m.last_step,
+            target_step=ccx_step,
             converged_count=m.converged_increments,
             finished=(outcome == "finished"),
             coords=coords,
@@ -1257,6 +1904,8 @@ def assess(
             eff_nlgeom=eff_nlgeom,
             eff_model_size=eff_model_size,
             notes_missing=notes_missing,
+            folder=folder,
+            ccx_step=ccx_step,
         )
 
     # 6. Failed runs
@@ -1275,6 +1924,7 @@ def assess(
         eff_fixed=eff_fixed,
         eff_model_size=eff_model_size,
         notes_missing=notes_missing,
+        limits=_merge_limits(deck.limits.get(m.last_step), study, m.last_step),
     )
 
 
@@ -1315,7 +1965,7 @@ def _assess_running(
         cause="still_running",
         summary=(
             f"Can't tell yet: the solve is still running or was stopped before finishing "
-            f"(reached load fraction {m.t_reached:.4g} of {m.end_time:g}, "
+            f"(reached {m.at()}, "
             f"{m.converged_increments} converged increment(s), {m.cutbacks} cut-back(s)). "
             "Wait for it to finish or fail before judging whether a solution exists."
         ),
@@ -1340,6 +1990,8 @@ def _assess_finished(
     eff_nlgeom: bool,
     eff_model_size: float | None,
     notes_missing: list[str],
+    folder: Path | None = None,
+    ccx_step: int = 1,
 ) -> Assessment:
     """Screen a finished run for wrong/jumped/unseated/tunnelled states."""
     u_max = frd.u_max_last if frd.u_max_last is not None else m.disp_incr_max_any
@@ -1413,7 +2065,8 @@ def _assess_finished(
             against=[
                 "If the excess load is small and intentional, inspect weak_spring_force to see "
                 "how much the springs took; otherwise equilibrium did not hold on the contact."
-            ] + notes_missing,
+            ]
+            + notes_missing,
             next_step={
                 "code": "check_contact_results",
                 "action": (
@@ -1442,7 +2095,8 @@ def _assess_finished(
             against=[
                 "Only an intentional extreme-travel mechanism (not a static solid part) would "
                 "move more than 10x its own size."
-            ] + notes_missing,
+            ]
+            + notes_missing,
             next_step={
                 "code": "check_supports",
                 "action": (
@@ -1471,7 +2125,8 @@ def _assess_finished(
                 against=[
                     "If the contact gap is genuinely meant to stay open at this load level, "
                     "zero active contact elements is expected."
-                ] + notes_missing,
+                ]
+                + notes_missing,
                 next_step={
                     "code": "verify_finer_increments",
                     "action": (
@@ -1484,9 +2139,11 @@ def _assess_finished(
 
     # S4: Sudden jump to a far branch on an elastic NLGEOM solve (snap-through leap)
     min_sr = m.min_stiffness_ratio if m.min_stiffness_ratio is not None else m.stiffness_ratio
-    jump = max(
-        v for v in (m.disp_jump_ratio, m.disp_blowup_ratio) if v is not None
-    ) if (m.disp_jump_ratio is not None or m.disp_blowup_ratio is not None) else None
+    jump = (
+        max(v for v in (m.disp_jump_ratio, m.disp_blowup_ratio) if v is not None)
+        if (m.disp_jump_ratio is not None or m.disp_blowup_ratio is not None)
+        else None
+    )
     if (
         eff_nlgeom
         and not eff_plastic
@@ -1500,7 +2157,7 @@ def _assess_finished(
             confidence="medium",
             cause="snap_through_jump",
             summary=(
-                f"Converged to t = {m.t_reached:.4g}, but the equilibrium branch is suspect: "
+                f"Converged to {m.at()}, but the equilibrium branch is suspect: "
                 f"secant stiffness dipped to {min_sr:.4g} of initial and displacement jumped "
                 f"{jump:.3g}x in one increment. On an elastic large-deflection model, coarse "
                 "increments can leap past a snap-through limit point onto a far inverted branch."
@@ -1509,7 +2166,8 @@ def _assess_finished(
             against=[
                 "A sharply softening flexible structure (or a post-buckled branch you intended "
                 "to reach) can show a large mid-step jump and still be a valid equilibrium."
-            ] + notes_missing,
+            ]
+            + notes_missing,
             next_step={
                 "code": "verify_finer_increments",
                 "action": (
@@ -1544,8 +2202,59 @@ def _assess_finished(
             next_step={"code": "none", "action": "Inspect results as usual."},
         )
 
+    # Finishing is not stability: a static solve follows an equilibrium it is given, even one
+    # a real part would leave (a straight column beyond its buckling load).
+    stab = _stability_estimate(folder, ccx_step)
+    if stab.ratio is not None:
+        ev.append(
+            EvidenceItem(
+                "compression_over_euler_load",
+                round(stab.ratio, 3),
+                "ratio",
+                f"flag >= {BUCKLING_NEAR:g}; slender bar estimate only",
+            )
+        )
+    if stab.status == "flagged":
+        return Assessment(
+            verdict=VERDICT_SUSPECT,
+            confidence="medium",
+            cause="possible_buckling",
+            summary=(
+                f"Converged, but the state may be unstable: {stab.note}, "
+                f"{stab.ratio:.2g} of the estimate. A static solve can follow the straight "
+                "equilibrium of a slender part past its buckling load without any warning."
+            ),
+            evidence=ev,
+            against=[
+                "This is a bar estimate from the mesh and the reactions (the end supports set "
+                "the effective length; the most favourable fixity is assumed where both ends "
+                "are held), not a buckling analysis. A part braced along its length, or a "
+                "stiffer end condition than assumed, would be fine."
+            ]
+            + notes_missing,
+            next_step={
+                "code": "check_buckling",
+                "action": (
+                    "On a copy of the study add a buckling step after the static one with "
+                    "preload on (ADR 0028): a first load factor near or below 1 means the "
+                    "solution is on an unstable branch; then add an imperfection or a small "
+                    "side load and rerun."
+                ),
+            },
+        )
+
     # Clean non-linear convergence
-    against: list[str] = []
+    against: list[str] = [
+        "Stability was not checked: a static solve finishes on any equilibrium it reaches, "
+        "stable or not (a straight column past its buckling load, a part resting on a "
+        "branch it should have left), and whether another equilibrium exists was not "
+        "examined."
+        + (
+            f" The slender-bar estimate found no sign of it ({stab.note})."
+            if stab.status == "estimated_ok"
+            else f" The slender-bar estimate could not be made: {stab.note}."
+        )
+    ]
     if m.stiffness_ratio is not None and m.stiffness_ratio < 0.02:
         against.append(
             f"Secant stiffness fell to {m.stiffness_ratio:.4g} of initial by the end of the step; "
@@ -1565,7 +2274,8 @@ def _assess_finished(
         )
     against.extend(notes_missing)
 
-    conf = "high" if (frd.readable and eff_model_size is not None) else "medium"
+    # Never high: nothing here checked stability.
+    conf = "medium" if (frd.readable and eff_model_size is not None) else "low"
     u_bit = (
         f", max displacement {u_max:.3g} m ({u_ratio:.3g}x model size)"
         if (u_max is not None and u_ratio is not None)
@@ -1576,9 +2286,10 @@ def _assess_finished(
         confidence=conf,
         cause="ok",
         summary=(
-            f"Converged cleanly to load fraction {m.t_reached:.4g} of {m.end_time:g} in "
+            f"Converged cleanly to {m.at()} in "
             f"{m.converged_increments} increment(s) ({m.cutbacks} cut-back(s){u_bit}), "
-            "with no suspect branch jump, drift, tunnelling or weak-spring warning."
+            "with no suspect branch jump, drift, tunnelling or weak-spring warning. Stability "
+            "and other equilibria were not checked."
         ),
         evidence=ev,
         against=against,
@@ -1602,6 +2313,7 @@ def _assess_failed(
     eff_fixed: bool,
     eff_model_size: float | None,
     notes_missing: list[str],
+    limits: _Limits | None = None,
 ) -> Assessment:
     """Assess a failed CalculiX static non-linear step."""
     ev: list[EvidenceItem] = [
@@ -1713,8 +2425,10 @@ def _assess_failed(
             )
         )
 
-    fixed_diverge = eff_fixed or "fixed_diverge" in log_flags or any(
-        "solution seems to diverge" in t for t in texts_low
+    fixed_diverge = (
+        eff_fixed
+        or "fixed_diverge" in log_flags
+        or any("solution seems to diverge" in t for t in texts_low)
     )
     nonpos_jac = "nonpositive_jacobian" in log_flags or any(
         "nonpositive jacobian" in t for t in texts_low
@@ -1724,9 +2438,7 @@ def _assess_failed(
     if fixed_diverge and m.cutbacks == 0:
         ev.append(EvidenceItem("fixed_increments", True, "", "0 cut-backs tried"))
         contact_tip = (
-            " If contact still chatters, also try contact stiffness='fast'."
-            if eff_contact
-            else ""
+            " If contact still chatters, also try contact stiffness='fast'." if eff_contact else ""
         )
         return Assessment(
             verdict=VERDICT_CANT_TELL,
@@ -1742,7 +2454,8 @@ def _assess_failed(
                 "With fixed increments on, CalculiX stops on the first diverging step without "
                 "ever testing smaller load steps; both fixable and unsolvable models fail "
                 "identically."
-            ] + notes_missing,
+            ]
+            + notes_missing,
             next_step={
                 "code": "try_auto_stepping",
                 "action": (
@@ -1753,12 +2466,24 @@ def _assess_failed(
         )
 
     # F2: Global stiffness collapse AFTER cut-backs -> likely no solution as posed
-    stiff_collapsed = (
+    log_collapsed = (
         m.cutbacks >= 1
         and m.converged_increments >= 2
         and m.stiffness_ratio is not None
         and m.stiffness_ratio < STIFFNESS_COLLAPSE
-        and (frd.frd_stiffness_ratio is None or frd.frd_stiffness_ratio < FRD_STIFFNESS_COLLAPSE)
+    )
+    # The log's displacement increments are the largest nodal ones: one local jump can fake
+    # a collapse that the whole part's displacement (.frd) does not show. Without the .frd the
+    # collapse is reported but not taken for proof, so events alone are never firmer than
+    # events plus files.
+    stiff_collapsed = (
+        log_collapsed
+        and frd.frd_stiffness_ratio is not None
+        and frd.frd_stiffness_ratio < FRD_STIFFNESS_COLLAPSE
+    )
+    hits = _limit_hits(limits or _Limits(), m, " ".join(texts_low))
+    limit_note = (
+        [f"A setting of the study may have ended the run: {_limit_text(hits)}."] if hits else []
     )
     if stiff_collapsed:
         cause = "load_limit"
@@ -1769,9 +2494,13 @@ def _assess_failed(
         ):
             cause = "plastic_collapse"
             cause_words = "plastic collapse"
-        elif eff_contact and eff_friction and (
-            m.contact_el_changes_last_inc > 0
-            or (m.disp_blowup_ratio is not None and m.disp_blowup_ratio > 100.0)
+        elif (
+            eff_contact
+            and eff_friction
+            and (
+                m.contact_el_changes_last_inc > 0
+                or (m.disp_blowup_ratio is not None and m.disp_blowup_ratio > 100.0)
+            )
         ):
             cause = "friction_overload"
             cause_words = "friction slip overload"
@@ -1779,10 +2508,6 @@ def _assess_failed(
             cause = "limit_point"
             cause_words = "a geometric limit point (snap-through or buckling)"
 
-        corroborated = (
-            frd.frd_stiffness_ratio is not None
-            and frd.frd_stiffness_ratio < FRD_STIFFNESS_COLLAPSE
-        )
         strong_extra = bool(
             m.ceiling_stalled
             or (m.disp_blowup_ratio is not None and m.disp_blowup_ratio > 100.0)
@@ -1792,18 +2517,12 @@ def _assess_failed(
             )
             or m.cutbacks >= 3
         )
-        conf = "high" if (corroborated and strong_extra) else "medium"
+        conf = "high" if (strong_extra and not hits) else "medium"
 
-        against = []
-        if not corroborated:
-            against.append(
-                "Partial .frd displacement stiffness was not available to independently confirm "
-                "global softening beyond the log's largest-increment metric."
-            )
+        against = list(limit_note)
         if m.t_reached >= 0.90 * m.end_time:
             against.append(
-                f"The failure happened close to full load (t = {m.t_reached:.4g} of "
-                f"{m.end_time:g}), "
+                f"The failure happened close to full load ({m.at()}), "
                 "where small modelling changes (hardening, mesh locking, boundary conditions) can "
                 "shift the limit by a few percent."
             )
@@ -1832,8 +2551,8 @@ def _assess_failed(
             cause=cause,
             summary=(
                 f"Likely no static solution as posed ({cause_words}). After {m.cutbacks} "
-                f"cut-back(s), the run stopped at load fraction {m.t_reached:.4g} of "
-                f"{m.end_time:g} with secant stiffness down to {m.stiffness_ratio:.3g} of "
+                f"cut-back(s), the run stopped at {m.at()} "
+                f"with secant stiffness down to {m.stiffness_ratio:.3g} of "
                 f"initial{frd_note}{peeq_note}; adding more increments will not pass this limit."
             ),
             evidence=ev,
@@ -1858,10 +2577,14 @@ def _assess_failed(
         else None
     )
     rigid_blowup = max_du_ratio is not None and max_du_ratio > RIGID_BLOWUP_RATIO
-    zero_pivot = any("zero pivot" in t or "singular" in t for t in texts_low)
+    # The solver's own words only: a Puzzle warning about 'singular' contact multipliers is
+    # about another code's matrix, not this run's.
+    zero_pivot = any("zero pivot" in t or "singular matrix" in t for t in texts_low)
 
-    if m.converged_increments == 0 and (
-        rigid_blowup or zero_pivot or "contact_only_hold" in msg_codes
+    if (
+        m.converged_increments == 0
+        and (rigid_blowup or zero_pivot or "contact_only_hold" in msg_codes)
+        and not (hits and not rigid_blowup and not zero_pivot)
     ):
         if eff_contact is False and (rigid_blowup or zero_pivot):
             size_bit = (
@@ -1883,7 +2606,8 @@ def _assess_failed(
                 against=[
                     "If this body was meant to rest against another part, a missing contact or "
                     "bond definition looks the same as a missing support."
-                ] + notes_missing,
+                ]
+                + notes_missing,
                 next_step={
                     "code": "check_supports",
                     "action": (
@@ -1894,9 +2618,37 @@ def _assess_failed(
                 },
             )
         if eff_contact is True or "contact_only_hold" in msg_codes:
-            size_bit = (
-                f" ({max_du_ratio:.2g}x model size)" if max_du_ratio is not None else ""
-            )
+            if not rigid_blowup and max_du_ratio is not None:  # small movement
+                # Small movement: not a body flying off, so weak springs are not the
+                # likelier fix; the contact's stiffness or its first step is.
+                return Assessment(
+                    verdict=VERDICT_CANT_TELL,
+                    confidence="low",
+                    cause="first_increment_contact",
+                    summary=(
+                        f"Can't tell yet: increment 1 never converged ({m.cutbacks} "
+                        f"cut-back(s)) on a model with contact. The largest displacement "
+                        f"increment was {max_du_ratio:.2g}x the model size, far below "
+                        f"rigid-body scale ({RIGID_BLOWUP_RATIO:g}x), and contact elements "
+                        f"changed {m.contact_el_changes_last_inc} time(s) in the last increment."
+                    ),
+                    evidence=ev,
+                    against=[
+                        "A body held only by contact would also fail on the first increment; "
+                        "the small movement makes that less likely but does not exclude it."
+                    ]
+                    + limit_note
+                    + notes_missing,
+                    next_step={
+                        "code": "try_softer_contact",
+                        "action": (
+                            "On a copy of the study, try a softer contact stiffness "
+                            "(stiffness='fast') and a smaller first increment (e.g. "
+                            "increments=20 via solver_settings_set)."
+                        ),
+                    },
+                )
+            size_bit = f" ({max_du_ratio:.2g}x model size)" if max_du_ratio is not None else ""
             return Assessment(
                 verdict=VERDICT_CANT_TELL,
                 confidence="low",
@@ -1911,7 +2663,8 @@ def _assess_failed(
                 against=[
                     "Without weak springs we cannot tell whether the body would seat cleanly "
                     "once the gap closes or fly away under an unbalanced load."
-                ] + notes_missing,
+                ]
+                + notes_missing,
                 next_step={
                     "code": "try_weak_springs",
                     "action": (
@@ -1923,12 +2676,17 @@ def _assess_failed(
                 },
             )
         # Contact presence unknown (e.g. stored events without deck or project)
+        move = (
+            f"rigid-body-scale movement ({max_du_ratio:.2g}x model size)"
+            if rigid_blowup
+            else "a singular matrix"
+        )
         return Assessment(
             verdict=VERDICT_CANT_TELL,
             confidence="low",
             cause="unheld_or_contact_gap",
             summary=(
-                "Can't tell yet: increment 1 diverged with rigid-body-scale movement, "
+                f"Can't tell yet: increment 1 diverged with {move}, "
                 "and contact setup was not available to tell a missing support from a "
                 "closing contact gap."
             ),
@@ -1936,7 +2694,8 @@ def _assess_failed(
             against=[
                 "Without knowing whether sliding contact is defined, we cannot distinguish "
                 "an unconstrained body from a closing gap."
-            ] + notes_missing,
+            ]
+            + notes_missing,
             next_step={
                 "code": "check_supports",
                 "action": (
@@ -1946,11 +2705,44 @@ def _assess_failed(
             },
         )
 
+    # Settings that let the study stop itself, named with their defaults. Not proof that a
+    # solution exists, so the verdict stays "can't tell yet".
+    if hits:
+        return Assessment(
+            verdict=VERDICT_CANT_TELL,
+            confidence="low",
+            cause="setting_limit",
+            summary=(
+                f"Can't tell yet: the run stopped at {m.at()} and a limit in the study's own "
+                f"settings was reached first: {_limit_text(hits)}. That is not proof that a "
+                "solution exists, only that the run was not allowed to look any further."
+            ),
+            evidence=ev
+            + [
+                EvidenceItem(f"limit_{h.setting}", h.value, "", f"default {h.default}")
+                for h in hits
+            ],
+            against=[
+                "The same stop also happens at a true load limit; if the default settings "
+                "end the run at the same load fraction, the limit is physical."
+            ]
+            + notes_missing,
+            next_step={
+                "code": "restore_step_controls",
+                "action": (
+                    "On a copy of the study, put "
+                    + ", ".join(f"{h.setting} back to {h.default}" for h in hits)
+                    + " (or remove them from the step's settings) and rerun; compare where it "
+                    "stops with this run."
+                ),
+            },
+        )
+
     # F5: Local element distortion (healthy stiffness + single-node stall, or bad Jacobian)
+    # Healthy overall stiffness is judged on the whole part's displacement (.frd) only; the
+    # log's largest-nodal-increment ratio can look healthy while the part has softened.
     healthy_global = (
-        frd.frd_stiffness_ratio >= HEALTHY_GLOBAL_STIFFNESS
-        if frd.frd_stiffness_ratio is not None
-        else (m.stiffness_ratio is not None and m.stiffness_ratio >= HEALTHY_LOG_STIFFNESS)
+        frd.frd_stiffness_ratio is not None and frd.frd_stiffness_ratio >= HEALTHY_GLOBAL_STIFFNESS
     )
     bounded_u = (
         frd.u_max_last is None
@@ -1971,20 +2763,14 @@ def _assess_failed(
         pin_frac = m.resid_pin_frac if pinned_r else m.corr_pin_frac
         pin_node = m.resid_pin_node if pinned_r else m.corr_pin_node
         pin_dof = m.resid_pin_dof if pinned_r else m.corr_pin_dof
-        stiff_desc = (
-            f".frd stiffness ratio {frd.frd_stiffness_ratio:.3g}"
-            if frd.frd_stiffness_ratio is not None
-            else f"log stiffness ratio {m.stiffness_ratio:.3g}"
-        )
+        stiff_desc = f".frd stiffness ratio {frd.frd_stiffness_ratio:.3g}"
         tet10_bit = " on a second-order tet10 mesh" if deck.has_tet10 else ""
-        conf = "medium" if frd.frd_stiffness_ratio is not None else "low"
-        against = [
-            f"Overall stiffness is only known up to load fraction {m.t_reached:.4g}; a real "
+        conf = "low" if hits else "medium"
+        against = limit_note + [
+            f"Overall stiffness is only known up to {m.at()}; a real "
             "physical limit could still exist between there and full load, and halving "
             "increments on the same mesh will not settle it."
         ]
-        if frd.frd_stiffness_ratio is None:
-            against.append(".frd was not available to confirm global displacement stiffness.")
         against.extend(notes_missing)
         return Assessment(
             verdict=VERDICT_FIXABLE,
@@ -1992,7 +2778,7 @@ def _assess_failed(
             cause="local_distortion",
             summary=(
                 f"Likely fixable (local element distortion{tet10_bit}). The run stalled at "
-                f"load fraction {m.t_reached:.4g} of {m.end_time:g} ({m.cutbacks} cut-backs), "
+                f"{m.at()} ({m.cutbacks} cut-backs), "
                 f"yet overall stiffness stayed healthy ({stiff_desc}) while {pin_frac:.0%} of "
                 f"iterations in the last attempt pinned the worst residual on node {pin_node} "
                 f"(DOF {pin_dof})."
@@ -2009,20 +2795,21 @@ def _assess_failed(
             },
         )
 
-    if nonpos_jac and bounded_u:
+    if nonpos_jac and bounded_u and frd.readable:
         return Assessment(
             verdict=VERDICT_FIXABLE,
             confidence="medium",
             cause="nonpositive_jacobian",
             summary=(
                 f"Likely fixable (inverted element / nonpositive Jacobian) at load fraction "
-                f"{m.t_reached:.4g} of {m.end_time:g} without prior global stiffness collapse."
+                f"{m.at()} without prior global stiffness collapse."
             ),
             evidence=ev,
             against=[
                 "Severe deformation near a true physical instability can also invert an element; "
                 "verify after switching element order or refining the mesh."
-            ] + notes_missing,
+            ]
+            + notes_missing,
             next_step={
                 "code": "try_linear_elements",
                 "action": (
@@ -2051,16 +2838,17 @@ def _assess_failed(
             confidence=conf,
             cause="contact_chattering",
             summary=(
-                f"{'Likely fixable' if verdict == VERDICT_FIXABLE else "Can't tell yet"} "
-                f"(contact chattering): active contact elements oscillated "
-                f"{m.contact_el_oscillations_last_inc} times in the last increment at load "
-                f"fraction {m.t_reached:.4g} without global stiffness collapse."
+                ("Likely fixable " if verdict == VERDICT_FIXABLE else "Can't tell yet ")
+                + f"(contact chattering): active contact elements oscillated "
+                f"{m.contact_el_oscillations_last_inc} times in the last increment at "
+                f"{m.at()} without global stiffness collapse."
             ),
             evidence=ev,
             against=[
                 "Contact chattering can also mask an impending slip or lift-off limit if the "
                 "load is close to capacity."
-            ] + notes_missing,
+            ]
+            + notes_missing,
             next_step={
                 "code": "try_softer_contact",
                 "action": (
@@ -2070,22 +2858,79 @@ def _assess_failed(
             },
         )
 
-    # Fallback: honest can't tell yet
-    against = [
-        "Available convergence signals did not cleanly separate a numerical failure from a "
-        "physical load limit."
-    ]
-    if (
-        m.stiffness_ratio is not None
-        and STIFFNESS_COLLAPSE <= m.stiffness_ratio < HEALTHY_GLOBAL_STIFFNESS
+    # F7: a hard limit with no fall in overall stiffness. Automatic stepping was allowed, the
+    # run cut back to its smallest steps and the reached fraction stands still, yet nothing
+    # shows the part softening. Something other than plain load changes along the step
+    # (temperature, a support or contact letting go, a load that follows the part).
+    against = list(limit_note)
+    hard_limit = bool(m.ceiling_stalled and not eff_fixed and m.cutbacks >= 1)
+    if hard_limit:
+        for_ = [
+            f"the reached fraction stands still ({m.load_gain_last3:.2g} of the step gained in "
+            f"the last 3 increments) while increments shrank to {m.shrink_ratio:.2g} of the "
+            "first: smaller steps do not get further",
+        ]
+        if m.disp_blowup_ratio is not None and m.disp_blowup_ratio > 10:
+            for_.append(
+                f"the last attempt's displacement increment was {m.disp_blowup_ratio:.3g}x the "
+                "first converged one"
+            )
+        counter = [
+            "overall stiffness did not fall"
+            + (
+                f" (.frd ratio {frd.frd_stiffness_ratio:.3g})"
+                if frd.frd_stiffness_ratio is not None
+                else " enough to call a collapse"
+                if m.stiffness_ratio is None or m.stiffness_ratio >= STIFFNESS_COLLAPSE
+                else ""
+            ),
+        ]
+        if m.resid_pin_frac is not None and m.resid_pin_frac >= PINNED_NODE_FRACTION:
+            counter.append(f"the residual stays on node {m.resid_pin_node}, a local rather than "
+                           "global sign")  # fmt: skip
+        if frd.frd_stiffness_ratio is None:
+            counter.append(
+                ".frd stiffness was not available to confirm the part kept its stiffness"
+            )
+        against += [
+            "Speaks for a physical limit: " + "; ".join(for_) + ".",
+            "Speaks against: " + "; ".join(counter) + ".",
+        ]
+    elif m.stiffness_ratio is not None and (
+        STIFFNESS_COLLAPSE <= m.stiffness_ratio < HEALTHY_GLOBAL_STIFFNESS
     ):
         against.append(
             f"Stiffness ratio ({m.stiffness_ratio:.4g}) lies in the ambiguous band between "
             f"{STIFFNESS_COLLAPSE:g} and {HEALTHY_GLOBAL_STIFFNESS:g}."
         )
+    if log_collapsed and not stiff_collapsed:
+        against.append(
+            f"The log's stiffness ratio ({m.stiffness_ratio:.3g}) is below {STIFFNESS_COLLAPSE:g} "
+            "but the part's own displacement (.frd) did not confirm it, so it is not taken as a "
+            "collapse."
+        )
+    if nonpos_jac and not frd.readable:
+        against.append("CalculiX reported a nonpositive Jacobian; without the .frd the size of the "
+                       "movement could not be checked.")  # fmt: skip
+    against.append(
+        "Available convergence signals did not cleanly separate a numerical failure from a "
+        "physical load limit."
+    )
     against.extend(notes_missing)
 
-    if (
+    if hard_limit:
+        nxt = {
+            "code": "find_hard_limit_cause",
+            "action": (
+                "On a copy of the study, end the step just below the stalled fraction and look "
+                "at what changes across the next increment: contact status (contact_results), "
+                "supports or gaps that open, the temperature field, a load that follows the "
+                "part. Or remove one nonlinearity at a time (elastic only, small displacement, "
+                "no contact): the one that moves the stall point is the cause. A prescribed "
+                "displacement in place of the load shows whether it is a load limit."
+            ),
+        }
+    elif (
         m.converged_increments >= 2
         and m.stiffness_ratio is not None
         and m.stiffness_ratio < HEALTHY_GLOBAL_STIFFNESS
@@ -2111,10 +2956,14 @@ def _assess_failed(
     return Assessment(
         verdict=VERDICT_CANT_TELL,
         confidence="low",
-        cause="unknown",
+        cause="hard_limit" if hard_limit else "unknown",
         summary=(
-            f"Can't tell yet whether a static solution exists: the run failed at load fraction "
-            f"{m.t_reached:.4g} of {m.end_time:g} after {m.converged_increments} converged "
+            f"Can't tell yet: the run met a hard limit at {m.at()} "
+            f"({m.cutbacks} cut-back(s), increments cut to the smallest) with no fall in "
+            "overall stiffness to explain it. "
+            if hard_limit
+            else f"Can't tell yet whether a static solution exists: the run failed at "
+            f"{m.at()} after {m.converged_increments} converged "
             f"increment(s) and {m.cutbacks} cut-back(s) ({st.failed or 'did not converge'})."
         ),
         evidence=ev,

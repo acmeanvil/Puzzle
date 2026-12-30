@@ -127,15 +127,47 @@ def test_old_stored_history_without_new_fields_loads_and_assesses():
     """Old progress.jsonl lines missing disp_increment and node/dof fields load cleanly."""
     rows = [
         {"kind": "step", "t": 0.1, "number": 1, "of": 1, "type": "static", "end_time": 1.0},
-        {"kind": "increment", "t": 0.2, "step": 1, "number": 1, "attempt": 1, "size": 0.5,
-         "time": 0.5, "end_time": 1.0},
-        {"kind": "iteration", "t": 0.3, "step": 1, "increment": 1, "number": 1,
-         "type": "nonlinear", "residuals": RES_OK, "criteria": CRIT},
+        {
+            "kind": "increment",
+            "t": 0.2,
+            "step": 1,
+            "number": 1,
+            "attempt": 1,
+            "size": 0.5,
+            "time": 0.5,
+            "end_time": 1.0,
+        },
+        {
+            "kind": "iteration",
+            "t": 0.3,
+            "step": 1,
+            "increment": 1,
+            "number": 1,
+            "type": "nonlinear",
+            "residuals": RES_OK,
+            "criteria": CRIT,
+        },
         {"kind": "converged", "t": 0.4, "step": 1, "increment": 1, "iterations": 1, "time": 0.5},
-        {"kind": "increment", "t": 0.5, "step": 1, "number": 2, "attempt": 1, "size": 0.5,
-         "time": 1.0, "end_time": 1.0},
-        {"kind": "iteration", "t": 0.6, "step": 1, "increment": 2, "number": 1,
-         "type": "nonlinear", "residuals": RES_OK, "criteria": CRIT},
+        {
+            "kind": "increment",
+            "t": 0.5,
+            "step": 1,
+            "number": 2,
+            "attempt": 1,
+            "size": 0.5,
+            "time": 1.0,
+            "end_time": 1.0,
+        },
+        {
+            "kind": "iteration",
+            "t": 0.6,
+            "step": 1,
+            "increment": 2,
+            "number": 1,
+            "type": "nonlinear",
+            "residuals": RES_OK,
+            "criteria": CRIT,
+        },
         {"kind": "converged", "t": 0.7, "step": 1, "increment": 2, "iterations": 1, "time": 1.0},
         {"kind": "stage", "t": 0.8, "name": "store", "state": "end", "seconds": 0.1},
     ]
@@ -405,22 +437,24 @@ def test_defensive_reading_of_missing_truncated_and_oversized_files(tmp_path, mo
         Converged(step=1, increment=2, iterations=1, time=0.101),
         Diverged(step=1, increment=3, reason="too many cutbacks", final=True),
     ]
+    # Events alone never give a firmer verdict than events plus files: the log's stiffness
+    # fall is the largest nodal increment's, only the .frd confirms the part's own.
     res_nofolder = convergence_assess.assess(events, None, solver="calculix")
-    assert res_nofolder.verdict == "likely_no_solution"
-    assert res_nofolder.confidence == "medium"
+    assert res_nofolder.verdict == "cant_tell_yet"
     assert any("run folder" in a.lower() for a in res_nofolder.against)
+    assert any("did not confirm" in a for a in res_nofolder.against)
 
     # 2. Truncated .frd (cut off mid-block) never raises
     _write_box_inp(tmp_path, 0.1, "*STEP\n*STATIC\n*END STEP")
     _write_frd(tmp_path, [(0.1, 1e-4), (0.101, 0.05)], truncate=True)
     res_trunc = convergence_assess.assess(events, tmp_path, solver="calculix")
-    assert res_trunc.verdict == "likely_no_solution"
+    assert res_trunc.verdict == "cant_tell_yet"
     assert any("cut off" in a.lower() for a in res_trunc.against)
 
     # 3. Oversized .frd is skipped quickly
     monkeypatch.setattr(convergence_assess, "MAX_FRD_BYTES", 10)
     res_big = convergence_assess.assess(events, tmp_path, solver="calculix")
-    assert res_big.verdict == "likely_no_solution"
+    assert res_big.verdict == "cant_tell_yet"
     assert any("quick-read limit" in a.lower() for a in res_big.against)
 
 
@@ -542,3 +576,317 @@ def test_real_arch_above_limit_is_no_solution_without_false_chattering(solver, t
     assert res.cause == "limit_point"
     diags = [d.code for d in progress.diagnose(events, run_folder=wdir, solver="calculix")]
     assert diags == ["load_limit"]
+
+
+# --- 5. Gaps closed after the exam: limits, stability, reasons, steps, files, hard limits ---
+
+FIRMNESS = {"not_assessed": 0, "cant_tell_yet": 1, "converged": 2, "converged_suspect": 2,
+            "likely_fixable": 3, "likely_no_solution": 3}  # fmt: skip
+
+
+def _rates_ok(n: int = 3, size: float = 0.1, rate: float = 1e-3):
+    """n converged increments of constant secant stiffness."""
+    out = []
+    for k in range(1, n + 1):
+        out += [
+            Increment(step=1, number=k, attempt=1, size=size, time=k * size, end_time=1.0),
+            _it(k, rate * size),
+            Converged(step=1, increment=k, iterations=1, time=k * size),
+        ]
+    return out
+
+
+def _failing(att_iters, *, reason="increment size smaller than minimum", inc=4, attempts=2):
+    """The failing increment: `attempts` attempts, the last with `att_iters` iterations."""
+    out = []
+    for a in range(1, attempts + 1):
+        size = 0.1 * 0.25 ** (a - 1)
+        out.append(Increment(step=1, number=inc, attempt=a, size=size, time=0.3 + size,
+                             end_time=1.0, cutback=a > 1))  # fmt: skip
+    out += att_iters
+    out += [Message(level="error", text=reason), Diverged(step=1, increment=inc, reason=reason,
+                                                          final=True)]  # fmt: skip
+    return out
+
+
+def _its(ratios, inc=4):
+    return [
+        Iteration(step=1, increment=inc, number=k, residuals={"force": f, "displacement": c},
+                  criteria=CRIT, disp_increment=1e-4)
+        for k, (f, c) in enumerate(ratios, start=1)
+    ]  # fmt: skip
+
+
+def _deck(tmp_path, static="0.1, 1.0, 1e-5, 0.1", controls="", extra=""):
+    _write_box_inp(
+        tmp_path, 0.1,
+        f"*STEP, NLGEOM\n*STATIC\n{static}\n{controls}{extra}*END STEP",
+    )  # fmt: skip
+
+
+def test_a_smallest_increment_set_too_large_is_named_with_its_default(tmp_path):
+    _deck(tmp_path, static="0.1, 1.0, 0.05, 0.1")
+    ev = (
+        [Step(number=1, of=1, type="static", end_time=1.0)]
+        + _rates_ok()
+        + _failing(_its([(0.5, 0.5), (0.2, 0.3)]), attempts=2)
+    )
+    res = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert res.verdict == "cant_tell_yet" and res.cause == "setting_limit"
+    assert res.next_step["code"] == "restore_step_controls"
+    assert "min_increment = 0.05" in res.summary and "default 1e-05" in res.summary
+    # the same stop with the default smallest increment is not blamed on a setting
+    _deck(tmp_path, static="0.1, 1.0, 1e-5, 0.1")
+    other = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert other.cause != "setting_limit"
+
+
+def test_cutbacks_iterations_divergence_check_and_tolerance_limits(tmp_path):
+    ctl = "*CONTROLS, PARAMETERS=TIME INCREMENTATION\n{}\n"
+    # too few cut-backs allowed, and the run ended on 'too many cutbacks'
+    _deck(tmp_path, controls=ctl.format("4, 8, 9, 16, 10, 4, 0, 1, 0, 0"))
+    ev = (
+        [Step(number=1, of=1, type="static", end_time=1.0)]
+        + _rates_ok()
+        + _failing(_its([(0.5, 0.5), (0.2, 0.3)]), reason="too many cutbacks")
+    )
+    res = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert res.cause == "setting_limit" and "cutbacks = 1 (default 5" in res.summary
+    # the default allows 5: same stop, not blamed on the setting
+    _deck(tmp_path, controls=ctl.format("4, 8, 9, 16, 10, 4, 0, 5, 0, 0"))
+    assert convergence_assess.assess(ev, tmp_path, solver="calculix").cause != "setting_limit"
+    # too few iterations, still falling when they ran out
+    _deck(tmp_path, controls=ctl.format("4, 8, 9, 4, 10, 4, 0, 5, 0, 0"))
+    ev = (
+        [Step(number=1, of=1, type="static", end_time=1.0)]
+        + _rates_ok()
+        + _failing(
+            _its([(0.9, 0.9), (0.5, 0.5), (0.2, 0.3), (0.1, 0.2)]), reason="too many cutbacks"
+        )
+    )
+    res = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert res.cause == "setting_limit" and "max_iterations = 4" in res.summary
+    # divergence check from iteration 1: cut after 2 iterations though the residual fell
+    _deck(tmp_path, controls=ctl.format("1, 8, 9, 16, 10, 4, 0, 5, 0, 0"))
+    ev = (
+        [Step(number=1, of=1, type="static", end_time=1.0)]
+        + _rates_ok()
+        + _failing(_its([(0.9, 0.9), (0.5, 0.5)]), reason="too many cutbacks")
+    )
+    res = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert res.cause == "setting_limit" and "divergence_check_after = 1" in res.summary
+    # a tolerance 1e-9 that stalls at 1e-4: the default would have accepted it
+    _deck(tmp_path, controls="*CONTROLS, PARAMETERS=FIELD\n1e-9, 1e-9\n")
+    ev = (
+        [Step(number=1, of=1, type="static", end_time=1.0)]
+        + _rates_ok()
+        + _failing(_its([(1e-2, 1e-2), (1e-4, 1e-4), (9e-5, 9e-5)]), reason="too many cutbacks")
+    )
+    res = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert res.cause == "setting_limit" and "tolerance = 1e-09" in res.summary
+    assert res.verdict == "cant_tell_yet"
+
+
+def _hex_bar(folder: Path, length: float, parts: int = 1, tip=(0.0, 0.0), boundary=True):
+    """A bar of `parts` hexahedra along x (section 10 mm), fixed at x = 0."""
+    h = 0.01
+    xs = [length * i / parts for i in range(parts + 1)]
+    lines, ids = ["*NODE"], {}
+    n = 0
+    for x in xs:
+        for y, z in ((0, 0), (h, 0), (h, h), (0, h)):
+            n += 1
+            ids[(x, y, z)] = n
+            lines.append(f"{n}, {x}, {y}, {z}")
+    lines.append("*ELEMENT, TYPE=C3D8")
+    for e in range(parts):
+        a = [ids[(xs[e], y, z)] for y, z in ((0, 0), (h, 0), (h, h), (0, h))]
+        b = [ids[(xs[e + 1], y, z)] for y, z in ((0, 0), (h, 0), (h, h), (0, h))]
+        lines.append(f"{e + 1}, " + ", ".join(map(str, a + b)))
+    lines += ["*NSET, NSET=ROOT", "1, 2, 3, 4", "*ELASTIC", "2.1e11, 0.3", "*STEP, NLGEOM",
+              "*STATIC", "0.1, 1.0, 1e-5, 0.1"]  # fmt: skip
+    if boundary:
+        lines.insert(lines.index("*STEP, NLGEOM"), "*BOUNDARY\nROOT, 1, 3")
+    lines.append("*END STEP")
+    (folder / "job.inp").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return ids
+
+
+def _forc(folder: Path, rows: dict[int, tuple[float, float, float]]):
+    out = ["    1Cjob", "    1PSTEP                                   1           1           1",
+           "  100CL  101 1.00000E+00         1                     0    1           1",
+           " -4  FORC        4    1", " -5  F1          1    2    1    0"]  # fmt: skip
+    for nid, f in rows.items():
+        out.append(f" -1{nid:10d}" + "".join(f"{v:12.5E}" for v in f))
+    out.append(" -3")
+    (folder / "job.frd").write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def _finished():
+    return [
+        Step(number=1, of=1, type="static", end_time=1.0),
+        Increment(step=1, number=1, attempt=1, size=1.0, time=1.0, end_time=1.0),
+        _it(1, 1e-3),
+        Converged(step=1, increment=1, iterations=3, time=1.0),
+        Increment(step=1, number=2, attempt=1, size=1.0, time=1.0, end_time=1.0),
+        _it(2, 1e-3),
+        Converged(step=1, increment=2, iterations=3, time=1.0),
+        Stage(name="store", state="end"),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "length,load,flagged",
+    [
+        (0.3, 6000.0, True),  # fixed-free 10 mm bar: Euler load about 4.6 kN
+        (0.3, 1800.0, False),  # below
+        (0.3, -6000.0, False),  # tension
+        (0.03, 6000.0, False),  # squat: crushes, does not buckle
+    ],
+)
+def test_slender_compression_flags_only_a_slender_bar_near_its_euler_load(
+    tmp_path, length, load, flagged
+):
+    ids = _hex_bar(tmp_path, length)
+    tip = [ids[(length, y, z)] for y, z in ((0, 0), (0.01, 0), (0.01, 0.01), (0, 0.01))]
+    root = [1, 2, 3, 4]
+    rows = {i: (load / 4, 0.0, 0.0) for i in root}  # support pushes along +x: compression
+    rows.update({i: (-load / 4, 0.0, 0.0) for i in tip})
+    _forc(tmp_path, rows)
+    res = convergence_assess.assess(_finished(), tmp_path, solver="calculix")
+    assert (res.verdict == "converged_suspect") is flagged
+    if flagged:
+        assert res.cause == "possible_buckling" and res.next_step["code"] == "check_buckling"
+    else:
+        assert res.verdict == "converged" and res.confidence != "high"
+
+
+@pytest.mark.parametrize("sideways, flagged", [(0.0001, True), (0.05, False)])
+def test_a_member_bent_off_its_line_is_not_read_as_a_straight_column(tmp_path, sideways, flagged):
+    """Past the estimate on the straight path: flagged. Already bent by several times its
+    10 mm thickness: the solve follows the bent equilibrium, so a column says nothing."""
+    ids = _hex_bar(tmp_path, 0.3, parts=4)
+    rows = {i: (0.0, 0.0, 0.0) for i in ids.values()}
+    tip = [i for (x, _, _), i in ids.items() if x == max(k[0] for k in ids)]
+    rows.update({i: (1500.0, 0.0, 0.0) for i in (1, 2, 3, 4)})
+    rows.update({i: (-1500.0, 0.0, 0.0) for i in tip})
+    _forc(tmp_path, rows)
+    frd = tmp_path / "job.frd"
+    moved = [f" -1{i:10d}" + "".join(f"{v:12.5E}" for v in (0.0, sideways * (x / 0.3) ** 2, 0.0))
+             for (x, _, _), i in ids.items()]  # fmt: skip
+    head = "  100CL  101 1.00000E+00         1                     0    1           1"
+    block = [head, " -4  DISP        4    1", " -5  D1          1    2    1    0", *moved, " -3"]
+    frd.write_text(frd.read_text(encoding="utf-8") + "\n".join(block) + "\n", encoding="utf-8")
+    res = convergence_assess.assess(_finished(), tmp_path, solver="calculix")
+    assert (res.cause == "possible_buckling") is flagged
+    if not flagged:
+        assert res.verdict == "converged" and any("off its straight line" in a for a in res.against)
+
+
+def test_a_bar_held_along_its_length_and_a_bent_one_are_not_estimated(tmp_path):
+    ids = _hex_bar(tmp_path, 0.3, parts=2)
+    mid = [ids[(0.15, y, z)] for y, z in ((0, 0), (0.01, 0), (0.01, 0.01), (0, 0.01))]
+    tip = [ids[(0.3, y, z)] for y, z in ((0, 0), (0.01, 0), (0.01, 0.01), (0, 0.01))]
+    rows = {i: (1500.0, 0.0, 0.0) for i in (1, 2, 3, 4)}
+    rows.update({i: (-1500.0, 0.0, 0.0) for i in tip})
+    rows.update({i: (0.0, 800.0, 0.0) for i in mid})  # a lateral support half way
+    _forc(tmp_path, rows)
+    res = convergence_assess.assess(_finished(), tmp_path, solver="calculix")
+    assert res.verdict == "converged" and any("along the length" in a for a in res.against)
+
+
+def test_a_finished_solve_never_claims_stability_was_checked(tmp_path):
+    res = convergence_assess.assess(_finished(), None, solver="calculix", model_size=0.1)
+    assert res.verdict == "converged" and res.confidence in ("low", "medium")
+    assert any("Stability was not checked" in a for a in res.against)
+
+
+def test_small_movement_on_a_first_increment_with_contact_points_at_contact_stiffness(tmp_path):
+    _write_box_inp(tmp_path, 1.0, "*CONTACT PAIR\n*STEP\n*STATIC\n*END STEP")
+    ev = [
+        Step(number=1, of=1, type="static", end_time=1.0),
+        Message(level="warning", code="contact_only_hold", text="held by contact only"),
+        Increment(step=1, number=1, attempt=2, size=0.05, time=0.05, end_time=1.0, cutback=True),
+        _it(1, 0.2, type="contact", res={"force": 100.0}, contact=12),
+        Diverged(step=1, increment=1, reason="too many cutbacks", final=True),
+    ]
+    res = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert res.verdict == "cant_tell_yet"
+    assert res.next_step["code"] == "try_softer_contact"
+    assert "rigid-body-scale movement" not in res.summary
+    # movement of thousands of model sizes is still the weak-springs question
+    ev[3] = _it(1, 4000.0, type="contact", res={"force": 100.0}, contact=12)
+    big = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert big.next_step["code"] == "try_weak_springs"
+    assert "rigid-body-scale movement" in big.summary
+
+
+def test_the_failing_step_is_named_and_its_evidence_used(tmp_path):
+    _write_box_inp(tmp_path, 0.1, "*STEP\n*STATIC\n*END STEP")
+    ev = (
+        [Step(number=1, of=2, type="static", end_time=1.0)]
+        + _rates_ok(2)
+        + [
+            Converged(step=1, increment=2, iterations=1, time=1.0),
+            Step(number=2, of=2, type="static", end_time=1.0),
+            Increment(step=2, number=1, attempt=1, size=0.5, time=0.5, end_time=1.0),
+            Diverged(step=2, increment=1, reason="too many cutbacks", final=True),
+        ]  # fmt: skip
+    )
+    res = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert "step 2 of 2" in res.summary
+    # step 1's two converged increments are not step 2's
+    assert any(e.name == "converged_increments" and e.value == 0 for e in res.evidence)
+
+
+def test_events_alone_are_never_firmer_than_events_with_files(tmp_path):
+    _write_box_inp(tmp_path, 0.08, "*PLASTIC\n250e6, 0.0\n*STEP\n*STATIC\n*END STEP")
+    ev = _rates_ok(3) + [
+        Increment(step=1, number=4, attempt=2, size=0.001, time=0.301, end_time=1.0, cutback=True),
+        _it(4, 5.0),
+        Converged(step=1, increment=4, iterations=1, time=0.301),
+        Diverged(step=1, increment=5, reason="too many cutbacks", final=True),
+    ]
+    ev = [Step(number=1, of=1, type="static", end_time=1.0)] + ev
+    # the .frd says the part as a whole did not soften: the log's fall was one node's
+    _write_frd(tmp_path, [(0.1, 1e-4), (0.2, 2e-4), (0.3, 3e-4), (0.301, 3.1e-4)])
+    with_files = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    alone = convergence_assess.assess(ev, None, solver="calculix")
+    assert FIRMNESS[alone.verdict] <= FIRMNESS[with_files.verdict]
+    assert alone.verdict == "cant_tell_yet"
+
+
+def test_a_hard_limit_without_a_fall_in_stiffness_is_reported_with_both_sides(tmp_path):
+    _write_box_inp(tmp_path, 0.1, "*STEP, NLGEOM\n*STATIC\n0.1, 1.0, 1e-6, 0.1\n*END STEP")
+    steps = [0.25, 0.25, 0.2, 0.1, 0.0004, 0.0004, 0.0004]
+    ev, t = [Step(number=1, of=1, type="static", end_time=1.0)], 0.0
+    for k, size in enumerate(steps, start=1):
+        t += size
+        ev += [
+            Increment(
+                step=1,
+                number=k,
+                attempt=2 if k > 4 else 1,
+                size=size,
+                time=t,
+                end_time=1.0,
+                cutback=k > 4,
+            ),  # fmt: skip
+            _it(k, 1e-3 * size),
+            Converged(step=1, increment=k, iterations=1, time=t),
+        ]
+    ev += [
+        Increment(
+            step=1, number=8, attempt=3, size=0.0001, time=t + 1e-4, end_time=1.0, cutback=True
+        ),  # fmt: skip
+        Diverged(step=1, increment=8, reason="too many cutbacks", final=True),
+    ]
+    res = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert res.verdict == "cant_tell_yet" and res.cause == "hard_limit"
+    assert res.next_step["code"] == "find_hard_limit_cause"
+    assert any(a.startswith("Speaks for") for a in res.against)
+    assert any(a.startswith("Speaks against") for a in res.against)
+    # on fixed increments the same stop says nothing about a limit
+    _write_box_inp(tmp_path, 0.1, "*STEP, NLGEOM\n*STATIC, DIRECT\n0.1, 1.0, 1e-6, 0.1\n*END STEP")
+    fixed = convergence_assess.assess(ev, tmp_path, solver="calculix")
+    assert fixed.cause != "hard_limit"

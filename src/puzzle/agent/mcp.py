@@ -3226,9 +3226,7 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
                     model_size = diag
         comp = s.project.objects.get(found.component)
         sliding = {"frictionless", "frictional", "rough", "no_separation"}
-        has_contact = (
-            any(c.type in sliding for c in comp.contacts) if comp is not None else None
-        )
+        has_contact = any(c.type in sliding for c in comp.contacts) if comp is not None else None
         assessed = convergence_assess.assess(
             events,
             folder,
@@ -3254,6 +3252,25 @@ def build_server(root: Path, client: str = "mcp-client", *, outside: bool = True
             "diagnoses": [{"code": d.code, "text": d.text} for d in diags],
             "assessment": assessed.to_dict(),
         }
+
+    @tool(
+        description="A follow-up solve that settles what run_progress's assessment could "
+        "not (ADR 0054; CalculiX static non-linear studies): one cheap variant of the study "
+        "on a copy, never stored, never the study's newest attempt, the project unchanged. "
+        "`followup`: auto_stepping, default_controls, smaller_steps, displacement_control "
+        "(`movement` m, else sized from the attempt), weak_springs, first_order_elements, "
+        "softer_contact or buckling; left out, the assessment's next step (nothing run when "
+        "none is worth it). Returns what was changed, whether the physics changed, what "
+        "happened, what it settles and doesn't, the revised verdict with numbers, cost, and "
+        "`next` (edits for the study). A run: refused at advise, a proposal at propose, "
+        "counted against the budget at act_in_budget."
+    )
+    @guarded
+    def solve_followup(study: str, followup: str | None = None, movement: float | None = None,
+                       timeout_s: float | None = None) -> dict[str, Any]:  # fmt: skip
+        out = run({"command": "run_followup", "study": study, "followup": followup,
+                   "movement": movement, "timeout_s": timeout_s})  # fmt: skip
+        return out.run if out.status == "applied" else out.to_dict()
 
     @tool(
         description="Standard structural sections (ADR 0055): `standard` aisc or en; with no "

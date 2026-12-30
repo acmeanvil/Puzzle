@@ -72,6 +72,7 @@ from puzzle.adapters.common import (
     traction_forces,
 )
 from puzzle.adapters.settings import STEPPING
+from puzzle.fortran import fortran_float
 from puzzle.materials import expansion as expansion_tables
 from puzzle.mesh.mesh import Mesh
 from puzzle.model.schema import Component, Feature, Material, Project, SolveStep, Study
@@ -2081,7 +2082,7 @@ def read_totals(dat_text: str) -> list[tuple[int, float, dict[str, np.ndarray]]]
                 continue
             if not out or out[-1][:2] != (step, time):
                 out.append((step, time, {}))
-            out[-1][2][name] = np.array([float(v) for v in values])
+            out[-1][2][name] = np.array([fortran_float(v) for v in values])
     return out
 
 
@@ -2104,7 +2105,7 @@ def read_fastener_forces(dat_text: str, ends: list[dict]) -> list[tuple[int, flo
             i += 2
             while i < len(lines) and lines[i].strip():
                 parts = lines[i].split()
-                rf[int(parts[0])] = np.array([float(v) for v in parts[1:4]])
+                rf[int(parts[0])] = np.array([fortran_float(v) for v in parts[1:4]])
                 i += 1
             values = fastener_values(rf, ends)
             out.append((step, time, values))

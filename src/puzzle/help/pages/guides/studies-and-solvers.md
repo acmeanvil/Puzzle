@@ -129,6 +129,18 @@ A few traps are worth keeping in mind when reading a non-linear solve:
   hardened or near-limit solves can soften below 0.5 % of initial stiffness and still
   finish cleanly.
 
+When the verdict is "can't tell yet", [solve_followup](help:mcp:solve_followup) (or
+`puzzle followup PROJECT STUDY`) takes the assessment's next step: it solves one cheap
+variant of the study on a copy (automatic stepping, the study's own step limits removed,
+smaller steps, a prescribed movement in place of the force, weak springs, first-order
+elements, a softer contact, or a linear buckling step), assesses that run as well, and
+says what was changed, whether the physics changed, what the run settles and what it
+doesn't, the revised verdict with its numbers, the cost, and the edits that would make
+your study work. Your project, study and results stay as they were, and the follow-up
+never counts as the study's newest attempt. A prescribed movement's peak within 5 % of
+the wanted load is reported as too close to call. It runs from the agent and the command
+line; the desktop window has no button for it yet.
+
 ## Solver settings and presets
 
 Model → Studies → Solver settings… (or right-click the study) has three layers, all
